@@ -54,7 +54,7 @@ export async function buildSignedPack(fixture: string, packId: string, entry: st
       value: sign(null, Buffer.from(canonicalJson(manifest)), keys.privateKey).toString('base64'),
     },
   };
-  const repository = new ProfessionalPackRepository({ root: path.join(fixture, packId, 'repository'), keyring: testKeyring, hostVersion: '1.4.5' });
+  const repository = new ProfessionalPackRepository({ root: path.join(fixture, packId, 'repository'), keyring: testKeyring, hostVersion: '1.5.0' });
   await repository.install(envelope, zipSync(entries));
   const origin = (await repository.getState(packId)).active!;
   return { repository, origin };

@@ -20,7 +20,7 @@ describe('domainIntentRouter & conversationExport', () => {
       ],
     }, '2026-12-12T03:00:00.000Z');
     expect(md).toContain('# 专利撰写讨论');
-    expect(md).toContain('MyAgent v1.4.5');
+    expect(md).toContain('MyAgent v1.5.0');
     expect(md).toContain('## 1. 用户');
     expect(md).toContain('## 2. 助手');
   });

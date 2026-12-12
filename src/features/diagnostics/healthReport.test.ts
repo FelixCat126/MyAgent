@@ -16,18 +16,18 @@ describe('R7 & R9: XSS-safe HTML export & desktop health report', () => {
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
-    expect(html).toContain('MyAgent v1.4.5');
+    expect(html).toContain('MyAgent v1.5.0');
   });
 
   it('generates a PII-free Markdown desktop health report', () => {
     const md = buildDesktopHealthReportMarkdown({
-      appVersion: '1.4.5',
+      appVersion: '1.5.0',
       sessionCount: 12,
       modelCount: 4,
       activeModelId: 'gpt-5',
       online: true,
     });
-    expect(md).toContain('v1.4.5');
+    expect(md).toContain('v1.5.0');
     expect(md).toContain('12 个');
     expect(md).toContain('4 个（财税 / 知识产权 / 法律 / 医学循证 2.0）');
   });

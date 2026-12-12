@@ -33,7 +33,7 @@ describe('independent professional package host admission', () => {
     const directory = path.join(root, packId);
     const manifest = JSON.parse(fs.readFileSync(manifestPath(packId), 'utf8')) as ProfessionalPackBundleManifest;
     const errors = validateProfessionalPackBundleManifest(manifest, {
-      hostVersion: '1.4.5',
+      hostVersion: '1.5.0',
       hostApiVersion: '1.0.0',
       allowedCapabilityIds: [...PACK_CAPABILITY_ADAPTER_IDS, ...LEGAL_PACK_CAPABILITY_ADAPTER_IDS],
     });

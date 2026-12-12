@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_VERSION } from '../constants/appVersion';
 import { FiAlertTriangle, FiCopy, FiRefreshCw } from 'react-icons/fi';
 import { copyTextSafely } from '../utils/safeClipboard';
 
@@ -38,7 +39,7 @@ export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, App
   };
 
   private handleCopy = async () => {
-    const payload = `[MyAgent 1.4.5 · ${this.props.scopeName}]\n${this.state.errorMessage}`;
+    const payload = `[MyAgent ${APP_VERSION} · ${this.props.scopeName}]\n${this.state.errorMessage}`;
     if (await copyTextSafely(payload)) {
       this.setState({ copied: true });
       setTimeout(() => this.setState({ copied: false }), 1600);

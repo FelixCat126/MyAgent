@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../../constants/appVersion';
 import { estimateLocalStorageUsage } from '../drafts/storageQuotaGuard';
 import { getStreamTelemetrySummary } from '../telemetry/streamMetricsStore';
 
@@ -20,7 +21,7 @@ export function buildDesktopHealthReportMarkdown(input: DesktopHealthReportInput
   return [
     '# MyAgent 桌面运行环境体检报告',
     '',
-    `- **主程序版本**：v${input.appVersion ?? '1.4.5'}`,
+    `- **主程序版本**：v${input.appVersion ?? APP_VERSION}`,
     `- **网络连通状态**：${online ? '在线' : '离线（本地职业包与历史记录可用）'}`,
     `- **本地会话数量**：${input.sessionCount} 个`,
     `- **已配置模型数量**：${input.modelCount} 个（当前激活：\`${input.activeModelId ?? '未选择'}\`）`,

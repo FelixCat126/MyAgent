@@ -39,7 +39,7 @@ describe('offline professional pack installers', () => {
     const { envelope, archive } = readPortalBundle(bytes);
     const keyring = await loadProfessionalPackKeyring(process.cwd());
     const verified = verifyProfessionalPackEnvelope(envelope, keyring, {
-      hostVersion: '1.4.5',
+      hostVersion: '1.5.0',
       allowedCapabilityIds: [...PACK_CAPABILITY_ADAPTER_IDS, ...LEGAL_PACK_CAPABILITY_ADAPTER_IDS],
     });
     expect(verified.manifest.packId).toBe(packId);

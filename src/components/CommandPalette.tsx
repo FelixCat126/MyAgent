@@ -6,6 +6,7 @@ import { useConnectionStore } from '../store/connectionStore';
 import { useSettingStore } from '../store/settingStore';
 import { useI18n } from '../hooks/useI18n';
 import { formatConversationMarkdown } from '../features/export/conversationExport';
+import { APP_VERSION } from '../constants/appVersion';
 import { buildDesktopHealthReportMarkdown } from '../features/diagnostics/healthReport';
 import { copyTextSafely } from '../utils/safeClipboard';
 import { sanitizeFileBaseName, triggerTextDownload } from '../utils/fileDownload';
@@ -157,7 +158,7 @@ export const CommandPalette: React.FC = () => {
     },
     'copy-health-report': () => {
       const report = buildDesktopHealthReportMarkdown({
-        appVersion: '1.4.5',
+        appVersion: APP_VERSION,
         sessionCount: sessions.length,
         modelCount: chatModels.length,
         activeModelId,

@@ -10,7 +10,7 @@ vi.mock('electron', () => ({
   app: {
     getPath: () => '/tmp',
     getAppPath: () => process.cwd(),
-    getVersion: () => '1.4.5',
+    getVersion: () => '1.5.0',
   },
   BrowserWindow: { getAllWindows: () => [] },
   dialog: {},
@@ -38,7 +38,7 @@ describe('bundled full-edition professional pack auto-seeding', () => {
     const repository = new ProfessionalPackRepository({
       root,
       keyring,
-      hostVersion: '1.4.5',
+      hostVersion: '1.5.0',
       hostApiVersion: '1.0.0',
       allowedCapabilityIds: [...PACK_CAPABILITY_ADAPTER_IDS, ...LEGAL_PACK_CAPABILITY_ADAPTER_IDS],
     });

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { APP_VERSION } from './constants/appVersion';
 import { useChatStore } from './store/chatStore';
 import { useModelStore } from './store/modelStore';
 import { useSettingStore } from './store/settingStore';
@@ -500,7 +501,7 @@ const App: React.FC = () => {
         <span
           className="shrink-0 rounded bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-normal text-stone-500 dark:bg-slate-700/60 dark:text-slate-400"
           style={{ WebkitAppRegion: 'no-drag' } as AppRegionStyle}
-        >v1.4.5</span>
+        >v{APP_VERSION}</span>
       </div>
 
       {/* 行2左：会话列表 */}

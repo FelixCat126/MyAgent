@@ -2,7 +2,7 @@
 
 跨平台 **Electron** 桌面 AI 对话应用。支持多模型、本地/云端推理、会话持久化、联网检索、工作区与向量知识库、常见办公文档与表格、图像生成与图片库，以及中英界面与亮/暗/跟随系统主题。
 
-**1.4.5** 在 1.3.0 能力基础上聚焦并收敛为四大专业领域职业包：**财税一体（`finance-cn`，已合并财务与税务计算）**、**知识产权（`ip-cn`）**、**法律（`lawyer-cn`）**与**医学研究（`medical-research-cn`）**，通过 QuickJS 沙箱与最小权限宿主代理隔离运行；同时优化职业包目录与许可证管理界面（高频操作前置、低频版本固定/回滚与许可证管理折叠），并提供 `npm run test:core` / `npm run check:all` 一键核心回归。安装与支持范围见 [使用说明](docs/myagent-1.3.0-guide.md)，架构说明见 [架构设计](docs/架构设计.md)，验收方法见 [验收记录](docs/workbench-acceptance.md)。
+**1.5.0** 在 1.3.0 能力基础上聚焦并收敛为四大专业领域职业包（`2.0.0`）：**财税一体（`finance-cn`，已合并财务与税务计算）**、**知识产权（`ip-cn`）**、**法律（`lawyer-cn`）**与**医学研究（`medical-research-cn`）**，通过 QuickJS 沙箱与最小权限宿主代理隔离运行；同时优化职业包目录与许可证管理界面（高频操作前置、低频版本固定/回滚与许可证管理折叠），并提供 `npm run test:core` / `npm run check:all` 一键核心回归。安装与支持范围见 [使用说明](docs/myagent-1.3.0-guide.md)，架构说明见 [架构设计](docs/架构设计.md)，验收方法见 [验收记录](docs/workbench-acceptance.md)。
 
 **远程仓库**：<https://github.com/FelixCat126/MyAgent>
 
