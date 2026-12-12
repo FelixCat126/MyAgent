@@ -34,7 +34,7 @@ vi.mock('./entitlement', () => ({
   },
 }));
 vi.mock('../utils/documentText', () => ({ isSensitiveReadPath: () => false }));
-vi.mock('./documents', () => ({
+vi.mock('../utils/documentBuffer', () => ({
   documentBuffer: async () => {
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([595.28, 841.89]);

@@ -12,7 +12,7 @@ import { validateHearingPackage } from '../../src/features/legalHearing/validate
 import { buildCaseAnalysis } from '../../src/features/legalPro/analysis';
 import { fingerprintLegalIntakeResult } from '../../src/features/legalDelivery/fingerprint';
 import { plainMarkdownToDocxBuffer } from '../utils/markdownExport';
-import { documentBuffer } from './documents';
+import { documentBuffer } from '../utils/documentBuffer';
 import { hashFileSha256 } from '../legal-delivery/archive';
 import { assertEntitlementEnabled } from './entitlement';
 import { getRuntimeLedger, notifyRuntimeChanged, registerRuntimeTaskCanceller, registerRuntimeTaskExecutor } from '../workbench-runtime';

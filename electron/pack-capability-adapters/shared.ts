@@ -195,3 +195,15 @@ export function sourceName(value: unknown, index: number): string {
   const normalized = raw.replace(/[^A-Za-z0-9._\u4e00-\u9fff-]/g, '-').replace(/^\.+/, '');
   return `${String(index + 1).padStart(3, '0')}-${normalized || 'source'}`.slice(0, 180);
 }
+
+export function generatedArtifactType(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case '.docx': return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case '.pdf': return 'application/pdf';
+    case '.xlsx': return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    case '.csv': return 'text/csv';
+    case '.json': return 'application/json';
+    case '.md': return 'text/markdown';
+    default: return 'text/plain';
+  }
+}

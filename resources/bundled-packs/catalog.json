@@ -965,7 +965,7 @@
         "files": [
           {
             "path": "dist/engine.js",
-            "sha256": "1564379b321208abda681a6599c62a13dfd1fd6a6397ee30efe017daa27e9e49",
+            "sha256": "3f481480c526a833dd211c247f875ebc98ceba95fa9702cb64d46c62cd4a1847",
             "size": 570500
           },
           {
@@ -34356,9 +34356,9 @@
           ]
         }
       },
-      "archiveSha256": "a40fbbaf16f62b1654a9d2fd8b11bbf3079f7aa727b8a3d93590b8fe62ef2e04",
-      "archiveBytes": 602636,
-      "publishedAt": "2026-12-12T08:47:51.505Z"
+      "archiveSha256": "ca80fa3eaccc361ad4f049dbcea3ae5678a5b89002841157f38ba381c4df5866",
+      "archiveBytes": 602659,
+      "publishedAt": "2026-12-12T13:52:11.079Z"
     },
     {
       "packId": "ip-cn",
@@ -34673,8 +34673,8 @@
         "files": [
           {
             "path": "runtime/engine.js",
-            "sha256": "a7a729a26e17bca6373e92b2cd917e697c4f65b6038f40015253cbdc36f8166f",
-            "size": 290308
+            "sha256": "80e6f0469e052c4e394a2ba6410dcfb9df4a967a632910b97602a1f36b77380f",
+            "size": 290353
           },
           {
             "path": "README.md",
@@ -45259,9 +45259,9 @@
           ]
         }
       },
-      "archiveSha256": "38b1d0d5e24f40979a12afcbddc302540a70c79ce70d3ff4708d9a02adfa51a7",
-      "archiveBytes": 247148,
-      "publishedAt": "2026-12-12T08:47:55.969Z"
+      "archiveSha256": "a5e757b0bada9daea3ab794627f120470608d9479cd8d7f8355bfc2db54bcfa9",
+      "archiveBytes": 247120,
+      "publishedAt": "2026-12-12T13:52:16.696Z"
     },
     {
       "packId": "lawyer-cn",
@@ -46992,8 +46992,8 @@
           },
           {
             "path": "runtime/engine.js",
-            "sha256": "83888de9dccc74b5dcfc49548dd51bbdc67ad3178190fc99f4e174a403323a5f",
-            "size": 468387
+            "sha256": "16f708141369014047525dc237d98da2eb9a4c2124c30aa5b1e91226eecd2c8f",
+            "size": 468777
           },
           {
             "path": "workspace.json",
@@ -50837,9 +50837,9 @@
           ]
         }
       },
-      "archiveSha256": "853b129e81c9fc9903e3ed256154aec788fc964440785ffba88e5ab82424417c",
-      "archiveBytes": 502786,
-      "publishedAt": "2026-12-12T08:48:07.256Z"
+      "archiveSha256": "77ac2e9b7feeddba663eda0c388947089f508c385f0c84d1240b006674bbca86",
+      "archiveBytes": 504136,
+      "publishedAt": "2026-12-12T13:52:27.039Z"
     },
     {
       "packId": "medical-research-cn",
@@ -51592,10 +51592,10 @@
           ]
         }
       },
-      "archiveSha256": "3f6d365f55ba142d4abd3332092d9a3431e1f1572b62bb1b92d26180bcd6f864",
+      "archiveSha256": "4191535120d61434841794527922e73261418350589b05d0c2332ec969ec5545",
       "archiveBytes": 40770,
-      "publishedAt": "2026-12-12T08:48:09.257Z"
+      "publishedAt": "2026-12-12T13:52:29.730Z"
     }
   ],
-  "generatedAt": "2026-12-12T08:48:09.262Z"
+  "generatedAt": "2026-12-12T13:52:29.738Z"
 }

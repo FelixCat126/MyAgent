@@ -34340,7 +34340,7 @@
     {
       "path": "dist/engine.js",
       "size": 570500,
-      "sha256": "1564379b321208abda681a6599c62a13dfd1fd6a6397ee30efe017daa27e9e49"
+      "sha256": "3f481480c526a833dd211c247f875ebc98ceba95fa9702cb64d46c62cd4a1847"
     },
     {
       "path": "rules/structural-close-policy.json",

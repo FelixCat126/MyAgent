@@ -2952,71 +2952,6 @@ ${matter.authorities.length ? `法律规定：《民法典》${matter.authoritie
     return { templateId: template.id, templateName: template.name, templateKind: template.kind, causeOfAction: template.causeOfAction, ...template.officialSourceUrl ? { officialSourceUrl: template.officialSourceUrl } : {}, templateVersion: template.version, fields, issues, ...amount ? { claimedAmount: amount } : {} };
   }
 
-  // src/legalPleading/overrides.ts
-  var OFFICIAL_PLEADING_FIELD_COUNT = 60;
-  var FIELD_STATUSES = /* @__PURE__ */ new Set(["filled", "missing", "conflict", "needs-review"]);
-  function boundedText(value, label, maximum) {
-    if (typeof value !== "string" || !value.trim() || value.length > maximum) {
-      throw new Error(`fieldOverrides ${label}无效`);
-    }
-    return value.trim();
-  }
-  function overrideSourceRefs(value) {
-    if (value === void 0) return [];
-    if (!Array.isArray(value) || value.length > 50) throw new Error("fieldOverrides sourceRefs 必须是最多 50 项的来源数组");
-    return value.map((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("fieldOverrides sourceRefs 包含无效来源");
-      const ref = item;
-      const documentId = boundedText(ref.documentId, "来源 documentId", 300);
-      const path = boundedText(ref.path, "来源 path", 2e3);
-      const locator = boundedText(ref.locator, "来源 locator", 1e3);
-      const excerpt = typeof ref.excerpt === "string" && ref.excerpt.length <= 1e4 ? ref.excerpt : "";
-      if (typeof ref.excerpt !== "string" || ref.excerpt.length > 1e4) throw new Error("fieldOverrides 来源 excerpt 无效");
-      if (ref.url !== void 0 && (typeof ref.url !== "string" || !ref.url.trim() || ref.url.length > 4e3)) {
-        throw new Error("fieldOverrides 来源 url 无效");
-      }
-      return { documentId, path, locator, excerpt, ...ref.url !== void 0 ? { url: ref.url.trim() } : {} };
-    });
-  }
-  function applyPleadingFieldOverrides(pleading, value) {
-    if (value !== void 0 && (!Array.isArray(value) || value.length > OFFICIAL_PLEADING_FIELD_COUNT)) {
-      throw new Error("fieldOverrides 必须是最多 60 项的数组");
-    }
-    const requested = value ?? [];
-    if (!requested.length) return { pleading, fieldOverrides: [] };
-    const fields = pleading.fields.map((field2) => ({ ...field2, sourceRefs: [...field2.sourceRefs] }));
-    const byId = new Map(fields.map((field2) => [field2.id, field2]));
-    if (fields.length !== OFFICIAL_PLEADING_FIELD_COUNT || byId.size !== OFFICIAL_PLEADING_FIELD_COUNT) {
-      throw new Error("官方买卖合同要素式起诉状必须完整注册 60 个唯一字段");
-    }
-    const seen = /* @__PURE__ */ new Set();
-    const fieldOverrides = [];
-    for (const raw of requested) {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("fieldOverrides 包含无效项目");
-      const fieldId = boundedText(raw.fieldId, "字段 ID", 200);
-      if (seen.has(fieldId)) throw new Error(`fieldOverrides 字段不可重复：${fieldId}`);
-      seen.add(fieldId);
-      const field2 = byId.get(fieldId);
-      if (!field2) throw new Error(`fieldOverrides 字段不存在于官方 60 字段：${fieldId}`);
-      const nextValue = boundedText(raw.value, "value", 2e4);
-      const reason = boundedText(raw.reason, "reason", 500);
-      const sourceRefs = overrideSourceRefs(raw.sourceRefs);
-      const status = raw.status === void 0 ? "needs-review" : raw.status;
-      if (!FIELD_STATUSES.has(status)) throw new Error(`fieldOverrides status 无效：${String(status)}`);
-      if (status === "filled" && !sourceRefs.length && !["procedure", "signature"].includes(field2.section)) {
-        throw new Error(`无来源的非 procedure/signature 字段不能标为 filled：${fieldId}`);
-      }
-      const previousValue = field2.value;
-      field2.value = nextValue;
-      field2.status = status;
-      field2.sourceRefs = sourceRefs;
-      field2.note = `${field2.note ? `${field2.note}；` : ""}人工覆盖理由：${reason}`;
-      fieldOverrides.push({ fieldId, previousValue, value: nextValue, reason, sourceRefs, status });
-    }
-    const issues = validatePleading(fields, pleading.claimedAmount, pleading.claimedAmount, true);
-    return { pleading: { ...pleading, fields, issues }, fieldOverrides };
-  }
-
   // src/legalPleading/data.ts
   function pleadingTemplateData(pleading) {
     return Object.fromEntries(pleading.fields.map((field2) => [field2.id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), field2.value || " "]));
@@ -4603,815 +4538,17 @@ ${hearingSourceAppendix(speech)}`;
     return readiness;
   }
 
-  // src/legalPostDecision.ts
-  var ROOTS = /* @__PURE__ */ new Set([
-    "asOf",
-    "decision",
-    "parties",
-    "obligations",
-    "remedies",
-    "receipts",
-    "allocations",
-    "otherDispositions",
-    "nonMoneyPerformances",
-    "rightsDecisions"
-  ]);
-  var ARRAY_ROOTS = new Set([...ROOTS].filter((root) => !["asOf", "decision"].includes(root)));
-  var FORBIDDEN_SEGMENTS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
-  var DISCLAIMER2 = "仅为判后义务、救济期限与履行回收工作底稿；主文和分配须由律师按当前 revision 确认，权利处分由当事人决定，不自动上诉、申请再审、申请执行或对外发送。";
+  // src/contractDisposition.ts
+  var CONTRACT_DISPOSITION_OPERATIONS = ["accept", "amend", "remove", "supplement", "defer"];
+  var DISCLAIMER2 = "仅为当前结构化条款的律师逐项处置工作底稿，不是全文完整审查、自动生效的修订合同或最终法律意见；不自动签署、上传、提交或外发。";
+  var OPERATIONS = new Set(CONTRACT_DISPOSITION_OPERATIONS);
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
-  }
-  function compareText(left, right) {
-    return left < right ? -1 : left > right ? 1 : 0;
   }
   function nonempty(value) {
     return typeof value === "string" && Boolean(value.trim());
   }
-  function validDate(value) {
-    if (typeof value !== "string") return false;
-    try {
-      daysFromIsoDate(value);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  function validSource(source) {
-    return Boolean(source && nonempty(source.sourceId) && nonempty(source.locator) && nonempty(source.excerpt) && (source.sha256 === void 0 || /^[a-f0-9]{64}$/.test(source.sha256)));
-  }
-  function validSources(sources) {
-    return Array.isArray(sources) && sources.length > 0 && sources.every(validSource);
-  }
-  function decimal(value, positive = false) {
-    if (typeof value !== "string" || !value.trim()) return void 0;
-    try {
-      const parsed = parseDecimal(value);
-      if (isNegativeDecimal(parsed) || positive && parsed.numerator === 0n) return void 0;
-      return parsed;
-    } catch {
-      return void 0;
-    }
-  }
-  function sum(values) {
-    return values.reduce((total, value) => addDecimal(total, value), ZERO_DECIMAL);
-  }
-  function subtract(left, right) {
-    return addDecimal(left, { numerator: -right.numerator, denominator: right.denominator });
-  }
-  function zero() {
-    return decimalToString(ZERO_DECIMAL);
-  }
-  function token(kind, id) {
-    return sha256Hex(`${kind}\0${id}`).slice(0, 24);
-  }
-  function duplicates(values, id) {
-    const groups = /* @__PURE__ */ new Map();
-    for (const value of values) {
-      const key = id(value);
-      groups.set(key, [...groups.get(key) ?? [], value]);
-    }
-    return new Map([...groups].filter(([key, rows]) => key && rows.length > 1));
-  }
-  function deadlineInput(id, label, start, rule) {
-    return {
-      id,
-      label,
-      start,
-      offsetDays: rule.offsetDays,
-      mode: rule.mode,
-      ...rule.holidays ? { holidays: [...rule.holidays] } : {},
-      ...rule.extensionDays !== void 0 ? { extensionDays: rule.extensionDays } : {}
-    };
-  }
-  function validDeadlineRule(rule) {
-    return Number.isSafeInteger(rule.offsetDays) && rule.offsetDays >= 0 && ["calendar", "workday"].includes(rule.mode) && Number.isSafeInteger(rule.extensionDays ?? 0) && (rule.extensionDays ?? 0) >= 0 && (rule.holidays ?? []).every(validDate);
-  }
-  function materializeIssues(seeds, decisions, revision) {
-    const unique2 = [...new Map(seeds.map((seed) => [seed.key, seed])).values()].sort((left, right) => compareText(left.key, right.key));
-    return unique2.map((seed) => {
-      const id = `post-decision-${token("issue", seed.key)}`;
-      const fingerprint = sha256Hex(stableStringify({
-        id,
-        code: seed.code,
-        title: seed.title,
-        detail: seed.detail,
-        severity: seed.resolution === "revise" ? "error" : "review",
-        resolution: seed.resolution
-      }));
-      const current2 = decisions.find((decision) => decision.revision === revision && decision.itemId === id);
-      return {
-        id,
-        fingerprint,
-        revision,
-        status: current2?.decision === "rejected" ? "rejected" : current2?.decision === "reviewed" ? "reviewed" : "pending",
-        resolution: seed.resolution,
-        code: seed.code,
-        title: seed.title,
-        message: seed.detail,
-        detail: seed.detail,
-        severity: seed.resolution === "revise" ? "error" : "review"
-      };
-    });
-  }
-  function reviewSummary(issues, revision) {
-    const pendingCount = issues.filter((issue2) => issue2.resolution === "review" && issue2.status === "pending").length;
-    const rejectedCount = issues.filter((issue2) => issue2.status === "rejected").length;
-    const reviseRequiredCount = issues.filter((issue2) => issue2.resolution === "revise").length;
-    return {
-      revision,
-      total: issues.length,
-      pendingCount,
-      reviewedCount: issues.filter((issue2) => issue2.status === "reviewed").length,
-      rejectedCount,
-      reviseRequiredCount,
-      readyForFinalDelivery: pendingCount === 0 && rejectedCount === 0 && reviseRequiredCount === 0
-    };
-  }
-  var IssueCollector = class {
-    constructor() {
-      this.seeds = [];
-    }
-    add(key, code, title, detail, resolution = "revise") {
-      this.seeds.push({ key, code, title, detail, resolution });
-    }
-  };
-  function emptyCurrencyTotal(currency) {
-    return {
-      currency,
-      confirmedPayable: zero(),
-      allocatedPerformance: zero(),
-      unperformed: zero(),
-      evidencedOtherDisposition: zero(),
-      overAllocatedAmount: zero(),
-      receiptUnallocatedAmount: zero(),
-      receiptOverAllocatedAmount: zero(),
-      partial: false
-    };
-  }
-  function addNullable(left, right) {
-    if (left === null || right === null) return null;
-    return decimalToString(addDecimal(parseDecimal(left), parseDecimal(right)));
-  }
-  function summarize(input, moneyRows, nonMoneyRows, receiptRows, remedyRows, issues) {
-    const totals = /* @__PURE__ */ new Map();
-    for (const row of moneyRows) {
-      if (!row.currency) continue;
-      const total = totals.get(row.currency) ?? emptyCurrencyTotal(row.currency);
-      total.confirmedPayable = addNullable(total.confirmedPayable, row.confirmedPayable);
-      total.allocatedPerformance = addNullable(total.allocatedPerformance, row.allocatedPerformance);
-      total.unperformed = addNullable(total.unperformed, row.unperformed);
-      total.evidencedOtherDisposition = addNullable(total.evidencedOtherDisposition, row.evidencedOtherDisposition);
-      if (row.overAllocatedAmount !== null) {
-        total.overAllocatedAmount = decimalToString(addDecimal(parseDecimal(total.overAllocatedAmount), parseDecimal(row.overAllocatedAmount)));
-      }
-      total.partial = total.partial || !row.conserved || row.confirmedPayable === null || row.unperformed === null;
-      totals.set(row.currency, total);
-    }
-    for (const row of receiptRows) {
-      if (row.status !== "counted-once" || !decimal(row.receipt.amount)) continue;
-      const total = totals.get(row.receipt.currency) ?? emptyCurrencyTotal(row.receipt.currency);
-      if (row.unallocatedAmount !== null) {
-        total.receiptUnallocatedAmount = decimalToString(addDecimal(parseDecimal(total.receiptUnallocatedAmount), parseDecimal(row.unallocatedAmount)));
-      }
-      if (row.overAllocatedAmount !== null) {
-        total.receiptOverAllocatedAmount = decimalToString(addDecimal(parseDecimal(total.receiptOverAllocatedAmount), parseDecimal(row.overAllocatedAmount)));
-      }
-      totals.set(row.receipt.currency, total);
-    }
-    const operative = issues.filter((issue2) => issue2.code === "PD_OPERATIVE_REVIEW");
-    const allocations = issues.filter((issue2) => issue2.code === "PD_ALLOCATION_REVIEW");
-    const knownMoney = [...totals.values()].every((total) => !total.partial && total.confirmedPayable !== null && total.allocatedPerformance !== null && total.unperformed !== null && total.evidencedOtherDisposition !== null);
-    const openMoney = moneyRows.some((row) => row.unperformed !== null && compareDecimal(parseDecimal(row.unperformed), ZERO_DECIMAL) > 0);
-    const unknownMoney = moneyRows.some((row) => row.confirmedPayable === null || row.unperformed === null);
-    const openNonMoney = nonMoneyRows.some((row) => row.status === "unperformed" || row.status === "partially-performed");
-    const unknownNonMoney = nonMoneyRows.some((row) => row.status === "unknown");
-    return {
-      decisionCount: input.decision && nonempty(input.decision.decisionId) ? 1 : 0,
-      partyCount: input.parties.length,
-      serviceKnownCount: input.parties.filter((party) => validDate(party.serviceDate) && validSource(party.serviceSource)).length,
-      serviceUnknownCount: input.parties.filter((party) => !validDate(party.serviceDate) || !validSource(party.serviceSource)).length,
-      effectivenessKnownCount: input.parties.filter((party) => validDate(party.effectiveDate) && validSource(party.effectivenessSource)).length,
-      effectivenessUnknownCount: input.parties.filter((party) => !validDate(party.effectiveDate) || !validSource(party.effectivenessSource)).length,
-      moneyObligationCount: moneyRows.length,
-      nonMoneyObligationCount: nonMoneyRows.length,
-      performedNonMoneyCount: nonMoneyRows.filter((row) => row.status === "performed" || row.status === "otherwise-disposed").length,
-      openNonMoneyCount: nonMoneyRows.filter((row) => row.status === "partially-performed" || row.status === "unperformed").length,
-      unknownNonMoneyCount: nonMoneyRows.filter((row) => row.status === "unknown").length,
-      remedyCount: remedyRows.length,
-      remedyDatePassedCount: remedyRows.filter((row) => row.deadline && validDate(input.asOf) && row.deadline.dueDate < input.asOf).length,
-      receiptCount: receiptRows.length,
-      duplicateReceiptCount: receiptRows.filter((row) => row.status === "duplicate-excluded").length,
-      conflictReceiptCount: receiptRows.filter((row) => row.status === "conflict-excluded").length,
-      currencyTotals: [...totals.values()].sort((left, right) => compareText(left.currency, right.currency)),
-      conserved: knownMoney && moneyRows.every((row) => row.conserved) && !unknownNonMoney && !issues.some((issue2) => issue2.resolution === "revise"),
-      operativeConfirmed: operative.length > 0 && operative.every((issue2) => issue2.status === "reviewed"),
-      allocationsConfirmed: allocations.every((issue2) => issue2.status === "reviewed"),
-      partyDecisionPendingCount: issues.filter((issue2) => issue2.code === "PD_PARTY_DECISION_REQUIRED").length,
-      recoveryStatus: unknownMoney || unknownNonMoney ? "not-determined" : openMoney || openNonMoney ? "open" : "recovered"
-    };
-  }
-  function calculateLegalPostDecision(rawInput, options = {}) {
-    if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) throw new Error("postDecision 必须是结构化对象");
-    const input = clone(rawInput);
-    const revision = options.revision ?? 1;
-    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("判后 revision 必须是正整数");
-    const lineageId = nonempty(options.lineageId) ? options.lineageId : "post-decision-local-v1";
-    const reviewDecisions = clone(options.reviewDecisions ?? []);
-    const revisionHistory = clone(options.revisionHistory ?? []);
-    const collector = new IssueCollector();
-    const array = (value, root) => {
-      if (Array.isArray(value)) return value;
-      collector.add(`global:${root}`, "PD_STRUCTURE_INVALID", "判后结构需要修订", "判后记录的数组字段缺失或结构无效，请修订当前记录。");
-      return [];
-    };
-    const parties = array(input.parties, "parties");
-    const obligations = array(input.obligations, "obligations");
-    const remedies = array(input.remedies, "remedies");
-    const receipts = array(input.receipts, "receipts");
-    const allocations = array(input.allocations, "allocations");
-    const otherDispositions = array(input.otherDispositions, "otherDispositions");
-    const nonMoneyPerformances = array(input.nonMoneyPerformances, "nonMoneyPerformances");
-    const rightsDecisions = array(input.rightsDecisions, "rightsDecisions");
-    input.parties = parties;
-    input.obligations = obligations;
-    input.remedies = remedies;
-    input.receipts = receipts;
-    input.allocations = allocations;
-    input.otherDispositions = otherDispositions;
-    input.nonMoneyPerformances = nonMoneyPerformances;
-    input.rightsDecisions = rightsDecisions;
-    if (input.schemaVersion !== 1) collector.add("global:schemaVersion", "PD_STRUCTURE_INVALID", "判后结构需要修订", "判后 schemaVersion 必须为 1。");
-    if (!validDate(input.asOf)) collector.add("global:asOf", "PD_DATE_UNKNOWN", "基准日期未知", "必须提供有效的判后台账基准日期。");
-    if (!input.decision || !nonempty(input.decision.decisionId) || !["judgment", "mediation"].includes(input.decision.kind) || !validDate(input.decision.issuedDate) || !nonempty(input.decision.operativeText) || !validSource(input.decision.source)) {
-      collector.add("decision:structure", "PD_DECISION_INVALID", "判决或调解记录需要修订", "裁判/调解记录必须具有类型、日期、主文和可定位来源；不得据此自动生成官方结论。");
-    }
-    const decisionKey = nonempty(input.decision?.decisionId) ? input.decision.decisionId : "unknown-decision";
-    collector.add(`decision:${decisionKey}:operative`, "PD_OPERATIVE_REVIEW", "律师确认裁判或调解主文", "律师须对照当前来源确认主文及义务映射；系统不代替律师作最终法律判断。", "review");
-    const partyById = /* @__PURE__ */ new Map();
-    for (const [partyId] of duplicates(parties, (party) => party.partyId)) {
-      collector.add(`party:${partyId}:duplicate`, "PD_PARTY_DUPLICATE", "当事人记录重复", "同一当事人 ID 出现多次，禁止猜测或自动合并。");
-    }
-    if (!parties.length) collector.add("parties:empty", "PD_PARTY_MISSING", "当事人记录缺失", "至少需要结构化当事人及其送达、生效记录。");
-    for (const [index, party] of parties.entries()) {
-      const key = nonempty(party?.partyId) ? party.partyId : `index-${index}`;
-      if (!nonempty(party?.partyId) || !nonempty(party?.name)) {
-        collector.add(`party:${key}:identity`, "PD_PARTY_INVALID", "当事人身份需要修订", "当事人 ID 和名称必须完整；普通成果不会公开该身份明细。");
-      } else if (!partyById.has(party.partyId)) partyById.set(party.partyId, party);
-      if (!validDate(party?.serviceDate) || !validSource(party?.serviceSource)) {
-        collector.add(`party:${key}:service`, "PD_SERVICE_UNKNOWN", "送达日期或来源未知", "该方送达日期与来源必须明确，未知不得当作已送达。");
-      }
-      if (!validDate(party?.effectiveDate) || !validSource(party?.effectivenessSource)) {
-        collector.add(`party:${key}:effective`, "PD_EFFECTIVENESS_UNKNOWN", "生效日期或来源未知", "该方生效日期与来源必须明确，未知不得当作已生效。");
-      }
-      if (validDate(party?.serviceDate) && validDate(party?.effectiveDate) && party.effectiveDate < party.serviceDate) {
-        collector.add(`party:${key}:date-order`, "PD_DATE_SEQUENCE_DIFFERENCE", "送达与生效日期存在差异", "生效日期早于所录送达日期，须核对记录，不自动调整任何日期。");
-      }
-    }
-    const obligationById = /* @__PURE__ */ new Map();
-    const duplicateObligationIds = duplicates(obligations, (obligation) => obligation.obligationId);
-    for (const [obligationId] of duplicateObligationIds) {
-      collector.add(`obligation:${obligationId}:duplicate`, "PD_OBLIGATION_DUPLICATE", "判后义务重复", "同一义务 ID 出现多次，禁止自动合并或选择性计数。");
-    }
-    if (!obligations.length) collector.add("obligations:empty", "PD_OBLIGATION_MISSING", "判后义务缺失", "至少需要一项结构化金钱或非金钱义务。");
-    for (const [index, obligation] of obligations.entries()) {
-      const key = nonempty(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
-      if (!nonempty(obligation?.obligationId) || !["money", "non-money"].includes(obligation?.kind) || !nonempty(obligation?.operativeText) || !validSource(obligation?.source)) {
-        collector.add(`obligation:${key}:structure`, "PD_OBLIGATION_INVALID", "判后义务结构需要修订", "义务必须具有唯一 ID、金钱/非金钱类型、主文和来源。");
-      } else if (!obligationById.has(obligation.obligationId)) obligationById.set(obligation.obligationId, obligation);
-      if (!partyById.has(obligation?.obligorPartyId) || !partyById.has(obligation?.creditorPartyId)) {
-        collector.add(`obligation:${key}:parties`, "PD_UNKNOWN_REFERENCE", "义务主体引用未知", "义务双方必须引用当前当事人记录。");
-      }
-      if (obligation?.kind === "money") {
-        if (obligation.amount === null) {
-          collector.add(`obligation:${key}:amount`, "PD_AMOUNT_UNKNOWN", "确认应付金额未知", "金钱义务的确认应付金额未知，不得按零处理。");
-        } else if (!decimal(obligation.amount)) {
-          collector.add(`obligation:${key}:amount`, "PD_AMOUNT_INVALID", "确认应付金额无效", "金钱义务金额必须是非负十进制字符串。");
-        }
-        if (!nonempty(obligation.currency) || !/^[A-Z]{3}$/.test(obligation.currency)) {
-          collector.add(`obligation:${key}:currency`, "PD_CURRENCY_INVALID", "金钱义务币种无效", "金钱义务必须使用三位大写币种代码。");
-        }
-      } else if (obligation?.kind === "non-money" && !nonempty(obligation.nonMoneyAction)) {
-        collector.add(`obligation:${key}:action`, "PD_NON_MONEY_UNKNOWN", "非金钱义务内容未知", "非金钱义务必须明确行为内容，不能用金额守恒替代行为核验。");
-      }
-      collector.add(`obligation:${key}:operative`, "PD_OPERATIVE_REVIEW", "律师确认义务主文", "律师须确认该项义务与当前裁判/调解主文一致。", "review");
-    }
-    const rightsById = /* @__PURE__ */ new Map();
-    for (const [rightsDecisionId] of duplicates(rightsDecisions, (decision) => decision.rightsDecisionId)) {
-      collector.add(`rights:${rightsDecisionId}:duplicate`, "PD_PARTY_DECISION_DUPLICATE", "当事人决定重复", "同一权利处分决定 ID 重复，禁止自动合并。");
-    }
-    for (const [index, decision] of rightsDecisions.entries()) {
-      const key = nonempty(decision?.rightsDecisionId) ? decision.rightsDecisionId : `index-${index}`;
-      if (!nonempty(decision?.rightsDecisionId) || !partyById.has(decision?.partyId) || !["remedy", "other-disposition"].includes(decision?.subjectType) || !["undecided", "defer", "elect", "waive", "approve", "reject"].includes(decision?.choice)) {
-        collector.add(`rights:${key}:structure`, "PD_PARTY_DECISION_INVALID", "当事人决定需要修订", "权利救济或其他处置决定必须绑定当事人、事项和明确选择。");
-      } else if (!rightsById.has(decision.rightsDecisionId)) rightsById.set(decision.rightsDecisionId, decision);
-      if (decision?.choice !== "undecided" && !validDate(decision?.decidedAt)) {
-        collector.add(`rights:${key}:date`, "PD_PARTY_DECISION_INVALID", "当事人决定日期未知", "非未决的当事人决定必须记录有效决定日期。");
-      }
-      if (validDate(decision?.decidedAt) && validDate(input.asOf) && decision.decidedAt > input.asOf) {
-        collector.add(`rights:${key}:future`, "PD_DATE_SEQUENCE_DIFFERENCE", "当事人决定日期存在差异", "当事人决定日期晚于台账基准日期，请核对当前记录。");
-      }
-    }
-    const resolveRights = (subjectType, subjectId, rightsDecisionId, ownerPartyId, allowed, key) => {
-      const decision = rightsDecisionId ? rightsById.get(rightsDecisionId) : void 0;
-      if (!decision || decision.subjectType !== subjectType || decision.subjectId !== subjectId || decision.partyId !== ownerPartyId) {
-        collector.add(`${key}:rights`, "PD_PARTY_DECISION_REQUIRED", "需要当事人决定", "该救济或权利处置必须由对应当事人明确决定，律师不能代为处分。");
-        return null;
-      }
-      if (decision.choice === "undecided" || !allowed.includes(decision.choice)) {
-        collector.add(`${key}:rights-choice`, "PD_PARTY_DECISION_REQUIRED", "需要当事人决定", "当事人选择尚未明确或不适用于该事项；不得由期限或律师复核推定。");
-        return null;
-      }
-      return decision;
-    };
-    for (const [remedyId] of duplicates(remedies, (remedy) => remedy.remedyId)) {
-      collector.add(`remedy:${remedyId}:duplicate`, "PD_REMEDY_DUPLICATE", "救济事项重复", "同一救济事项 ID 重复，禁止自动合并期限或当事人决定。");
-    }
-    const remedyDeadlineJobs = [];
-    for (const [index, remedy] of remedies.entries()) {
-      const key = nonempty(remedy?.remedyId) ? remedy.remedyId : `index-${index}`;
-      if (!nonempty(remedy?.remedyId) || !partyById.has(remedy?.partyId) || !["appeal", "retrial", "enforcement", "other"].includes(remedy?.kind) || !["service", "effective"].includes(remedy?.trigger) || !validSource(remedy?.basisSource) || !validDeadlineRule(remedy)) {
-        collector.add(`remedy:${key}:structure`, "PD_REMEDY_INVALID", "救济期限结构需要修订", "救济事项必须具有当事人、起算口径、天数、历法及依据来源。");
-        continue;
-      }
-      const party = partyById.get(remedy.partyId);
-      const start = remedy.trigger === "service" ? party.serviceDate : party.effectiveDate;
-      if (!validDate(start)) {
-        collector.add(`remedy:${key}:start`, "PD_REMEDY_START_UNKNOWN", "救济期限起算日未知", "该方送达或生效日期未知，不能推定救济期限。");
-        continue;
-      }
-      remedyDeadlineJobs.push({
-        index,
-        input: deadlineInput(`remedy-${token("deadline", `${key}:${index}`)}`, "判后救济期限（待律师确认）", start, remedy)
-      });
-    }
-    const computedRemedyDeadlines = computePostDecisionDeadlines(remedyDeadlineJobs.map((job) => job.input));
-    const remedyDeadlineByIndex = new Map(remedyDeadlineJobs.map((job, index) => [job.index, computedRemedyDeadlines[index]]));
-    const remedyRows = remedies.map((remedy, index) => {
-      const key = nonempty(remedy?.remedyId) ? remedy.remedyId : `index-${index}`;
-      const deadline = remedyDeadlineByIndex.get(index) ?? null;
-      if (deadline) {
-        collector.add(`remedy:${key}:deadline-review`, "PD_REMEDY_DEADLINE_REVIEW", "律师确认救济期限", "期限结果仅为计算辅助，律师须核对当前起算事实、历法、延期与适用依据。", "review");
-        if (validDate(input.asOf) && deadline.dueDate < input.asOf) {
-          collector.add(`remedy:${key}:date-passed`, "PD_REMEDY_DATE_PASSED", "救济期限日期已过", "基准日晚于计算日期；不据此自动认定权利丧失，仍须律师和当事人核查决定。", "review");
-        }
-      }
-      const rightsDecision = remedy && partyById.has(remedy.partyId) ? resolveRights("remedy", remedy.remedyId, remedy.rightsDecisionId, remedy.partyId, ["defer", "elect", "waive"], `remedy:${key}`) : null;
-      return { remedy: clone(remedy), deadline, rightsDecision: rightsDecision ? clone(rightsDecision) : null };
-    });
-    const duplicateReceiptIds = duplicates(receipts, (receipt) => receipt.receiptId);
-    const duplicateReceiptRefs = duplicates(receipts, (receipt) => receipt.uniqueReference);
-    const conflictingRefs = /* @__PURE__ */ new Set();
-    const conflictingIds = /* @__PURE__ */ new Set();
-    for (const [receiptId, rows] of duplicateReceiptIds) {
-      collector.add(`receipt:${receiptId}:duplicate-id`, "PD_RECEIPT_DUPLICATE", "履行回执重复", "回执 ID 重复；仅相同回执可去重，冲突记录全部排除并待修订。");
-      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
-        conflictingIds.add(receiptId);
-        for (const row of rows) if (nonempty(row.uniqueReference)) conflictingRefs.add(row.uniqueReference);
-        collector.add(`receipt:${receiptId}:id-conflict`, "PD_RECEIPT_CONFLICT", "履行回执内容冲突", "同一回执 ID 对应不同内容，不能选择性采纳。");
-      }
-    }
-    for (const [reference, rows] of duplicateReceiptRefs) {
-      collector.add(`receipt-ref:${reference}:duplicate`, "PD_RECEIPT_DUPLICATE", "履行回执重复", "同一唯一回执引用重复，至多计入一次且必须修订重复记录。");
-      const core = new Set(rows.map((row) => stableStringify({ ...row, receiptId: "" })));
-      if (core.size > 1) {
-        conflictingRefs.add(reference);
-        collector.add(`receipt-ref:${reference}:conflict`, "PD_RECEIPT_CONFLICT", "履行回执内容冲突", "同一唯一回执引用对应不同金额或主体等字段，整组不计入回收。");
-      }
-    }
-    const canonicalByRef = /* @__PURE__ */ new Map();
-    for (const [reference, rows] of duplicateReceiptRefs) {
-      if (!conflictingRefs.has(reference)) {
-        canonicalByRef.set(reference, [...rows].sort((left, right) => compareText(left.receiptId, right.receiptId))[0]);
-      }
-    }
-    const validReceiptIds = /* @__PURE__ */ new Set();
-    const receiptAliasById = /* @__PURE__ */ new Map();
-    for (const [index, receipt] of receipts.entries()) {
-      const key = nonempty(receipt?.receiptId) ? receipt.receiptId : `index-${index}`;
-      const valid = nonempty(receipt?.receiptId) && nonempty(receipt?.uniqueReference) && Boolean(decimal(receipt?.amount, true)) && /^[A-Z]{3}$/.test(receipt?.currency ?? "") && partyById.has(receipt?.payerPartyId) && partyById.has(receipt?.payeePartyId) && validDate(receipt?.receivedAt) && validSource(receipt?.source) && !conflictingIds.has(receipt?.receiptId) && !conflictingRefs.has(receipt?.uniqueReference);
-      if (!nonempty(receipt?.receiptId) || !nonempty(receipt?.uniqueReference) || !decimal(receipt?.amount, true) || !/^[A-Z]{3}$/.test(receipt?.currency ?? "") || !partyById.has(receipt?.payerPartyId) || !partyById.has(receipt?.payeePartyId) || !validDate(receipt?.receivedAt) || !validSource(receipt?.source)) {
-        collector.add(`receipt:${key}:invalid`, "PD_RECEIPT_INVALID", "履行回执需要修订", "回执必须具有唯一引用、正数金额、币种、双方、日期和来源；无效回执不计入履行。");
-      }
-      if (valid) validReceiptIds.add(receipt.receiptId);
-    }
-    for (const receipt of receipts) {
-      if (!validReceiptIds.has(receipt.receiptId)) continue;
-      const sameRef = receipts.filter((candidate) => candidate.uniqueReference === receipt.uniqueReference);
-      const canonical = sameRef.length === 1 ? receipt : canonicalByRef.get(receipt.uniqueReference);
-      if (canonical && !receiptAliasById.has(receipt.receiptId)) receiptAliasById.set(receipt.receiptId, canonical);
-    }
-    const duplicateAllocationIds = duplicates(allocations, (allocation) => allocation.allocationId);
-    const conflictingAllocationIds = /* @__PURE__ */ new Set();
-    for (const [allocationId, rows] of duplicateAllocationIds) {
-      collector.add(`allocation:${allocationId}:duplicate`, "PD_ALLOCATION_DUPLICATE", "履行分配重复", "分配 ID 重复；仅完全相同记录去重，冲突分配全部排除。");
-      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
-        conflictingAllocationIds.add(allocationId);
-        collector.add(`allocation:${allocationId}:conflict`, "PD_ALLOCATION_CONFLICT", "履行分配内容冲突", "同一分配 ID 的内容不一致，禁止选择性计入。");
-      }
-    }
-    const canonicalAllocations = allocations.filter((allocation, index) => {
-      if (!duplicateAllocationIds.has(allocation.allocationId)) return true;
-      return allocations.findIndex((candidate) => candidate.allocationId === allocation.allocationId) === index;
-    });
-    const acceptedAllocations = [];
-    for (const [index, allocation] of canonicalAllocations.entries()) {
-      const key = nonempty(allocation?.allocationId) ? allocation.allocationId : `index-${index}`;
-      const receipt = receiptAliasById.get(allocation?.receiptId);
-      const obligation = obligationById.get(allocation?.obligationId);
-      const amount = decimal(allocation?.amount, true);
-      if (conflictingAllocationIds.has(allocation?.allocationId) || !receipt || !obligation || obligation.kind !== "money" || !amount || !validSource(allocation?.source)) {
-        collector.add(`allocation:${key}:invalid`, "PD_ALLOCATION_INVALID", "履行分配需要修订", "分配必须唯一引用有效回执和金钱义务，具有正数金额及来源；无效分配不计入。");
-        continue;
-      }
-      if (receipt.currency !== obligation.currency) {
-        collector.add(`allocation:${key}:currency`, "PD_CURRENCY_DIFFERENCE", "分配币种存在差异", "回执、分配与义务币种不一致，不能自动换算或抵销。");
-        continue;
-      }
-      const accepted = { ...clone(allocation), receiptId: receipt.receiptId };
-      acceptedAllocations.push(accepted);
-      collector.add(`allocation:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认履行分配", "律师须确认回执到本项主文义务的分配；当事人权利处分不因复核自动发生。", "review");
-    }
-    const acceptedOtherDispositions = [];
-    const duplicateDispositionIds = duplicates(otherDispositions, (disposition) => disposition.dispositionId);
-    const conflictingDispositionIds = /* @__PURE__ */ new Set();
-    for (const [dispositionId, rows] of duplicateDispositionIds) {
-      collector.add(`disposition:${dispositionId}:duplicate`, "PD_DISPOSITION_DUPLICATE", "其他处置记录重复", "其他处置 ID 重复，禁止自动合并或重复扣减。");
-      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
-        conflictingDispositionIds.add(dispositionId);
-        collector.add(`disposition:${dispositionId}:conflict`, "PD_DISPOSITION_CONFLICT", "其他处置内容冲突", "同一其他处置 ID 对应不同内容，整组不计入确认应付守恒。");
-      }
-    }
-    const seenDispositions = /* @__PURE__ */ new Set();
-    for (const [index, disposition] of otherDispositions.entries()) {
-      const key = nonempty(disposition?.dispositionId) ? disposition.dispositionId : `index-${index}`;
-      if (seenDispositions.has(disposition?.dispositionId)) continue;
-      seenDispositions.add(disposition?.dispositionId);
-      if (conflictingDispositionIds.has(disposition?.dispositionId)) continue;
-      const obligation = obligationById.get(disposition?.obligationId);
-      if (!obligation || !validSources(disposition?.evidence) || !validDate(disposition?.effectiveDate) || obligation?.kind === "money" && !decimal(disposition?.amount)) {
-        collector.add(`disposition:${key}:invalid`, "PD_DISPOSITION_INVALID", "其他处置需要修订", "其他处置必须关联义务、有效日期和证据；金钱金额必须为非负十进制字符串。");
-        continue;
-      }
-      const rights = resolveRights(
-        "other-disposition",
-        disposition.dispositionId,
-        disposition.partyDecisionId,
-        obligation.creditorPartyId,
-        ["approve", "reject"],
-        `disposition:${key}`
-      );
-      if (!rights || rights.choice !== "approve") continue;
-      acceptedOtherDispositions.push(clone(disposition));
-      collector.add(`disposition:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认其他处置分配", "律师须确认有证据的其他处置与本项义务的对应关系；处分决定仍归属于当事人。", "review");
-    }
-    const acceptedNonMoneyPerformances = [];
-    const duplicatePerformanceIds = duplicates(nonMoneyPerformances, (performance) => performance.performanceId);
-    const conflictingPerformanceIds = /* @__PURE__ */ new Set();
-    for (const [performanceId, rows] of duplicatePerformanceIds) {
-      collector.add(`performance:${performanceId}:duplicate`, "PD_PERFORMANCE_DUPLICATE", "非金钱履行记录重复", "非金钱履行 ID 重复，禁止自动合并。");
-      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
-        conflictingPerformanceIds.add(performanceId);
-        collector.add(`performance:${performanceId}:conflict`, "PD_PERFORMANCE_CONFLICT", "非金钱履行内容冲突", "同一非金钱履行 ID 的内容不同，整组不计入完成状态。");
-      }
-    }
-    const seenPerformances = /* @__PURE__ */ new Set();
-    for (const [index, performance] of nonMoneyPerformances.entries()) {
-      const key = nonempty(performance?.performanceId) ? performance.performanceId : `index-${index}`;
-      if (seenPerformances.has(performance?.performanceId)) continue;
-      seenPerformances.add(performance?.performanceId);
-      if (conflictingPerformanceIds.has(performance?.performanceId)) continue;
-      const obligation = obligationById.get(performance?.obligationId);
-      if (!obligation || obligation.kind !== "non-money" || !["complete", "partial", "failed"].includes(performance?.status) || !validDate(performance?.performedAt) || !validSources(performance?.evidence)) {
-        collector.add(`performance:${key}:invalid`, "PD_PERFORMANCE_INVALID", "非金钱履行需要修订", "非金钱履行必须关联非金钱义务，并记录状态、日期和证据。");
-        continue;
-      }
-      acceptedNonMoneyPerformances.push(clone(performance));
-      collector.add(`performance:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认非金钱履行", "律师须对照主文和证据确认非金钱履行状态，系统不自动作法律完成结论。", "review");
-    }
-    const obligationDeadlineJobs = [];
-    for (const [index, obligation] of obligations.entries()) {
-      const key = nonempty(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
-      if (!obligation?.due || !validDeadlineRule(obligation.due) || !["service", "effective", "fixed"].includes(obligation.due.trigger)) {
-        collector.add(`obligation:${key}:due`, "PD_DUE_DATE_UNKNOWN", "履行期限未知", "履行期限必须具有明确起算口径、天数和历法。");
-        continue;
-      }
-      let start;
-      if (obligation.due.trigger === "fixed") start = obligation.due.fixedDate;
-      else {
-        const party = obligation.due.partyId ? partyById.get(obligation.due.partyId) : partyById.get(obligation.obligorPartyId);
-        start = obligation.due.trigger === "service" ? party?.serviceDate : party?.effectiveDate;
-      }
-      if (!validDate(start)) {
-        collector.add(`obligation:${key}:due-start`, "PD_DUE_DATE_UNKNOWN", "履行期限起算日未知", "履行期限起算日期未知，不得默认已到期。");
-        continue;
-      }
-      obligationDeadlineJobs.push({ key, input: deadlineInput(`obligation-${token("due", key)}`, "判后履行期限（待律师确认）", start, obligation.due) });
-    }
-    const obligationDeadlines = computePostDecisionDeadlines(obligationDeadlineJobs.map((job) => job.input));
-    const dueByObligation = new Map(obligationDeadlineJobs.map((job, index) => [job.key, obligationDeadlines[index].dueDate]));
-    const moneyRows = [];
-    const nonMoneyRows = [];
-    for (const [index, obligation] of obligations.entries()) {
-      const key = nonempty(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
-      const dueDate = dueByObligation.get(key) ?? null;
-      if (obligation.kind === "money") {
-        if (duplicateObligationIds.has(obligation.obligationId)) {
-          moneyRows.push({
-            obligationId: obligation.obligationId,
-            currency: nonempty(obligation.currency) ? obligation.currency : null,
-            confirmedPayable: null,
-            allocatedPerformance: null,
-            unperformed: null,
-            evidencedOtherDisposition: null,
-            overAllocatedAmount: null,
-            dueDate,
-            conserved: false
-          });
-          continue;
-        }
-        const payable = decimal(obligation.amount);
-        const rows = acceptedAllocations.filter((allocation) => allocation.obligationId === obligation.obligationId);
-        const dispositions = acceptedOtherDispositions.filter((disposition) => disposition.obligationId === obligation.obligationId);
-        const performedValue = sum(rows.map((allocation) => decimal(allocation.amount, true)));
-        const otherValue = sum(dispositions.map((disposition) => decimal(disposition.amount)));
-        let unperformed = null;
-        let overAllocated = null;
-        let conserved = false;
-        if (payable) {
-          const remainder = subtract(subtract(payable, performedValue), otherValue);
-          if (compareDecimal(remainder, ZERO_DECIMAL) >= 0) {
-            unperformed = decimalToString(remainder);
-            overAllocated = zero();
-            conserved = true;
-            if (compareDecimal(remainder, ZERO_DECIMAL) > 0) {
-              collector.add(`obligation:${key}:open`, "PD_UNPERFORMED_BALANCE", "仍有未履行余额", "本项确认应付仍有未履行余额；不自动生成执行申请或对外通知。", "review");
-            }
-          } else {
-            overAllocated = decimalToString(subtract(ZERO_DECIMAL, remainder));
-            collector.add(`obligation:${key}:over`, "PD_OBLIGATION_OVER_ALLOCATED", "义务分配或其他处置超额", "已履行分配与有证据其他处置超过确认应付；未履行保持未知，超额不得抵销其他义务。");
-          }
-        }
-        moneyRows.push({
-          obligationId: obligation.obligationId,
-          currency: nonempty(obligation.currency) ? obligation.currency : null,
-          confirmedPayable: payable ? decimalToString(payable) : null,
-          allocatedPerformance: decimalToString(performedValue),
-          unperformed,
-          evidencedOtherDisposition: decimalToString(otherValue),
-          overAllocatedAmount: overAllocated,
-          dueDate,
-          conserved
-        });
-      } else if (obligation.kind === "non-money") {
-        if (duplicateObligationIds.has(obligation.obligationId)) {
-          nonMoneyRows.push({ obligationId: obligation.obligationId, status: "unknown", performanceIds: [], otherDispositionIds: [], dueDate });
-          continue;
-        }
-        const performances = acceptedNonMoneyPerformances.filter((performance) => performance.obligationId === obligation.obligationId);
-        const dispositions = acceptedOtherDispositions.filter((disposition) => disposition.obligationId === obligation.obligationId);
-        let status = "unknown";
-        if (!performances.length && !dispositions.length) status = "unperformed";
-        else if (performances.length === 1 && !dispositions.length) {
-          status = performances[0].status === "complete" ? "performed" : performances[0].status === "partial" ? "partially-performed" : "unperformed";
-        } else if (!performances.length && dispositions.length === 1) status = "otherwise-disposed";
-        else {
-          collector.add(`obligation:${key}:non-money-conflict`, "PD_NON_MONEY_DIFFERENCE", "非金钱履行状态存在差异", "多项履行或其他处置不能自动合并为完成，请修订并明确当前状态。");
-        }
-        if (status === "partially-performed" || status === "unperformed") {
-          collector.add(`obligation:${key}:non-money-open`, "PD_NON_MONEY_OPEN", "非金钱义务仍未完成", "非金钱义务仍待履行或仅部分履行；不自动申请强制执行。", "review");
-        }
-        nonMoneyRows.push({
-          obligationId: obligation.obligationId,
-          status,
-          performanceIds: performances.map((performance) => performance.performanceId).sort(compareText),
-          otherDispositionIds: dispositions.map((disposition) => disposition.dispositionId).sort(compareText),
-          dueDate
-        });
-      }
-    }
-    const receiptRows = receipts.map((receipt) => {
-      const canonical = receiptAliasById.get(receipt.receiptId);
-      const status = conflictingRefs.has(receipt.uniqueReference) || conflictingIds.has(receipt.receiptId) ? "conflict-excluded" : !validReceiptIds.has(receipt.receiptId) ? "invalid-excluded" : canonical === receipt ? "counted-once" : "duplicate-excluded";
-      const relevant = canonical === receipt ? acceptedAllocations.filter((allocation) => allocation.receiptId === canonical.receiptId) : [];
-      const allocated = sum(relevant.map((allocation) => decimal(allocation.amount, true)));
-      const amount = decimal(receipt.amount, true);
-      let unallocated = null;
-      let over = null;
-      if (status === "counted-once" && amount) {
-        const remainder = subtract(amount, allocated);
-        unallocated = compareDecimal(remainder, ZERO_DECIMAL) >= 0 ? decimalToString(remainder) : zero();
-        over = compareDecimal(remainder, ZERO_DECIMAL) < 0 ? decimalToString(subtract(ZERO_DECIMAL, remainder)) : zero();
-        const key = nonempty(receipt.receiptId) ? receipt.receiptId : token("receipt", stableStringify(receipt));
-        if (compareDecimal(remainder, ZERO_DECIMAL) < 0) {
-          collector.add(`receipt:${key}:over`, "PD_RECEIPT_OVER_ALLOCATED", "回执分配超额", "回执分配合计超过回执金额，超额部分不得静默抵销其他义务。");
-        } else if (compareDecimal(remainder, ZERO_DECIMAL) > 0) {
-          collector.add(`receipt:${key}:unallocated`, "PD_RECEIPT_UNALLOCATED", "回执尚有未分配金额", "回执存在未分配余额，律师须核查用途，不得自动计入其他义务。", "review");
-        }
-      }
-      return {
-        receipt: clone(receipt),
-        status,
-        canonicalReceiptId: canonical?.receiptId ?? null,
-        allocatedTotal: status === "counted-once" ? decimalToString(allocated) : null,
-        unallocatedAmount: unallocated,
-        overAllocatedAmount: over
-      };
-    });
-    const issueSeeds = collector.seeds;
-    const detailCore = {
-      classification: "sensitive-post-decision-detail",
-      disclosure: "separate-authorization-required",
-      input,
-      lineageId,
-      revision,
-      moneyObligations: moneyRows.sort((left, right) => compareText(left.obligationId, right.obligationId)),
-      nonMoneyObligations: nonMoneyRows.sort((left, right) => compareText(left.obligationId, right.obligationId)),
-      receipts: receiptRows,
-      remedies: remedyRows,
-      acceptedAllocations,
-      acceptedOtherDispositions,
-      acceptedNonMoneyPerformances,
-      issueSeeds,
-      revisionHistory,
-      externalSubmission: false,
-      appealFiled: false,
-      enforcementApplicationSubmitted: false
-    };
-    const issues = materializeIssues(issueSeeds, reviewDecisions, revision);
-    const summary = summarize(input, moneyRows, nonMoneyRows, receiptRows, remedyRows, issues);
-    const currentReviewSummary = reviewSummary(issues, revision);
-    const sourceFingerprint = sha256Hex(stableStringify({
-      schema: "legal-post-decision-source-v1",
-      input,
-      lineageId,
-      revision,
-      reviewDecisions,
-      revisionHistory
-    }));
-    const result = {
-      schemaVersion: 1,
-      kind: "legal-post-decision",
-      lineageId,
-      revision,
-      asOf: nonempty(input.asOf) ? input.asOf : "",
-      status: currentReviewSummary.reviseRequiredCount > 0 || currentReviewSummary.rejectedCount > 0 ? "needs-revision" : currentReviewSummary.pendingCount > 0 ? "pending-review" : "reconciled",
-      sourceFingerprint,
-      summary,
-      issues,
-      reviewSummary: currentReviewSummary,
-      reviewDecisions,
-      revisionCount: revisionHistory.length,
-      documentStatus: "working-draft",
-      externalSubmission: false,
-      appealFiled: false,
-      enforcementApplicationSubmitted: false,
-      rightsDispositionDecidedByLawyer: false,
-      disclaimer: DISCLAIMER2
-    };
-    return { result, detail: detailCore };
-  }
-  function applyLegalPostDecisionRevisionChanges(base, changes) {
-    if (!Array.isArray(changes) || !changes.length || changes.length > 50) throw new Error("每次判后修订需包含 1–50 项结构化变更");
-    const next = clone(base);
-    const paths = /* @__PURE__ */ new Set();
-    const applied = [];
-    for (const change of changes) {
-      if (!change || !nonempty(change.path) || change.path.length > 200 || !nonempty(change.reason) || change.reason.length > 500 || !nonempty(change.changedBy) || change.changedBy.length > 200 || !Number.isSafeInteger(change.changedAt) || change.changedAt < 0) throw new Error("判后修订路径、值、理由、修订人或时间无效");
-      const path = change.path;
-      if (paths.has(path) || [...paths].some((other) => path.startsWith(`${other}.`) || other.startsWith(`${path}.`))) {
-        throw new Error("同一判后修订不得重复或嵌套修改同一路径");
-      }
-      paths.add(path);
-      if (!/^[A-Za-z][A-Za-z0-9]*(?:\.(?:[A-Za-z][A-Za-z0-9]*|0|[1-9]\d*))*$/.test(path)) throw new Error("判后修订路径格式无效");
-      const segments = path.split(".");
-      if (segments.length > 8 || segments.some((segment) => FORBIDDEN_SEGMENTS.has(segment)) || !ROOTS.has(segments[0])) {
-        throw new Error("判后修订只能修改判后业务字段");
-      }
-      if (segments.length === 1 && !ARRAY_ROOTS.has(segments[0]) && !["asOf", "decision"].includes(segments[0])) {
-        throw new Error("判后修订根字段无效");
-      }
-      let parent = next;
-      for (let index = 0; index < segments.length - 1; index += 1) {
-        const segment = segments[index];
-        if (Array.isArray(parent)) {
-          if (!/^\d+$/.test(segment) || Number(segment) >= parent.length) throw new Error("判后修订数组索引不存在；新增记录请替换完整数组");
-          parent = parent[Number(segment)];
-        } else if (parent && typeof parent === "object" && Object.prototype.hasOwnProperty.call(parent, segment)) {
-          parent = parent[segment];
-        } else throw new Error("判后修订必须指向当前已有字段");
-        if (parent === null || parent === void 0) throw new Error("判后修订不得穿过未知值");
-      }
-      const leaf = segments[segments.length - 1];
-      let previousValue;
-      if (Array.isArray(parent)) {
-        if (!/^\d+$/.test(leaf) || Number(leaf) >= parent.length) throw new Error("判后修订数组索引不存在");
-        previousValue = parent[Number(leaf)];
-        parent[Number(leaf)] = clone(change.value);
-      } else if (parent && typeof parent === "object" && (segments.length === 1 || Object.prototype.hasOwnProperty.call(parent, leaf))) {
-        previousValue = parent[leaf];
-        parent[leaf] = clone(change.value);
-      } else throw new Error("判后修订必须指向当前已有字段");
-      if (stableStringify(previousValue) === stableStringify(change.value)) throw new Error("判后修订值未发生变化");
-      const serialized = JSON.stringify(change.value);
-      if (serialized === void 0 || serialized.length > 1e5) throw new Error("判后修订值必须是最大 100000 字符的 JSON");
-      applied.push({ ...clone(change), previousValue: clone(previousValue) });
-    }
-    return { input: next, applied };
-  }
-  function legalPostDecisionPublicArtifact(result) {
-    return {
-      schemaVersion: result.schemaVersion,
-      kind: result.kind,
-      lineageId: result.lineageId,
-      revision: result.revision,
-      asOf: result.asOf,
-      status: result.status,
-      sourceFingerprint: result.sourceFingerprint,
-      summary: result.summary,
-      issues: result.issues.map((issue2) => ({
-        id: issue2.id,
-        fingerprint: issue2.fingerprint,
-        revision: issue2.revision,
-        status: issue2.status,
-        resolution: issue2.resolution,
-        code: issue2.code,
-        title: issue2.title,
-        severity: issue2.severity
-      })),
-      reviewSummary: result.reviewSummary,
-      revisionCount: result.revisionCount,
-      documentStatus: result.documentStatus,
-      externalSubmission: false,
-      appealFiled: false,
-      enforcementApplicationSubmitted: false,
-      rightsDispositionDecidedByLawyer: false,
-      disclaimer: result.disclaimer
-    };
-  }
-  function legalPostDecisionMarkdown(result) {
-    const lines = [
-      "# 判后义务、救济与履行回收工作底稿",
-      "",
-      "> 工作草稿；不是法院、调解组织或执行机关出具的 official/final 结论。",
-      "",
-      `- 当前 revision：${result.revision}`,
-      `- 来源指纹：${result.sourceFingerprint}`,
-      `- 状态：${result.status}`,
-      `- 守恒状态：${result.summary.conserved ? "当前已知金额守恒" : "存在未知、差异或超额，未通过守恒"}`,
-      `- 回收状态：${result.summary.recoveryStatus}`,
-      "",
-      "## 金钱义务聚合",
-      ""
-    ];
-    if (!result.summary.currencyTotals.length) lines.push("无可用金钱义务聚合。");
-    for (const total of result.summary.currencyTotals) {
-      lines.push(`### ${total.currency}`, "");
-      lines.push(`- 确认应付：${total.confirmedPayable ?? "待核查"}`);
-      lines.push(`- 已履行分配：${total.allocatedPerformance ?? "待核查"}`);
-      lines.push(`- 未履行：${total.unperformed ?? "待核查"}`);
-      lines.push(`- 有证据其他处置：${total.evidencedOtherDisposition ?? "待核查"}`);
-      lines.push(`- 义务超额（不抵销其他义务）：${total.overAllocatedAmount}`);
-      lines.push(`- 回执未分配/超额分配：${total.receiptUnallocatedAmount} / ${total.receiptOverAllocatedAmount}`, "");
-    }
-    lines.push(
-      "## 非金钱与救济聚合",
-      "",
-      `- 非金钱义务：共 ${result.summary.nonMoneyObligationCount} 项，已完成/有证据其他处置 ${result.summary.performedNonMoneyCount} 项，未决 ${result.summary.openNonMoneyCount} 项，未知 ${result.summary.unknownNonMoneyCount} 项。`,
-      `- 救济期限：共 ${result.summary.remedyCount} 项，计算日期早于基准日 ${result.summary.remedyDatePassedCount} 项；日期经过不等于权利自动丧失。`,
-      `- 送达/生效未知：${result.summary.serviceUnknownCount} / ${result.summary.effectivenessUnknownCount} 方。`,
-      "",
-      "## 当前问题",
-      ""
-    );
-    if (!result.issues.length) lines.push("无。");
-    for (const issue2 of result.issues) lines.push(`- ${issue2.code}：${issue2.title}（${issue2.status}）`);
-    lines.push(
-      "",
-      "## 边界",
-      "",
-      `- ${result.disclaimer}`,
-      "- 普通成果不含当事人名称、案号、主文原文、来源定位、回执唯一引用或逐项敏感明细；这些内容仅在单独授权且绑定当前指纹后导出。"
-    );
-    return lines.join("\n");
-  }
-  function assertLegalPostDecisionSensitiveAuthorization(result, authorization) {
-    if (!authorization || authorization.approved !== true || !nonempty(authorization.authorizationId) || !nonempty(authorization.authorizedBy) || !Number.isSafeInteger(authorization.authorizedAt) || authorization.authorizedAt < 0 || authorization.revision !== result.revision || authorization.sourceFingerprint !== result.sourceFingerprint) {
-      throw new Error("敏感判后明细需要绑定当前 revision 与 sourceFingerprint 的独立授权");
-    }
-  }
-
-  // src/contractDisposition.ts
-  var CONTRACT_DISPOSITION_OPERATIONS = ["accept", "amend", "remove", "supplement", "defer"];
-  var DISCLAIMER3 = "仅为当前结构化条款的律师逐项处置工作底稿，不是全文完整审查、自动生效的修订合同或最终法律意见；不自动签署、上传、提交或外发。";
-  var OPERATIONS = new Set(CONTRACT_DISPOSITION_OPERATIONS);
-  function clone2(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-  function nonempty2(value) {
-    return typeof value === "string" && Boolean(value.trim());
-  }
-  function compareText2(left, right) {
+  function compareText(left, right) {
     return left < right ? -1 : left > right ? 1 : 0;
   }
   function normalizeExcerpt(value) {
@@ -5422,13 +4559,13 @@ ${hearingSourceAppendix(speech)}`;
       throw new Error("合同处置输入 schemaVersion 必须为 1");
     }
     const document = input.document;
-    if (!document || !nonempty2(document.id) || !nonempty2(document.name) || !nonempty2(document.path) || !/^[a-f0-9]{64}$/.test(document.sha256) || !nonempty2(document.text) || !Number.isSafeInteger(document.size) || document.size < 0 || !Array.isArray(document.warnings)) {
+    if (!document || !nonempty(document.id) || !nonempty(document.name) || !nonempty(document.path) || !/^[a-f0-9]{64}$/.test(document.sha256) || !nonempty(document.text) || !Number.isSafeInteger(document.size) || document.size < 0 || !Array.isArray(document.warnings)) {
       throw new Error("合同处置需要宿主冻结且带 documentId、SHA-256、正文和大小的合同来源");
     }
-    if (!input.diff || !Array.isArray(input.diff.changes) || typeof input.diff.incomplete !== "boolean" || !nonempty2(input.diff.leftPath) || !nonempty2(input.diff.rightPath) || ![input.diff.leftPath, input.diff.rightPath].includes(document.path)) {
+    if (!input.diff || !Array.isArray(input.diff.changes) || typeof input.diff.incomplete !== "boolean" || !nonempty(input.diff.leftPath) || !nonempty(input.diff.rightPath) || ![input.diff.leftPath, input.diff.rightPath].includes(document.path)) {
       throw new Error("合同语义差异必须包含当前原合同路径和明确的 incomplete 边界");
     }
-    if (!nonempty2(input.playbookId) || !Array.isArray(input.dispositions)) throw new Error("合同处置需要 playbookId 和处置数组");
+    if (!nonempty(input.playbookId) || !Array.isArray(input.dispositions)) throw new Error("合同处置需要 playbookId 和处置数组");
   }
   function sourceComplete(input) {
     return !input.document.truncated && !input.diff.incomplete && !documentNeedsOcrReview(input.document);
@@ -5444,7 +4581,7 @@ ${hearingSourceAppendix(speech)}`;
   }
   function clauseParts(clause2) {
     const refs = clause2.sourceRefs ?? [];
-    if (refs.length !== 1 || !nonempty2(refs[0]?.locator) || !nonempty2(refs[0]?.excerpt)) {
+    if (refs.length !== 1 || !nonempty(refs[0]?.locator) || !nonempty(refs[0]?.excerpt)) {
       throw new Error(`合同条款 ${clause2.id} 必须具有唯一、可定位的来源摘录`);
     }
     return { locator: refs[0].locator, excerpt: refs[0].excerpt };
@@ -5457,9 +4594,9 @@ ${hearingSourceAppendix(speech)}`;
     const extraction = processContract(input.document);
     const byId = /* @__PURE__ */ new Map();
     for (const decision of input.dispositions) {
-      if (!decision || !nonempty2(decision.itemId)) throw new Error("合同处置决定缺少 itemId");
+      if (!decision || !nonempty(decision.itemId)) throw new Error("合同处置决定缺少 itemId");
       if (byId.has(decision.itemId)) throw new Error(`合同处置 itemId 重复：${decision.itemId}`);
-      byId.set(decision.itemId, clone2(decision));
+      byId.set(decision.itemId, clone(decision));
     }
     const items = extraction.clauses.map((clause2) => {
       const { locator, excerpt } = clauseParts(clause2);
@@ -5476,23 +4613,23 @@ ${hearingSourceAppendix(speech)}`;
         locator,
         excerpt,
         originalText: clause2.value,
-        sourceRefs: clone2(clause2.sourceRefs),
-        playbook: clone2(matchingPlaybook(assessment, clause2))
+        sourceRefs: clone(clause2.sourceRefs),
+        playbook: clone(matchingPlaybook(assessment, clause2))
       };
       const decision = byId.get(id);
       if (decision) byId.delete(id);
       return {
         ...base,
-        decision: decision ? clone2(decision) : null,
+        decision: decision ? clone(decision) : null,
         itemFingerprint: sha256Hex(stableStringify({ schema: "contract-disposition-item-state-v1", ...base, decision: decision ?? null }))
       };
-    }).sort((left, right) => compareText2(left.itemId, right.itemId));
+    }).sort((left, right) => compareText(left.itemId, right.itemId));
     if (byId.size) throw new Error(`合同处置包含未知或已失效 itemId：${[...byId.keys()].sort().join(", ")}`);
     const unique2 = new Set(items.map((item) => item.itemId));
     if (unique2.size !== items.length) throw new Error("当前结构化条款产生了重复 itemId，请检查来源定位");
     return items;
   }
-  function materializeIssues2(seeds, decisions, revision) {
+  function materializeIssues(seeds, decisions, revision) {
     const current2 = new Map(decisions.filter((decision) => decision.revision === revision).map((decision) => [decision.itemId, decision]));
     return seeds.map((seed) => {
       const id = `cd-${sha256Hex(stableStringify({ schema: "contract-disposition-issue-v1", key: seed.key })).slice(0, 24)}`;
@@ -5530,14 +4667,14 @@ ${hearingSourceAppendix(speech)}`;
   }
   function validateDecision(decision) {
     if (!OPERATIONS.has(decision.operation)) throw new Error(`非法合同处置类型：${String(decision.operation)}`);
-    if (!nonempty2(decision.changedBy) || decision.changedBy.trim().length > 200 || !Number.isSafeInteger(decision.changedAt) || decision.changedAt < 0 || typeof decision.reason !== "string" || decision.reason.length > 2e3) {
+    if (!nonempty(decision.changedBy) || decision.changedBy.trim().length > 200 || !Number.isSafeInteger(decision.changedAt) || decision.changedAt < 0 || typeof decision.reason !== "string" || decision.reason.length > 2e3) {
       throw new Error("合同处置修订人、理由或时间无效");
     }
     const amendedText = decision.amendedText;
-    if ((decision.operation === "amend" || decision.operation === "supplement") && (!nonempty2(amendedText) || amendedText.trim().length > 2e4 || !nonempty2(decision.reason))) {
+    if ((decision.operation === "amend" || decision.operation === "supplement") && (!nonempty(amendedText) || amendedText.trim().length > 2e4 || !nonempty(decision.reason))) {
       throw new Error("修改或补充条款必须提供修改文本和理由");
     }
-    if ((decision.operation === "remove" || decision.operation === "defer") && !nonempty2(decision.reason)) {
+    if ((decision.operation === "remove" || decision.operation === "defer") && !nonempty(decision.reason)) {
       throw new Error("删除或暂缓条款必须提供理由");
     }
     if (!["amend", "supplement"].includes(decision.operation) && amendedText !== null) {
@@ -5546,14 +4683,14 @@ ${hearingSourceAppendix(speech)}`;
   }
   function calculateContractDisposition(rawInput, options) {
     validateInput(rawInput);
-    if (!nonempty2(options.lineageId) || options.lineageId.trim().length > 200) throw new Error("合同处置 lineageId 无效");
-    const input = clone2(rawInput);
+    if (!nonempty(options.lineageId) || options.lineageId.trim().length > 200) throw new Error("合同处置 lineageId 无效");
+    const input = clone(rawInput);
     input.dispositions.forEach(validateDecision);
     const revision = options.revision ?? 1;
     if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("合同处置 revision 必须是正整数");
     const lineageId = options.lineageId.trim();
-    const reviewDecisions = clone2([...options.reviewDecisions ?? []]);
-    const revisionHistory = clone2([...options.revisionHistory ?? []]);
+    const reviewDecisions = clone([...options.reviewDecisions ?? []]);
+    const revisionHistory = clone([...options.revisionHistory ?? []]);
     const assessment = assessContractPlaybook(input.playbookId, input.diff);
     const items = currentItems(input, assessment);
     const complete = sourceComplete(input);
@@ -5601,7 +4738,7 @@ ${hearingSourceAppendix(speech)}`;
         resolution: "review"
       });
     }
-    const issues = materializeIssues2(issueSeeds, reviewDecisions, revision);
+    const issues = materializeIssues(issueSeeds, reviewDecisions, revision);
     const reviewSummary2 = summarizeReview(issues, revision);
     const counts = Object.fromEntries([...CONTRACT_DISPOSITION_OPERATIONS, "pending"].map((operation) => [operation, 0]));
     for (const item of items) counts[item.decision?.operation ?? "pending"] += 1;
@@ -5640,7 +4777,7 @@ ${hearingSourceAppendix(speech)}`;
       revisionCount: revisionHistory.length,
       documentStatus: "working-draft",
       externalSubmission: false,
-      disclaimer: DISCLAIMER3
+      disclaimer: DISCLAIMER2
     };
     const result = {
       ...core,
@@ -5666,9 +4803,9 @@ ${hearingSourceAppendix(speech)}`;
     validateInput(base);
     if (!Array.isArray(changes) || !changes.length || changes.length > 200) throw new Error("每次合同处置修订需包含 1–200 项变更");
     const assessment = assessContractPlaybook(base.playbookId, base.diff);
-    const known = new Map(currentItems({ ...clone2(base), dispositions: [] }, assessment).map((item) => [item.itemId, item]));
-    const next = clone2(base);
-    const current2 = new Map(next.dispositions.map((decision) => [decision.itemId, clone2(decision)]));
+    const known = new Map(currentItems({ ...clone(base), dispositions: [] }, assessment).map((item) => [item.itemId, item]));
+    const next = clone(base);
+    const current2 = new Map(next.dispositions.map((decision) => [decision.itemId, clone(decision)]));
     const seen = /* @__PURE__ */ new Set();
     const applied = [];
     for (const change of changes) {
@@ -5697,10 +4834,10 @@ ${hearingSourceAppendix(speech)}`;
       if (previousValue && stableStringify(content(previousValue)) === stableStringify(content(decision))) {
         throw new Error(`合同处置值未发生变化：${change.itemId}`);
       }
-      applied.push({ ...clone2(decision), previousValue: clone2(previousValue) });
+      applied.push({ ...clone(decision), previousValue: clone(previousValue) });
       current2.set(change.itemId, decision);
     }
-    next.dispositions = [...current2.values()].sort((left, right) => compareText2(left.itemId, right.itemId));
+    next.dispositions = [...current2.values()].sort((left, right) => compareText(left.itemId, right.itemId));
     return { input: next, applied };
   }
   function reviewContractDisposition(current2, inputs) {
@@ -5713,7 +4850,7 @@ ${hearingSourceAppendix(speech)}`;
       const issue2 = byId.get(input.issueId);
       if (!issue2 || issue2.revision !== current2.result.revision || input.issueRevision !== current2.result.revision || input.fingerprint !== issue2.fingerprint) throw new Error(`合同处置复核与当前 revision 或 fingerprint 不匹配：${String(input.issueId)}`);
       if (issue2.resolution !== "review") throw new Error(`该合同处置事项必须修订，不能通过复核消除：${issue2.id}`);
-      if (!["reviewed", "rejected"].includes(input.decision) || !nonempty2(input.reviewer) || input.reviewer.trim().length > 200 || !nonempty2(input.reason) || input.reason.trim().length > 500 || !Number.isSafeInteger(input.decidedAt) || input.decidedAt < 0) throw new Error("合同处置复核人、决定、理由或时间无效");
+      if (!["reviewed", "rejected"].includes(input.decision) || !nonempty(input.reviewer) || input.reviewer.trim().length > 200 || !nonempty(input.reason) || input.reason.trim().length > 500 || !Number.isSafeInteger(input.decidedAt) || input.decidedAt < 0) throw new Error("合同处置复核人、决定、理由或时间无效");
       if (seen.has(issue2.id) || already.has(issue2.id)) throw new Error(`合同处置事项已有当前 revision 的不可变决定：${issue2.id}`);
       seen.add(issue2.id);
       added.push({
@@ -5788,7 +4925,7 @@ ${hearingSourceAppendix(speech)}`;
     const lines = [
       "# 律师逐项合同处置工作底稿",
       "",
-      `> ${DISCLAIMER3}`,
+      `> ${DISCLAIMER2}`,
       "",
       `- 当前 revision：${result.revision}`,
       `- 来源指纹：${result.sourceFingerprint}`,
@@ -5828,7 +4965,7 @@ ${hearingSourceAppendix(speech)}`;
       "",
       "## 边界与声明",
       "",
-      `- ${DISCLAIMER3}`,
+      `- ${DISCLAIMER2}`,
       "- Playbook 未命中不等于不存在风险；语义差异和结构化提取均不替代律师全文复核。",
       "- final 仅表示本地当前版本的全项处置与复核门禁通过，不表示对方同意、合同已生效或已对外提交。"
     );
@@ -5873,7 +5010,7 @@ ${hearingSourceAppendix(speech)}`;
             ["结果指纹", result.resultFingerprint],
             ["外部提交", "false"],
             ["自动生效合同", "false"],
-            ["声明", DISCLAIMER3]
+            ["声明", DISCLAIMER2]
           ],
           stringAmountColumns: [1]
         }
@@ -6166,6 +5303,1583 @@ ${hearingSourceAppendix(speech)}`;
         effectiveContractGenerated: false
       },
       checkpoint: { ...checkpoint(existing, rawCheckpoint), publications }
+    };
+  }
+
+  // src/legalPostDecision.ts
+  var ROOTS = /* @__PURE__ */ new Set([
+    "asOf",
+    "decision",
+    "parties",
+    "obligations",
+    "remedies",
+    "receipts",
+    "allocations",
+    "otherDispositions",
+    "nonMoneyPerformances",
+    "rightsDecisions"
+  ]);
+  var ARRAY_ROOTS = new Set([...ROOTS].filter((root) => !["asOf", "decision"].includes(root)));
+  var FORBIDDEN_SEGMENTS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
+  var DISCLAIMER3 = "仅为判后义务、救济期限与履行回收工作底稿；主文和分配须由律师按当前 revision 确认，权利处分由当事人决定，不自动上诉、申请再审、申请执行或对外发送。";
+  function clone2(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function compareText2(left, right) {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  function nonempty2(value) {
+    return typeof value === "string" && Boolean(value.trim());
+  }
+  function validDate(value) {
+    if (typeof value !== "string") return false;
+    try {
+      daysFromIsoDate(value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function validSource(source) {
+    return Boolean(source && nonempty2(source.sourceId) && nonempty2(source.locator) && nonempty2(source.excerpt) && (source.sha256 === void 0 || /^[a-f0-9]{64}$/.test(source.sha256)));
+  }
+  function validSources(sources) {
+    return Array.isArray(sources) && sources.length > 0 && sources.every(validSource);
+  }
+  function decimal(value, positive = false) {
+    if (typeof value !== "string" || !value.trim()) return void 0;
+    try {
+      const parsed = parseDecimal(value);
+      if (isNegativeDecimal(parsed) || positive && parsed.numerator === 0n) return void 0;
+      return parsed;
+    } catch {
+      return void 0;
+    }
+  }
+  function sum(values) {
+    return values.reduce((total, value) => addDecimal(total, value), ZERO_DECIMAL);
+  }
+  function subtract(left, right) {
+    return addDecimal(left, { numerator: -right.numerator, denominator: right.denominator });
+  }
+  function zero() {
+    return decimalToString(ZERO_DECIMAL);
+  }
+  function token(kind, id) {
+    return sha256Hex(`${kind}\0${id}`).slice(0, 24);
+  }
+  function duplicates(values, id) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const value of values) {
+      const key = id(value);
+      groups.set(key, [...groups.get(key) ?? [], value]);
+    }
+    return new Map([...groups].filter(([key, rows]) => key && rows.length > 1));
+  }
+  function deadlineInput(id, label, start, rule) {
+    return {
+      id,
+      label,
+      start,
+      offsetDays: rule.offsetDays,
+      mode: rule.mode,
+      ...rule.holidays ? { holidays: [...rule.holidays] } : {},
+      ...rule.extensionDays !== void 0 ? { extensionDays: rule.extensionDays } : {}
+    };
+  }
+  function validDeadlineRule(rule) {
+    return Number.isSafeInteger(rule.offsetDays) && rule.offsetDays >= 0 && ["calendar", "workday"].includes(rule.mode) && Number.isSafeInteger(rule.extensionDays ?? 0) && (rule.extensionDays ?? 0) >= 0 && (rule.holidays ?? []).every(validDate);
+  }
+  function materializeIssues2(seeds, decisions, revision) {
+    const unique2 = [...new Map(seeds.map((seed) => [seed.key, seed])).values()].sort((left, right) => compareText2(left.key, right.key));
+    return unique2.map((seed) => {
+      const id = `post-decision-${token("issue", seed.key)}`;
+      const fingerprint = sha256Hex(stableStringify({
+        id,
+        code: seed.code,
+        title: seed.title,
+        detail: seed.detail,
+        severity: seed.resolution === "revise" ? "error" : "review",
+        resolution: seed.resolution
+      }));
+      const current2 = decisions.find((decision) => decision.revision === revision && decision.itemId === id);
+      return {
+        id,
+        fingerprint,
+        revision,
+        status: current2?.decision === "rejected" ? "rejected" : current2?.decision === "reviewed" ? "reviewed" : "pending",
+        resolution: seed.resolution,
+        code: seed.code,
+        title: seed.title,
+        message: seed.detail,
+        detail: seed.detail,
+        severity: seed.resolution === "revise" ? "error" : "review"
+      };
+    });
+  }
+  function reviewSummary(issues, revision) {
+    const pendingCount = issues.filter((issue2) => issue2.resolution === "review" && issue2.status === "pending").length;
+    const rejectedCount = issues.filter((issue2) => issue2.status === "rejected").length;
+    const reviseRequiredCount = issues.filter((issue2) => issue2.resolution === "revise").length;
+    return {
+      revision,
+      total: issues.length,
+      pendingCount,
+      reviewedCount: issues.filter((issue2) => issue2.status === "reviewed").length,
+      rejectedCount,
+      reviseRequiredCount,
+      readyForFinalDelivery: pendingCount === 0 && rejectedCount === 0 && reviseRequiredCount === 0
+    };
+  }
+  var IssueCollector = class {
+    constructor() {
+      this.seeds = [];
+    }
+    add(key, code, title, detail, resolution = "revise") {
+      this.seeds.push({ key, code, title, detail, resolution });
+    }
+  };
+  function emptyCurrencyTotal(currency) {
+    return {
+      currency,
+      confirmedPayable: zero(),
+      allocatedPerformance: zero(),
+      unperformed: zero(),
+      evidencedOtherDisposition: zero(),
+      overAllocatedAmount: zero(),
+      receiptUnallocatedAmount: zero(),
+      receiptOverAllocatedAmount: zero(),
+      partial: false
+    };
+  }
+  function addNullable(left, right) {
+    if (left === null || right === null) return null;
+    return decimalToString(addDecimal(parseDecimal(left), parseDecimal(right)));
+  }
+  function summarize(input, moneyRows, nonMoneyRows, receiptRows, remedyRows, issues) {
+    const totals = /* @__PURE__ */ new Map();
+    for (const row of moneyRows) {
+      if (!row.currency) continue;
+      const total = totals.get(row.currency) ?? emptyCurrencyTotal(row.currency);
+      total.confirmedPayable = addNullable(total.confirmedPayable, row.confirmedPayable);
+      total.allocatedPerformance = addNullable(total.allocatedPerformance, row.allocatedPerformance);
+      total.unperformed = addNullable(total.unperformed, row.unperformed);
+      total.evidencedOtherDisposition = addNullable(total.evidencedOtherDisposition, row.evidencedOtherDisposition);
+      if (row.overAllocatedAmount !== null) {
+        total.overAllocatedAmount = decimalToString(addDecimal(parseDecimal(total.overAllocatedAmount), parseDecimal(row.overAllocatedAmount)));
+      }
+      total.partial = total.partial || !row.conserved || row.confirmedPayable === null || row.unperformed === null;
+      totals.set(row.currency, total);
+    }
+    for (const row of receiptRows) {
+      if (row.status !== "counted-once" || !decimal(row.receipt.amount)) continue;
+      const total = totals.get(row.receipt.currency) ?? emptyCurrencyTotal(row.receipt.currency);
+      if (row.unallocatedAmount !== null) {
+        total.receiptUnallocatedAmount = decimalToString(addDecimal(parseDecimal(total.receiptUnallocatedAmount), parseDecimal(row.unallocatedAmount)));
+      }
+      if (row.overAllocatedAmount !== null) {
+        total.receiptOverAllocatedAmount = decimalToString(addDecimal(parseDecimal(total.receiptOverAllocatedAmount), parseDecimal(row.overAllocatedAmount)));
+      }
+      totals.set(row.receipt.currency, total);
+    }
+    const operative = issues.filter((issue2) => issue2.code === "PD_OPERATIVE_REVIEW");
+    const allocations = issues.filter((issue2) => issue2.code === "PD_ALLOCATION_REVIEW");
+    const knownMoney = [...totals.values()].every((total) => !total.partial && total.confirmedPayable !== null && total.allocatedPerformance !== null && total.unperformed !== null && total.evidencedOtherDisposition !== null);
+    const openMoney = moneyRows.some((row) => row.unperformed !== null && compareDecimal(parseDecimal(row.unperformed), ZERO_DECIMAL) > 0);
+    const unknownMoney = moneyRows.some((row) => row.confirmedPayable === null || row.unperformed === null);
+    const openNonMoney = nonMoneyRows.some((row) => row.status === "unperformed" || row.status === "partially-performed");
+    const unknownNonMoney = nonMoneyRows.some((row) => row.status === "unknown");
+    return {
+      decisionCount: input.decision && nonempty2(input.decision.decisionId) ? 1 : 0,
+      partyCount: input.parties.length,
+      serviceKnownCount: input.parties.filter((party) => validDate(party.serviceDate) && validSource(party.serviceSource)).length,
+      serviceUnknownCount: input.parties.filter((party) => !validDate(party.serviceDate) || !validSource(party.serviceSource)).length,
+      effectivenessKnownCount: input.parties.filter((party) => validDate(party.effectiveDate) && validSource(party.effectivenessSource)).length,
+      effectivenessUnknownCount: input.parties.filter((party) => !validDate(party.effectiveDate) || !validSource(party.effectivenessSource)).length,
+      moneyObligationCount: moneyRows.length,
+      nonMoneyObligationCount: nonMoneyRows.length,
+      performedNonMoneyCount: nonMoneyRows.filter((row) => row.status === "performed" || row.status === "otherwise-disposed").length,
+      openNonMoneyCount: nonMoneyRows.filter((row) => row.status === "partially-performed" || row.status === "unperformed").length,
+      unknownNonMoneyCount: nonMoneyRows.filter((row) => row.status === "unknown").length,
+      remedyCount: remedyRows.length,
+      remedyDatePassedCount: remedyRows.filter((row) => row.deadline && validDate(input.asOf) && row.deadline.dueDate < input.asOf).length,
+      receiptCount: receiptRows.length,
+      duplicateReceiptCount: receiptRows.filter((row) => row.status === "duplicate-excluded").length,
+      conflictReceiptCount: receiptRows.filter((row) => row.status === "conflict-excluded").length,
+      currencyTotals: [...totals.values()].sort((left, right) => compareText2(left.currency, right.currency)),
+      conserved: knownMoney && moneyRows.every((row) => row.conserved) && !unknownNonMoney && !issues.some((issue2) => issue2.resolution === "revise"),
+      operativeConfirmed: operative.length > 0 && operative.every((issue2) => issue2.status === "reviewed"),
+      allocationsConfirmed: allocations.every((issue2) => issue2.status === "reviewed"),
+      partyDecisionPendingCount: issues.filter((issue2) => issue2.code === "PD_PARTY_DECISION_REQUIRED").length,
+      recoveryStatus: unknownMoney || unknownNonMoney ? "not-determined" : openMoney || openNonMoney ? "open" : "recovered"
+    };
+  }
+  function calculateLegalPostDecision(rawInput, options = {}) {
+    if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) throw new Error("postDecision 必须是结构化对象");
+    const input = clone2(rawInput);
+    const revision = options.revision ?? 1;
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("判后 revision 必须是正整数");
+    const lineageId = nonempty2(options.lineageId) ? options.lineageId : "post-decision-local-v1";
+    const reviewDecisions = clone2(options.reviewDecisions ?? []);
+    const revisionHistory = clone2(options.revisionHistory ?? []);
+    const collector = new IssueCollector();
+    const array = (value, root) => {
+      if (Array.isArray(value)) return value;
+      collector.add(`global:${root}`, "PD_STRUCTURE_INVALID", "判后结构需要修订", "判后记录的数组字段缺失或结构无效，请修订当前记录。");
+      return [];
+    };
+    const parties = array(input.parties, "parties");
+    const obligations = array(input.obligations, "obligations");
+    const remedies = array(input.remedies, "remedies");
+    const receipts = array(input.receipts, "receipts");
+    const allocations = array(input.allocations, "allocations");
+    const otherDispositions = array(input.otherDispositions, "otherDispositions");
+    const nonMoneyPerformances = array(input.nonMoneyPerformances, "nonMoneyPerformances");
+    const rightsDecisions = array(input.rightsDecisions, "rightsDecisions");
+    input.parties = parties;
+    input.obligations = obligations;
+    input.remedies = remedies;
+    input.receipts = receipts;
+    input.allocations = allocations;
+    input.otherDispositions = otherDispositions;
+    input.nonMoneyPerformances = nonMoneyPerformances;
+    input.rightsDecisions = rightsDecisions;
+    if (input.schemaVersion !== 1) collector.add("global:schemaVersion", "PD_STRUCTURE_INVALID", "判后结构需要修订", "判后 schemaVersion 必须为 1。");
+    if (!validDate(input.asOf)) collector.add("global:asOf", "PD_DATE_UNKNOWN", "基准日期未知", "必须提供有效的判后台账基准日期。");
+    if (!input.decision || !nonempty2(input.decision.decisionId) || !["judgment", "mediation"].includes(input.decision.kind) || !validDate(input.decision.issuedDate) || !nonempty2(input.decision.operativeText) || !validSource(input.decision.source)) {
+      collector.add("decision:structure", "PD_DECISION_INVALID", "判决或调解记录需要修订", "裁判/调解记录必须具有类型、日期、主文和可定位来源；不得据此自动生成官方结论。");
+    }
+    const decisionKey = nonempty2(input.decision?.decisionId) ? input.decision.decisionId : "unknown-decision";
+    collector.add(`decision:${decisionKey}:operative`, "PD_OPERATIVE_REVIEW", "律师确认裁判或调解主文", "律师须对照当前来源确认主文及义务映射；系统不代替律师作最终法律判断。", "review");
+    const partyById = /* @__PURE__ */ new Map();
+    for (const [partyId] of duplicates(parties, (party) => party.partyId)) {
+      collector.add(`party:${partyId}:duplicate`, "PD_PARTY_DUPLICATE", "当事人记录重复", "同一当事人 ID 出现多次，禁止猜测或自动合并。");
+    }
+    if (!parties.length) collector.add("parties:empty", "PD_PARTY_MISSING", "当事人记录缺失", "至少需要结构化当事人及其送达、生效记录。");
+    for (const [index, party] of parties.entries()) {
+      const key = nonempty2(party?.partyId) ? party.partyId : `index-${index}`;
+      if (!nonempty2(party?.partyId) || !nonempty2(party?.name)) {
+        collector.add(`party:${key}:identity`, "PD_PARTY_INVALID", "当事人身份需要修订", "当事人 ID 和名称必须完整；普通成果不会公开该身份明细。");
+      } else if (!partyById.has(party.partyId)) partyById.set(party.partyId, party);
+      if (!validDate(party?.serviceDate) || !validSource(party?.serviceSource)) {
+        collector.add(`party:${key}:service`, "PD_SERVICE_UNKNOWN", "送达日期或来源未知", "该方送达日期与来源必须明确，未知不得当作已送达。");
+      }
+      if (!validDate(party?.effectiveDate) || !validSource(party?.effectivenessSource)) {
+        collector.add(`party:${key}:effective`, "PD_EFFECTIVENESS_UNKNOWN", "生效日期或来源未知", "该方生效日期与来源必须明确，未知不得当作已生效。");
+      }
+      if (validDate(party?.serviceDate) && validDate(party?.effectiveDate) && party.effectiveDate < party.serviceDate) {
+        collector.add(`party:${key}:date-order`, "PD_DATE_SEQUENCE_DIFFERENCE", "送达与生效日期存在差异", "生效日期早于所录送达日期，须核对记录，不自动调整任何日期。");
+      }
+    }
+    const obligationById = /* @__PURE__ */ new Map();
+    const duplicateObligationIds = duplicates(obligations, (obligation) => obligation.obligationId);
+    for (const [obligationId] of duplicateObligationIds) {
+      collector.add(`obligation:${obligationId}:duplicate`, "PD_OBLIGATION_DUPLICATE", "判后义务重复", "同一义务 ID 出现多次，禁止自动合并或选择性计数。");
+    }
+    if (!obligations.length) collector.add("obligations:empty", "PD_OBLIGATION_MISSING", "判后义务缺失", "至少需要一项结构化金钱或非金钱义务。");
+    for (const [index, obligation] of obligations.entries()) {
+      const key = nonempty2(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
+      if (!nonempty2(obligation?.obligationId) || !["money", "non-money"].includes(obligation?.kind) || !nonempty2(obligation?.operativeText) || !validSource(obligation?.source)) {
+        collector.add(`obligation:${key}:structure`, "PD_OBLIGATION_INVALID", "判后义务结构需要修订", "义务必须具有唯一 ID、金钱/非金钱类型、主文和来源。");
+      } else if (!obligationById.has(obligation.obligationId)) obligationById.set(obligation.obligationId, obligation);
+      if (!partyById.has(obligation?.obligorPartyId) || !partyById.has(obligation?.creditorPartyId)) {
+        collector.add(`obligation:${key}:parties`, "PD_UNKNOWN_REFERENCE", "义务主体引用未知", "义务双方必须引用当前当事人记录。");
+      }
+      if (obligation?.kind === "money") {
+        if (obligation.amount === null) {
+          collector.add(`obligation:${key}:amount`, "PD_AMOUNT_UNKNOWN", "确认应付金额未知", "金钱义务的确认应付金额未知，不得按零处理。");
+        } else if (!decimal(obligation.amount)) {
+          collector.add(`obligation:${key}:amount`, "PD_AMOUNT_INVALID", "确认应付金额无效", "金钱义务金额必须是非负十进制字符串。");
+        }
+        if (!nonempty2(obligation.currency) || !/^[A-Z]{3}$/.test(obligation.currency)) {
+          collector.add(`obligation:${key}:currency`, "PD_CURRENCY_INVALID", "金钱义务币种无效", "金钱义务必须使用三位大写币种代码。");
+        }
+      } else if (obligation?.kind === "non-money" && !nonempty2(obligation.nonMoneyAction)) {
+        collector.add(`obligation:${key}:action`, "PD_NON_MONEY_UNKNOWN", "非金钱义务内容未知", "非金钱义务必须明确行为内容，不能用金额守恒替代行为核验。");
+      }
+      collector.add(`obligation:${key}:operative`, "PD_OPERATIVE_REVIEW", "律师确认义务主文", "律师须确认该项义务与当前裁判/调解主文一致。", "review");
+    }
+    const rightsById = /* @__PURE__ */ new Map();
+    for (const [rightsDecisionId] of duplicates(rightsDecisions, (decision) => decision.rightsDecisionId)) {
+      collector.add(`rights:${rightsDecisionId}:duplicate`, "PD_PARTY_DECISION_DUPLICATE", "当事人决定重复", "同一权利处分决定 ID 重复，禁止自动合并。");
+    }
+    for (const [index, decision] of rightsDecisions.entries()) {
+      const key = nonempty2(decision?.rightsDecisionId) ? decision.rightsDecisionId : `index-${index}`;
+      if (!nonempty2(decision?.rightsDecisionId) || !partyById.has(decision?.partyId) || !["remedy", "other-disposition"].includes(decision?.subjectType) || !["undecided", "defer", "elect", "waive", "approve", "reject"].includes(decision?.choice)) {
+        collector.add(`rights:${key}:structure`, "PD_PARTY_DECISION_INVALID", "当事人决定需要修订", "权利救济或其他处置决定必须绑定当事人、事项和明确选择。");
+      } else if (!rightsById.has(decision.rightsDecisionId)) rightsById.set(decision.rightsDecisionId, decision);
+      if (decision?.choice !== "undecided" && !validDate(decision?.decidedAt)) {
+        collector.add(`rights:${key}:date`, "PD_PARTY_DECISION_INVALID", "当事人决定日期未知", "非未决的当事人决定必须记录有效决定日期。");
+      }
+      if (validDate(decision?.decidedAt) && validDate(input.asOf) && decision.decidedAt > input.asOf) {
+        collector.add(`rights:${key}:future`, "PD_DATE_SEQUENCE_DIFFERENCE", "当事人决定日期存在差异", "当事人决定日期晚于台账基准日期，请核对当前记录。");
+      }
+    }
+    const resolveRights = (subjectType, subjectId, rightsDecisionId, ownerPartyId, allowed, key) => {
+      const decision = rightsDecisionId ? rightsById.get(rightsDecisionId) : void 0;
+      if (!decision || decision.subjectType !== subjectType || decision.subjectId !== subjectId || decision.partyId !== ownerPartyId) {
+        collector.add(`${key}:rights`, "PD_PARTY_DECISION_REQUIRED", "需要当事人决定", "该救济或权利处置必须由对应当事人明确决定，律师不能代为处分。");
+        return null;
+      }
+      if (decision.choice === "undecided" || !allowed.includes(decision.choice)) {
+        collector.add(`${key}:rights-choice`, "PD_PARTY_DECISION_REQUIRED", "需要当事人决定", "当事人选择尚未明确或不适用于该事项；不得由期限或律师复核推定。");
+        return null;
+      }
+      return decision;
+    };
+    for (const [remedyId] of duplicates(remedies, (remedy) => remedy.remedyId)) {
+      collector.add(`remedy:${remedyId}:duplicate`, "PD_REMEDY_DUPLICATE", "救济事项重复", "同一救济事项 ID 重复，禁止自动合并期限或当事人决定。");
+    }
+    const remedyDeadlineJobs = [];
+    for (const [index, remedy] of remedies.entries()) {
+      const key = nonempty2(remedy?.remedyId) ? remedy.remedyId : `index-${index}`;
+      if (!nonempty2(remedy?.remedyId) || !partyById.has(remedy?.partyId) || !["appeal", "retrial", "enforcement", "other"].includes(remedy?.kind) || !["service", "effective"].includes(remedy?.trigger) || !validSource(remedy?.basisSource) || !validDeadlineRule(remedy)) {
+        collector.add(`remedy:${key}:structure`, "PD_REMEDY_INVALID", "救济期限结构需要修订", "救济事项必须具有当事人、起算口径、天数、历法及依据来源。");
+        continue;
+      }
+      const party = partyById.get(remedy.partyId);
+      const start = remedy.trigger === "service" ? party.serviceDate : party.effectiveDate;
+      if (!validDate(start)) {
+        collector.add(`remedy:${key}:start`, "PD_REMEDY_START_UNKNOWN", "救济期限起算日未知", "该方送达或生效日期未知，不能推定救济期限。");
+        continue;
+      }
+      remedyDeadlineJobs.push({
+        index,
+        input: deadlineInput(`remedy-${token("deadline", `${key}:${index}`)}`, "判后救济期限（待律师确认）", start, remedy)
+      });
+    }
+    const computedRemedyDeadlines = computePostDecisionDeadlines(remedyDeadlineJobs.map((job) => job.input));
+    const remedyDeadlineByIndex = new Map(remedyDeadlineJobs.map((job, index) => [job.index, computedRemedyDeadlines[index]]));
+    const remedyRows = remedies.map((remedy, index) => {
+      const key = nonempty2(remedy?.remedyId) ? remedy.remedyId : `index-${index}`;
+      const deadline = remedyDeadlineByIndex.get(index) ?? null;
+      if (deadline) {
+        collector.add(`remedy:${key}:deadline-review`, "PD_REMEDY_DEADLINE_REVIEW", "律师确认救济期限", "期限结果仅为计算辅助，律师须核对当前起算事实、历法、延期与适用依据。", "review");
+        if (validDate(input.asOf) && deadline.dueDate < input.asOf) {
+          collector.add(`remedy:${key}:date-passed`, "PD_REMEDY_DATE_PASSED", "救济期限日期已过", "基准日晚于计算日期；不据此自动认定权利丧失，仍须律师和当事人核查决定。", "review");
+        }
+      }
+      const rightsDecision = remedy && partyById.has(remedy.partyId) ? resolveRights("remedy", remedy.remedyId, remedy.rightsDecisionId, remedy.partyId, ["defer", "elect", "waive"], `remedy:${key}`) : null;
+      return { remedy: clone2(remedy), deadline, rightsDecision: rightsDecision ? clone2(rightsDecision) : null };
+    });
+    const duplicateReceiptIds = duplicates(receipts, (receipt) => receipt.receiptId);
+    const duplicateReceiptRefs = duplicates(receipts, (receipt) => receipt.uniqueReference);
+    const conflictingRefs = /* @__PURE__ */ new Set();
+    const conflictingIds = /* @__PURE__ */ new Set();
+    for (const [receiptId, rows] of duplicateReceiptIds) {
+      collector.add(`receipt:${receiptId}:duplicate-id`, "PD_RECEIPT_DUPLICATE", "履行回执重复", "回执 ID 重复；仅相同回执可去重，冲突记录全部排除并待修订。");
+      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
+        conflictingIds.add(receiptId);
+        for (const row of rows) if (nonempty2(row.uniqueReference)) conflictingRefs.add(row.uniqueReference);
+        collector.add(`receipt:${receiptId}:id-conflict`, "PD_RECEIPT_CONFLICT", "履行回执内容冲突", "同一回执 ID 对应不同内容，不能选择性采纳。");
+      }
+    }
+    for (const [reference, rows] of duplicateReceiptRefs) {
+      collector.add(`receipt-ref:${reference}:duplicate`, "PD_RECEIPT_DUPLICATE", "履行回执重复", "同一唯一回执引用重复，至多计入一次且必须修订重复记录。");
+      const core = new Set(rows.map((row) => stableStringify({ ...row, receiptId: "" })));
+      if (core.size > 1) {
+        conflictingRefs.add(reference);
+        collector.add(`receipt-ref:${reference}:conflict`, "PD_RECEIPT_CONFLICT", "履行回执内容冲突", "同一唯一回执引用对应不同金额或主体等字段，整组不计入回收。");
+      }
+    }
+    const canonicalByRef = /* @__PURE__ */ new Map();
+    for (const [reference, rows] of duplicateReceiptRefs) {
+      if (!conflictingRefs.has(reference)) {
+        canonicalByRef.set(reference, [...rows].sort((left, right) => compareText2(left.receiptId, right.receiptId))[0]);
+      }
+    }
+    const validReceiptIds = /* @__PURE__ */ new Set();
+    const receiptAliasById = /* @__PURE__ */ new Map();
+    for (const [index, receipt] of receipts.entries()) {
+      const key = nonempty2(receipt?.receiptId) ? receipt.receiptId : `index-${index}`;
+      const valid = nonempty2(receipt?.receiptId) && nonempty2(receipt?.uniqueReference) && Boolean(decimal(receipt?.amount, true)) && /^[A-Z]{3}$/.test(receipt?.currency ?? "") && partyById.has(receipt?.payerPartyId) && partyById.has(receipt?.payeePartyId) && validDate(receipt?.receivedAt) && validSource(receipt?.source) && !conflictingIds.has(receipt?.receiptId) && !conflictingRefs.has(receipt?.uniqueReference);
+      if (!nonempty2(receipt?.receiptId) || !nonempty2(receipt?.uniqueReference) || !decimal(receipt?.amount, true) || !/^[A-Z]{3}$/.test(receipt?.currency ?? "") || !partyById.has(receipt?.payerPartyId) || !partyById.has(receipt?.payeePartyId) || !validDate(receipt?.receivedAt) || !validSource(receipt?.source)) {
+        collector.add(`receipt:${key}:invalid`, "PD_RECEIPT_INVALID", "履行回执需要修订", "回执必须具有唯一引用、正数金额、币种、双方、日期和来源；无效回执不计入履行。");
+      }
+      if (valid) validReceiptIds.add(receipt.receiptId);
+    }
+    for (const receipt of receipts) {
+      if (!validReceiptIds.has(receipt.receiptId)) continue;
+      const sameRef = receipts.filter((candidate) => candidate.uniqueReference === receipt.uniqueReference);
+      const canonical = sameRef.length === 1 ? receipt : canonicalByRef.get(receipt.uniqueReference);
+      if (canonical && !receiptAliasById.has(receipt.receiptId)) receiptAliasById.set(receipt.receiptId, canonical);
+    }
+    const duplicateAllocationIds = duplicates(allocations, (allocation) => allocation.allocationId);
+    const conflictingAllocationIds = /* @__PURE__ */ new Set();
+    for (const [allocationId, rows] of duplicateAllocationIds) {
+      collector.add(`allocation:${allocationId}:duplicate`, "PD_ALLOCATION_DUPLICATE", "履行分配重复", "分配 ID 重复；仅完全相同记录去重，冲突分配全部排除。");
+      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
+        conflictingAllocationIds.add(allocationId);
+        collector.add(`allocation:${allocationId}:conflict`, "PD_ALLOCATION_CONFLICT", "履行分配内容冲突", "同一分配 ID 的内容不一致，禁止选择性计入。");
+      }
+    }
+    const canonicalAllocations = allocations.filter((allocation, index) => {
+      if (!duplicateAllocationIds.has(allocation.allocationId)) return true;
+      return allocations.findIndex((candidate) => candidate.allocationId === allocation.allocationId) === index;
+    });
+    const acceptedAllocations = [];
+    for (const [index, allocation] of canonicalAllocations.entries()) {
+      const key = nonempty2(allocation?.allocationId) ? allocation.allocationId : `index-${index}`;
+      const receipt = receiptAliasById.get(allocation?.receiptId);
+      const obligation = obligationById.get(allocation?.obligationId);
+      const amount = decimal(allocation?.amount, true);
+      if (conflictingAllocationIds.has(allocation?.allocationId) || !receipt || !obligation || obligation.kind !== "money" || !amount || !validSource(allocation?.source)) {
+        collector.add(`allocation:${key}:invalid`, "PD_ALLOCATION_INVALID", "履行分配需要修订", "分配必须唯一引用有效回执和金钱义务，具有正数金额及来源；无效分配不计入。");
+        continue;
+      }
+      if (receipt.currency !== obligation.currency) {
+        collector.add(`allocation:${key}:currency`, "PD_CURRENCY_DIFFERENCE", "分配币种存在差异", "回执、分配与义务币种不一致，不能自动换算或抵销。");
+        continue;
+      }
+      const accepted = { ...clone2(allocation), receiptId: receipt.receiptId };
+      acceptedAllocations.push(accepted);
+      collector.add(`allocation:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认履行分配", "律师须确认回执到本项主文义务的分配；当事人权利处分不因复核自动发生。", "review");
+    }
+    const acceptedOtherDispositions = [];
+    const duplicateDispositionIds = duplicates(otherDispositions, (disposition) => disposition.dispositionId);
+    const conflictingDispositionIds = /* @__PURE__ */ new Set();
+    for (const [dispositionId, rows] of duplicateDispositionIds) {
+      collector.add(`disposition:${dispositionId}:duplicate`, "PD_DISPOSITION_DUPLICATE", "其他处置记录重复", "其他处置 ID 重复，禁止自动合并或重复扣减。");
+      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
+        conflictingDispositionIds.add(dispositionId);
+        collector.add(`disposition:${dispositionId}:conflict`, "PD_DISPOSITION_CONFLICT", "其他处置内容冲突", "同一其他处置 ID 对应不同内容，整组不计入确认应付守恒。");
+      }
+    }
+    const seenDispositions = /* @__PURE__ */ new Set();
+    for (const [index, disposition] of otherDispositions.entries()) {
+      const key = nonempty2(disposition?.dispositionId) ? disposition.dispositionId : `index-${index}`;
+      if (seenDispositions.has(disposition?.dispositionId)) continue;
+      seenDispositions.add(disposition?.dispositionId);
+      if (conflictingDispositionIds.has(disposition?.dispositionId)) continue;
+      const obligation = obligationById.get(disposition?.obligationId);
+      if (!obligation || !validSources(disposition?.evidence) || !validDate(disposition?.effectiveDate) || obligation?.kind === "money" && !decimal(disposition?.amount)) {
+        collector.add(`disposition:${key}:invalid`, "PD_DISPOSITION_INVALID", "其他处置需要修订", "其他处置必须关联义务、有效日期和证据；金钱金额必须为非负十进制字符串。");
+        continue;
+      }
+      const rights = resolveRights(
+        "other-disposition",
+        disposition.dispositionId,
+        disposition.partyDecisionId,
+        obligation.creditorPartyId,
+        ["approve", "reject"],
+        `disposition:${key}`
+      );
+      if (!rights || rights.choice !== "approve") continue;
+      acceptedOtherDispositions.push(clone2(disposition));
+      collector.add(`disposition:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认其他处置分配", "律师须确认有证据的其他处置与本项义务的对应关系；处分决定仍归属于当事人。", "review");
+    }
+    const acceptedNonMoneyPerformances = [];
+    const duplicatePerformanceIds = duplicates(nonMoneyPerformances, (performance) => performance.performanceId);
+    const conflictingPerformanceIds = /* @__PURE__ */ new Set();
+    for (const [performanceId, rows] of duplicatePerformanceIds) {
+      collector.add(`performance:${performanceId}:duplicate`, "PD_PERFORMANCE_DUPLICATE", "非金钱履行记录重复", "非金钱履行 ID 重复，禁止自动合并。");
+      if (new Set(rows.map((row) => stableStringify(row))).size > 1) {
+        conflictingPerformanceIds.add(performanceId);
+        collector.add(`performance:${performanceId}:conflict`, "PD_PERFORMANCE_CONFLICT", "非金钱履行内容冲突", "同一非金钱履行 ID 的内容不同，整组不计入完成状态。");
+      }
+    }
+    const seenPerformances = /* @__PURE__ */ new Set();
+    for (const [index, performance] of nonMoneyPerformances.entries()) {
+      const key = nonempty2(performance?.performanceId) ? performance.performanceId : `index-${index}`;
+      if (seenPerformances.has(performance?.performanceId)) continue;
+      seenPerformances.add(performance?.performanceId);
+      if (conflictingPerformanceIds.has(performance?.performanceId)) continue;
+      const obligation = obligationById.get(performance?.obligationId);
+      if (!obligation || obligation.kind !== "non-money" || !["complete", "partial", "failed"].includes(performance?.status) || !validDate(performance?.performedAt) || !validSources(performance?.evidence)) {
+        collector.add(`performance:${key}:invalid`, "PD_PERFORMANCE_INVALID", "非金钱履行需要修订", "非金钱履行必须关联非金钱义务，并记录状态、日期和证据。");
+        continue;
+      }
+      acceptedNonMoneyPerformances.push(clone2(performance));
+      collector.add(`performance:${key}:review`, "PD_ALLOCATION_REVIEW", "律师确认非金钱履行", "律师须对照主文和证据确认非金钱履行状态，系统不自动作法律完成结论。", "review");
+    }
+    const obligationDeadlineJobs = [];
+    for (const [index, obligation] of obligations.entries()) {
+      const key = nonempty2(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
+      if (!obligation?.due || !validDeadlineRule(obligation.due) || !["service", "effective", "fixed"].includes(obligation.due.trigger)) {
+        collector.add(`obligation:${key}:due`, "PD_DUE_DATE_UNKNOWN", "履行期限未知", "履行期限必须具有明确起算口径、天数和历法。");
+        continue;
+      }
+      let start;
+      if (obligation.due.trigger === "fixed") start = obligation.due.fixedDate;
+      else {
+        const party = obligation.due.partyId ? partyById.get(obligation.due.partyId) : partyById.get(obligation.obligorPartyId);
+        start = obligation.due.trigger === "service" ? party?.serviceDate : party?.effectiveDate;
+      }
+      if (!validDate(start)) {
+        collector.add(`obligation:${key}:due-start`, "PD_DUE_DATE_UNKNOWN", "履行期限起算日未知", "履行期限起算日期未知，不得默认已到期。");
+        continue;
+      }
+      obligationDeadlineJobs.push({ key, input: deadlineInput(`obligation-${token("due", key)}`, "判后履行期限（待律师确认）", start, obligation.due) });
+    }
+    const obligationDeadlines = computePostDecisionDeadlines(obligationDeadlineJobs.map((job) => job.input));
+    const dueByObligation = new Map(obligationDeadlineJobs.map((job, index) => [job.key, obligationDeadlines[index].dueDate]));
+    const moneyRows = [];
+    const nonMoneyRows = [];
+    for (const [index, obligation] of obligations.entries()) {
+      const key = nonempty2(obligation?.obligationId) ? obligation.obligationId : `index-${index}`;
+      const dueDate = dueByObligation.get(key) ?? null;
+      if (obligation.kind === "money") {
+        if (duplicateObligationIds.has(obligation.obligationId)) {
+          moneyRows.push({
+            obligationId: obligation.obligationId,
+            currency: nonempty2(obligation.currency) ? obligation.currency : null,
+            confirmedPayable: null,
+            allocatedPerformance: null,
+            unperformed: null,
+            evidencedOtherDisposition: null,
+            overAllocatedAmount: null,
+            dueDate,
+            conserved: false
+          });
+          continue;
+        }
+        const payable = decimal(obligation.amount);
+        const rows = acceptedAllocations.filter((allocation) => allocation.obligationId === obligation.obligationId);
+        const dispositions = acceptedOtherDispositions.filter((disposition) => disposition.obligationId === obligation.obligationId);
+        const performedValue = sum(rows.map((allocation) => decimal(allocation.amount, true)));
+        const otherValue = sum(dispositions.map((disposition) => decimal(disposition.amount)));
+        let unperformed = null;
+        let overAllocated = null;
+        let conserved = false;
+        if (payable) {
+          const remainder = subtract(subtract(payable, performedValue), otherValue);
+          if (compareDecimal(remainder, ZERO_DECIMAL) >= 0) {
+            unperformed = decimalToString(remainder);
+            overAllocated = zero();
+            conserved = true;
+            if (compareDecimal(remainder, ZERO_DECIMAL) > 0) {
+              collector.add(`obligation:${key}:open`, "PD_UNPERFORMED_BALANCE", "仍有未履行余额", "本项确认应付仍有未履行余额；不自动生成执行申请或对外通知。", "review");
+            }
+          } else {
+            overAllocated = decimalToString(subtract(ZERO_DECIMAL, remainder));
+            collector.add(`obligation:${key}:over`, "PD_OBLIGATION_OVER_ALLOCATED", "义务分配或其他处置超额", "已履行分配与有证据其他处置超过确认应付；未履行保持未知，超额不得抵销其他义务。");
+          }
+        }
+        moneyRows.push({
+          obligationId: obligation.obligationId,
+          currency: nonempty2(obligation.currency) ? obligation.currency : null,
+          confirmedPayable: payable ? decimalToString(payable) : null,
+          allocatedPerformance: decimalToString(performedValue),
+          unperformed,
+          evidencedOtherDisposition: decimalToString(otherValue),
+          overAllocatedAmount: overAllocated,
+          dueDate,
+          conserved
+        });
+      } else if (obligation.kind === "non-money") {
+        if (duplicateObligationIds.has(obligation.obligationId)) {
+          nonMoneyRows.push({ obligationId: obligation.obligationId, status: "unknown", performanceIds: [], otherDispositionIds: [], dueDate });
+          continue;
+        }
+        const performances = acceptedNonMoneyPerformances.filter((performance) => performance.obligationId === obligation.obligationId);
+        const dispositions = acceptedOtherDispositions.filter((disposition) => disposition.obligationId === obligation.obligationId);
+        let status = "unknown";
+        if (!performances.length && !dispositions.length) status = "unperformed";
+        else if (performances.length === 1 && !dispositions.length) {
+          status = performances[0].status === "complete" ? "performed" : performances[0].status === "partial" ? "partially-performed" : "unperformed";
+        } else if (!performances.length && dispositions.length === 1) status = "otherwise-disposed";
+        else {
+          collector.add(`obligation:${key}:non-money-conflict`, "PD_NON_MONEY_DIFFERENCE", "非金钱履行状态存在差异", "多项履行或其他处置不能自动合并为完成，请修订并明确当前状态。");
+        }
+        if (status === "partially-performed" || status === "unperformed") {
+          collector.add(`obligation:${key}:non-money-open`, "PD_NON_MONEY_OPEN", "非金钱义务仍未完成", "非金钱义务仍待履行或仅部分履行；不自动申请强制执行。", "review");
+        }
+        nonMoneyRows.push({
+          obligationId: obligation.obligationId,
+          status,
+          performanceIds: performances.map((performance) => performance.performanceId).sort(compareText2),
+          otherDispositionIds: dispositions.map((disposition) => disposition.dispositionId).sort(compareText2),
+          dueDate
+        });
+      }
+    }
+    const receiptRows = receipts.map((receipt) => {
+      const canonical = receiptAliasById.get(receipt.receiptId);
+      const status = conflictingRefs.has(receipt.uniqueReference) || conflictingIds.has(receipt.receiptId) ? "conflict-excluded" : !validReceiptIds.has(receipt.receiptId) ? "invalid-excluded" : canonical === receipt ? "counted-once" : "duplicate-excluded";
+      const relevant = canonical === receipt ? acceptedAllocations.filter((allocation) => allocation.receiptId === canonical.receiptId) : [];
+      const allocated = sum(relevant.map((allocation) => decimal(allocation.amount, true)));
+      const amount = decimal(receipt.amount, true);
+      let unallocated = null;
+      let over = null;
+      if (status === "counted-once" && amount) {
+        const remainder = subtract(amount, allocated);
+        unallocated = compareDecimal(remainder, ZERO_DECIMAL) >= 0 ? decimalToString(remainder) : zero();
+        over = compareDecimal(remainder, ZERO_DECIMAL) < 0 ? decimalToString(subtract(ZERO_DECIMAL, remainder)) : zero();
+        const key = nonempty2(receipt.receiptId) ? receipt.receiptId : token("receipt", stableStringify(receipt));
+        if (compareDecimal(remainder, ZERO_DECIMAL) < 0) {
+          collector.add(`receipt:${key}:over`, "PD_RECEIPT_OVER_ALLOCATED", "回执分配超额", "回执分配合计超过回执金额，超额部分不得静默抵销其他义务。");
+        } else if (compareDecimal(remainder, ZERO_DECIMAL) > 0) {
+          collector.add(`receipt:${key}:unallocated`, "PD_RECEIPT_UNALLOCATED", "回执尚有未分配金额", "回执存在未分配余额，律师须核查用途，不得自动计入其他义务。", "review");
+        }
+      }
+      return {
+        receipt: clone2(receipt),
+        status,
+        canonicalReceiptId: canonical?.receiptId ?? null,
+        allocatedTotal: status === "counted-once" ? decimalToString(allocated) : null,
+        unallocatedAmount: unallocated,
+        overAllocatedAmount: over
+      };
+    });
+    const issueSeeds = collector.seeds;
+    const detailCore = {
+      classification: "sensitive-post-decision-detail",
+      disclosure: "separate-authorization-required",
+      input,
+      lineageId,
+      revision,
+      moneyObligations: moneyRows.sort((left, right) => compareText2(left.obligationId, right.obligationId)),
+      nonMoneyObligations: nonMoneyRows.sort((left, right) => compareText2(left.obligationId, right.obligationId)),
+      receipts: receiptRows,
+      remedies: remedyRows,
+      acceptedAllocations,
+      acceptedOtherDispositions,
+      acceptedNonMoneyPerformances,
+      issueSeeds,
+      revisionHistory,
+      externalSubmission: false,
+      appealFiled: false,
+      enforcementApplicationSubmitted: false
+    };
+    const issues = materializeIssues2(issueSeeds, reviewDecisions, revision);
+    const summary = summarize(input, moneyRows, nonMoneyRows, receiptRows, remedyRows, issues);
+    const currentReviewSummary = reviewSummary(issues, revision);
+    const sourceFingerprint = sha256Hex(stableStringify({
+      schema: "legal-post-decision-source-v1",
+      input,
+      lineageId,
+      revision,
+      reviewDecisions,
+      revisionHistory
+    }));
+    const result = {
+      schemaVersion: 1,
+      kind: "legal-post-decision",
+      lineageId,
+      revision,
+      asOf: nonempty2(input.asOf) ? input.asOf : "",
+      status: currentReviewSummary.reviseRequiredCount > 0 || currentReviewSummary.rejectedCount > 0 ? "needs-revision" : currentReviewSummary.pendingCount > 0 ? "pending-review" : "reconciled",
+      sourceFingerprint,
+      summary,
+      issues,
+      reviewSummary: currentReviewSummary,
+      reviewDecisions,
+      revisionCount: revisionHistory.length,
+      documentStatus: "working-draft",
+      externalSubmission: false,
+      appealFiled: false,
+      enforcementApplicationSubmitted: false,
+      rightsDispositionDecidedByLawyer: false,
+      disclaimer: DISCLAIMER3
+    };
+    return { result, detail: detailCore };
+  }
+  function applyLegalPostDecisionRevisionChanges(base, changes) {
+    if (!Array.isArray(changes) || !changes.length || changes.length > 50) throw new Error("每次判后修订需包含 1–50 项结构化变更");
+    const next = clone2(base);
+    const paths = /* @__PURE__ */ new Set();
+    const applied = [];
+    for (const change of changes) {
+      if (!change || !nonempty2(change.path) || change.path.length > 200 || !nonempty2(change.reason) || change.reason.length > 500 || !nonempty2(change.changedBy) || change.changedBy.length > 200 || !Number.isSafeInteger(change.changedAt) || change.changedAt < 0) throw new Error("判后修订路径、值、理由、修订人或时间无效");
+      const path = change.path;
+      if (paths.has(path) || [...paths].some((other) => path.startsWith(`${other}.`) || other.startsWith(`${path}.`))) {
+        throw new Error("同一判后修订不得重复或嵌套修改同一路径");
+      }
+      paths.add(path);
+      if (!/^[A-Za-z][A-Za-z0-9]*(?:\.(?:[A-Za-z][A-Za-z0-9]*|0|[1-9]\d*))*$/.test(path)) throw new Error("判后修订路径格式无效");
+      const segments = path.split(".");
+      if (segments.length > 8 || segments.some((segment) => FORBIDDEN_SEGMENTS.has(segment)) || !ROOTS.has(segments[0])) {
+        throw new Error("判后修订只能修改判后业务字段");
+      }
+      if (segments.length === 1 && !ARRAY_ROOTS.has(segments[0]) && !["asOf", "decision"].includes(segments[0])) {
+        throw new Error("判后修订根字段无效");
+      }
+      let parent = next;
+      for (let index = 0; index < segments.length - 1; index += 1) {
+        const segment = segments[index];
+        if (Array.isArray(parent)) {
+          if (!/^\d+$/.test(segment) || Number(segment) >= parent.length) throw new Error("判后修订数组索引不存在；新增记录请替换完整数组");
+          parent = parent[Number(segment)];
+        } else if (parent && typeof parent === "object" && Object.prototype.hasOwnProperty.call(parent, segment)) {
+          parent = parent[segment];
+        } else throw new Error("判后修订必须指向当前已有字段");
+        if (parent === null || parent === void 0) throw new Error("判后修订不得穿过未知值");
+      }
+      const leaf = segments[segments.length - 1];
+      let previousValue;
+      if (Array.isArray(parent)) {
+        if (!/^\d+$/.test(leaf) || Number(leaf) >= parent.length) throw new Error("判后修订数组索引不存在");
+        previousValue = parent[Number(leaf)];
+        parent[Number(leaf)] = clone2(change.value);
+      } else if (parent && typeof parent === "object" && (segments.length === 1 || Object.prototype.hasOwnProperty.call(parent, leaf))) {
+        previousValue = parent[leaf];
+        parent[leaf] = clone2(change.value);
+      } else throw new Error("判后修订必须指向当前已有字段");
+      if (stableStringify(previousValue) === stableStringify(change.value)) throw new Error("判后修订值未发生变化");
+      const serialized = JSON.stringify(change.value);
+      if (serialized === void 0 || serialized.length > 1e5) throw new Error("判后修订值必须是最大 100000 字符的 JSON");
+      applied.push({ ...clone2(change), previousValue: clone2(previousValue) });
+    }
+    return { input: next, applied };
+  }
+  function legalPostDecisionPublicArtifact(result) {
+    return {
+      schemaVersion: result.schemaVersion,
+      kind: result.kind,
+      lineageId: result.lineageId,
+      revision: result.revision,
+      asOf: result.asOf,
+      status: result.status,
+      sourceFingerprint: result.sourceFingerprint,
+      summary: result.summary,
+      issues: result.issues.map((issue2) => ({
+        id: issue2.id,
+        fingerprint: issue2.fingerprint,
+        revision: issue2.revision,
+        status: issue2.status,
+        resolution: issue2.resolution,
+        code: issue2.code,
+        title: issue2.title,
+        severity: issue2.severity
+      })),
+      reviewSummary: result.reviewSummary,
+      revisionCount: result.revisionCount,
+      documentStatus: result.documentStatus,
+      externalSubmission: false,
+      appealFiled: false,
+      enforcementApplicationSubmitted: false,
+      rightsDispositionDecidedByLawyer: false,
+      disclaimer: result.disclaimer
+    };
+  }
+  function legalPostDecisionMarkdown(result) {
+    const lines = [
+      "# 判后义务、救济与履行回收工作底稿",
+      "",
+      "> 工作草稿；不是法院、调解组织或执行机关出具的 official/final 结论。",
+      "",
+      `- 当前 revision：${result.revision}`,
+      `- 来源指纹：${result.sourceFingerprint}`,
+      `- 状态：${result.status}`,
+      `- 守恒状态：${result.summary.conserved ? "当前已知金额守恒" : "存在未知、差异或超额，未通过守恒"}`,
+      `- 回收状态：${result.summary.recoveryStatus}`,
+      "",
+      "## 金钱义务聚合",
+      ""
+    ];
+    if (!result.summary.currencyTotals.length) lines.push("无可用金钱义务聚合。");
+    for (const total of result.summary.currencyTotals) {
+      lines.push(`### ${total.currency}`, "");
+      lines.push(`- 确认应付：${total.confirmedPayable ?? "待核查"}`);
+      lines.push(`- 已履行分配：${total.allocatedPerformance ?? "待核查"}`);
+      lines.push(`- 未履行：${total.unperformed ?? "待核查"}`);
+      lines.push(`- 有证据其他处置：${total.evidencedOtherDisposition ?? "待核查"}`);
+      lines.push(`- 义务超额（不抵销其他义务）：${total.overAllocatedAmount}`);
+      lines.push(`- 回执未分配/超额分配：${total.receiptUnallocatedAmount} / ${total.receiptOverAllocatedAmount}`, "");
+    }
+    lines.push(
+      "## 非金钱与救济聚合",
+      "",
+      `- 非金钱义务：共 ${result.summary.nonMoneyObligationCount} 项，已完成/有证据其他处置 ${result.summary.performedNonMoneyCount} 项，未决 ${result.summary.openNonMoneyCount} 项，未知 ${result.summary.unknownNonMoneyCount} 项。`,
+      `- 救济期限：共 ${result.summary.remedyCount} 项，计算日期早于基准日 ${result.summary.remedyDatePassedCount} 项；日期经过不等于权利自动丧失。`,
+      `- 送达/生效未知：${result.summary.serviceUnknownCount} / ${result.summary.effectivenessUnknownCount} 方。`,
+      "",
+      "## 当前问题",
+      ""
+    );
+    if (!result.issues.length) lines.push("无。");
+    for (const issue2 of result.issues) lines.push(`- ${issue2.code}：${issue2.title}（${issue2.status}）`);
+    lines.push(
+      "",
+      "## 边界",
+      "",
+      `- ${result.disclaimer}`,
+      "- 普通成果不含当事人名称、案号、主文原文、来源定位、回执唯一引用或逐项敏感明细；这些内容仅在单独授权且绑定当前指纹后导出。"
+    );
+    return lines.join("\n");
+  }
+  function assertLegalPostDecisionSensitiveAuthorization(result, authorization) {
+    if (!authorization || authorization.approved !== true || !nonempty2(authorization.authorizationId) || !nonempty2(authorization.authorizedBy) || !Number.isSafeInteger(authorization.authorizedAt) || authorization.authorizedAt < 0 || authorization.revision !== result.revision || authorization.sourceFingerprint !== result.sourceFingerprint) {
+      throw new Error("敏感判后明细需要绑定当前 revision 与 sourceFingerprint 的独立授权");
+    }
+  }
+
+  // src/postDecisionEngine.ts
+  var HOST_REQUIRED2 = "host-required";
+  function required2(value, label) {
+    if (value === void 0 || value === null) throw new Error(`缺少必需输入：${label}`);
+    return value;
+  }
+  function currentPostDecision(input, rawCheckpoint) {
+    const detail = rawCheckpoint?.postDecisionDetail;
+    const currentResult = input.result ?? rawCheckpoint?.result;
+    if (currentResult && currentResult.kind !== "legal-post-decision") throw new Error("当前来源不是判后义务与履行回收结果");
+    const domain = required2(input.postDecision ?? rawCheckpoint?.postDecision ?? detail?.input, "postDecision");
+    const revision = Number.isSafeInteger(currentResult?.revision) && Number(currentResult?.revision) > 0 ? Number(currentResult?.revision) : Number.isSafeInteger(rawCheckpoint?.revision) && Number(rawCheckpoint?.revision) > 0 ? Number(rawCheckpoint?.revision) : Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : 1;
+    const lineageId = input.lineageId ?? currentResult?.lineageId ?? rawCheckpoint?.lineageId ?? detail?.lineageId;
+    const reviewDecisions = input.reviewDecisions ?? rawCheckpoint?.reviewDecisions ?? currentResult?.reviewDecisions ?? [];
+    const revisionHistory = rawCheckpoint?.postDecisionRevisionHistory ?? detail?.revisionHistory ?? [];
+    return calculateLegalPostDecision(domain, { revision, lineageId, reviewDecisions, revisionHistory });
+  }
+  function postDecisionCheckpoint(computation, base) {
+    return {
+      schemaVersion: 1,
+      deliveryPreparations: base?.deliveryPreparations ?? [],
+      sensitiveDeliveryPreparations: base?.sensitiveDeliveryPreparations ?? [],
+      publications: base?.publications ?? [],
+      postDecision: computation.detail.input,
+      postDecisionDetail: computation.detail,
+      result: computation.result,
+      lineageId: computation.result.lineageId,
+      revision: computation.result.revision,
+      reviewDecisions: computation.result.reviewDecisions,
+      postDecisionRevisionHistory: computation.detail.revisionHistory,
+      sourceFingerprint: computation.result.sourceFingerprint
+    };
+  }
+  function postDecisionOrdinaryArtifacts(result) {
+    const markdown = legalPostDecisionMarkdown(result);
+    const publicPayload = legalPostDecisionPublicArtifact(result);
+    return [
+      { id: "post-decision-summary-docx", name: "判后义务与履行回收工作底稿.docx", format: "docx", renderer: "markdown-docx", status: HOST_REQUIRED2, content: markdown },
+      { id: "post-decision-summary-json", name: "判后义务与履行回收聚合.json", format: "json", renderer: "json-file", status: HOST_REQUIRED2, content: JSON.stringify(publicPayload, null, 2), payload: publicPayload }
+    ];
+  }
+  function postDecisionGeneration(input, current2, rawCheckpoint) {
+    const generationId2 = input.delivery?.generationId ?? input.generationId;
+    if (typeof generationId2 !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(generationId2)) throw new Error("判后交付必须提供文件安全的 generationId");
+    const preparations = [...rawCheckpoint?.deliveryPreparations ?? [], ...rawCheckpoint?.sensitiveDeliveryPreparations ?? []];
+    const publications = rawCheckpoint?.publications ?? [];
+    if ([...preparations, ...publications].some((item) => item?.generationId === generationId2)) throw new Error("判后 generationId 已使用，必须创建新 generation");
+    if (current2.result.revision < 1) throw new Error("判后交付 revision 无效");
+    return generationId2;
+  }
+  function postDecisionRuleBasis() {
+    return {
+      kind: "rule-free-deterministic",
+      reason: "判后台账仅对人工确认主文、明确期限规则、回执分配和当事人决定执行确定性守恒；不自动作法律救济或权利处分结论。"
+    };
+  }
+  function postDecisionWorkbook(result) {
+    return {
+      name: "判后义务与履行回收聚合.xlsx",
+      sheets: [
+        {
+          name: "币种守恒",
+          columns: ["币种", "确认应付", "已履行分配", "未履行", "有证据其他处置", "义务超额", "回执未分配", "回执超额", "部分未知"],
+          rows: result.summary.currencyTotals.map((row) => [
+            row.currency,
+            row.confirmedPayable ?? "",
+            row.allocatedPerformance ?? "",
+            row.unperformed ?? "",
+            row.evidencedOtherDisposition ?? "",
+            row.overAllocatedAmount,
+            row.receiptUnallocatedAmount,
+            row.receiptOverAllocatedAmount,
+            String(row.partial)
+          ]),
+          stringAmountColumns: [1, 2, 3, 4, 5, 6, 7]
+        },
+        {
+          name: "匿名问题聚合",
+          columns: ["代码", "状态", "数量"],
+          rows: [...result.issues.reduce((counts, issue2) => {
+            const key = `${issue2.code}|${issue2.status}`;
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+            return counts;
+          }, /* @__PURE__ */ new Map()).entries()].sort().map(([key, count]) => [...key.split("|"), String(count)]),
+          stringAmountColumns: []
+        },
+        {
+          name: "边界",
+          columns: ["项目", "值"],
+          rows: [
+            ["当前revision", String(result.revision)],
+            ["守恒", String(result.summary.conserved)],
+            ["回收状态", result.summary.recoveryStatus],
+            ["自动上诉", "false"],
+            ["自动执行申请", "false"],
+            ["外部提交", "false"],
+            ["律师代当事人处分权利", "false"]
+          ],
+          stringAmountColumns: []
+        }
+      ]
+    };
+  }
+  function postDecisionDeliveryPlan(input, current2, rawCheckpoint) {
+    const generationId2 = postDecisionGeneration(input, current2, rawCheckpoint);
+    const mode = input.mode === "final" ? "final" : "draft";
+    const readyForFinalDelivery = current2.result.reviewSummary.readyForFinalDelivery && current2.result.summary.conserved;
+    const ruleBasis2 = postDecisionRuleBasis();
+    const classification = { mode, testDraft: false, readyForFinalDelivery, ruleBasis: ruleBasis2 };
+    const publicPayload = legalPostDecisionPublicArtifact(current2.result);
+    const markdown = legalPostDecisionMarkdown(current2.result);
+    return {
+      generationId: generationId2,
+      mode,
+      testDraft: false,
+      readyForFinalDelivery,
+      published: false,
+      externalSubmission: false,
+      revision: current2.result.revision,
+      scope: "ordinary",
+      ruleBasis: ruleBasis2,
+      classification,
+      document: { name: "判后义务与履行回收工作底稿.docx", format: "docx", content: { format: "markdown", text: markdown } },
+      pdf: { name: "判后义务与履行回收工作底稿.pdf", format: "pdf", content: { format: "markdown", text: markdown } },
+      workbook: postDecisionWorkbook(current2.result),
+      archive: {
+        name: `判后义务与履行回收-${generationId2}.zip`,
+        entries: [
+          { kind: "artifact-step", stepId: "render-document", path: "artifact", name: "判后义务与履行回收工作底稿.docx" },
+          { kind: "artifact-step", stepId: "render-pdf", path: "artifact", name: "判后义务与履行回收工作底稿.pdf" },
+          { kind: "artifact-step", stepId: "render-workbook", path: "artifact", name: "判后义务与履行回收聚合.xlsx" },
+          { kind: "inline-json", name: "post-decision.json", content: publicPayload }
+        ],
+        manifest: {
+          name: "manifest.json",
+          content: {
+            schemaVersion: 1,
+            generationId: generationId2,
+            revision: current2.result.revision,
+            lineageId: current2.result.lineageId,
+            ...classification,
+            classification,
+            scope: "ordinary",
+            resultFingerprint: current2.result.sourceFingerprint,
+            reviewSummary: current2.result.reviewSummary,
+            issues: current2.result.issues,
+            externalSubmission: false,
+            appealFiled: false,
+            enforcementApplicationSubmitted: false
+          }
+        }
+      }
+    };
+  }
+  function postDecisionSensitiveArchive(input, current2, rawCheckpoint, payload) {
+    const generationId2 = postDecisionGeneration(input, current2, rawCheckpoint);
+    const ruleBasis2 = postDecisionRuleBasis();
+    const classification = { mode: "draft", testDraft: false, readyForFinalDelivery: false, ruleBasis: ruleBasis2 };
+    return {
+      generationId: generationId2,
+      revision: current2.result.revision,
+      scope: "sensitive-detail",
+      ...classification,
+      classification,
+      archive: {
+        name: `判后履行敏感明细-单独授权-${generationId2}.zip`,
+        entries: [{ kind: "inline-json", name: "post-decision-sensitive.json", content: payload }],
+        manifest: {
+          name: "manifest.json",
+          content: {
+            schemaVersion: 1,
+            generationId: generationId2,
+            revision: current2.result.revision,
+            lineageId: current2.result.lineageId,
+            ...classification,
+            classification,
+            scope: "sensitive-detail",
+            resultFingerprint: current2.result.sourceFingerprint,
+            disclosure: "separately-authorized-current-revision-only",
+            externalSubmission: false
+          }
+        }
+      }
+    };
+  }
+  function postDecisionRun(input) {
+    const computation = calculateLegalPostDecision(required2(input.postDecision, "postDecision"), {
+      revision: Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : 1,
+      lineageId: input.lineageId,
+      reviewDecisions: [],
+      revisionHistory: []
+    });
+    const { result } = computation;
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(result),
+        reviewEntries: result.issues.filter((issue2) => issue2.status === "pending"),
+        reports: { summary: legalPostDecisionMarkdown(result) },
+        artifactRequests: postDecisionOrdinaryArtifacts(result),
+        artifactStatus: HOST_REQUIRED2,
+        notice: "仅请求宿主生成普通聚合工作底稿；未生成真实文件、未自动上诉或申请执行，也未对外发送。",
+        externalSubmission: false,
+        appealFiled: false,
+        enforcementApplicationSubmitted: false
+      },
+      checkpoint: postDecisionCheckpoint(computation),
+      warnings: ["判后普通成果不包含主文、当事人、案号、来源定位或回执唯一引用；敏感明细须另行授权。"]
+    };
+  }
+  function applyPostDecisionReview(input, rawCheckpoint) {
+    const current2 = currentPostDecision(input, rawCheckpoint);
+    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
+      throw new Error("判后来源已变化，请基于最新 revision 重新复核");
+    }
+    const byId = new Map(current2.result.issues.map((issue2) => [issue2.id, issue2]));
+    let decisions;
+    if (Array.isArray(input.decisions)) decisions = input.decisions;
+    else {
+      const itemIds = [...new Set(required2(input.itemIds, "itemIds").filter((id) => typeof id === "string" && Boolean(id.trim())).map((id) => id.trim()))];
+      decisions = itemIds.map((itemId2) => {
+        const issue2 = byId.get(itemId2);
+        if (!issue2) throw new Error(`复核事项在当前判后 revision 中不存在：${itemId2}`);
+        return {
+          issueId: itemId2,
+          fingerprint: issue2.fingerprint,
+          issueRevision: current2.result.revision,
+          decision: input.decision,
+          reviewer: input.reviewer,
+          reason: input.reason,
+          decidedAt: input.decidedAt
+        };
+      });
+    }
+    if (!decisions.length || decisions.length > 200) throw new Error("判后复核事项、决定或理由无效");
+    const alreadyDecided = new Set(current2.result.reviewDecisions.filter((item) => item.revision === current2.result.revision).map((item) => item.itemId));
+    const inputIds = /* @__PURE__ */ new Set();
+    for (const decision of decisions) {
+      const issue2 = byId.get(decision.issueId);
+      const reviewer = typeof decision.reviewer === "string" ? decision.reviewer.trim() : "";
+      const reason = typeof decision.reason === "string" ? decision.reason.trim() : "";
+      if (!issue2 || issue2.revision !== current2.result.revision || decision.issueRevision !== current2.result.revision || decision.fingerprint !== issue2.fingerprint) throw new Error(`判后复核决定与当前 revision 或 fingerprint 不匹配：${String(decision.issueId)}`);
+      if (issue2.resolution !== "review") throw new Error(`该判后事项必须修订或由当事人决定，不能通过律师复核消除：${issue2.id}`);
+      if (!["reviewed", "rejected"].includes(decision.decision) || !reviewer || reviewer.length > 200 || !reason || reason.length > 500 || !Number.isSafeInteger(decision.decidedAt) || decision.decidedAt < 0) throw new Error("判后复核事项、决定、复核人、理由或时间无效");
+      if (inputIds.has(issue2.id) || alreadyDecided.has(issue2.id)) throw new Error(`判后复核事项已有当前 revision 的不可变决定：${issue2.id}`);
+      inputIds.add(issue2.id);
+    }
+    const added = decisions.map((decision) => ({
+      itemId: decision.issueId,
+      fingerprint: decision.fingerprint,
+      decision: decision.decision,
+      reviewer: decision.reviewer.trim(),
+      reason: decision.reason.trim(),
+      decidedAt: decision.decidedAt,
+      revision: current2.result.revision
+    }));
+    const next = calculateLegalPostDecision(current2.detail.input, {
+      revision: current2.result.revision,
+      lineageId: current2.result.lineageId,
+      reviewDecisions: [...current2.result.reviewDecisions, ...added],
+      revisionHistory: current2.detail.revisionHistory
+    });
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(next.result),
+        reviewEntries: next.result.issues.filter((issue2) => issue2.status === "pending"),
+        decidedItemIds: added.map((item) => item.itemId),
+        externalSubmission: false
+      },
+      checkpoint: postDecisionCheckpoint(next, rawCheckpoint)
+    };
+  }
+  function revisePostDecision(input, rawCheckpoint) {
+    const current2 = currentPostDecision({}, rawCheckpoint);
+    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
+      throw new Error("判后来源已变化，请基于最新 revision 创建修订");
+    }
+    const revision = Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : current2.result.revision + 1;
+    if (revision !== current2.result.revision + 1) throw new Error(`判后修订 revision 必须严格递增为 ${current2.result.revision + 1}`);
+    const changes = required2(input.changes, "changes");
+    const changed = applyLegalPostDecisionRevisionChanges(current2.detail.input, changes);
+    const revisionRecord = {
+      revision,
+      previousSourceFingerprint: current2.result.sourceFingerprint,
+      changes: changed.applied
+    };
+    const next = calculateLegalPostDecision(changed.input, {
+      revision,
+      lineageId: current2.result.lineageId,
+      reviewDecisions: current2.result.reviewDecisions,
+      revisionHistory: [...current2.detail.revisionHistory, revisionRecord]
+    });
+    const checkpoint2 = { ...postDecisionCheckpoint(next, rawCheckpoint), revisionOfTaskId: input.revisionOfTaskId };
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(next.result),
+        reviewEntries: next.result.issues.filter((issue2) => issue2.status === "pending"),
+        reports: { summary: legalPostDecisionMarkdown(next.result) },
+        artifactRequests: postDecisionOrdinaryArtifacts(next.result),
+        artifactStatus: HOST_REQUIRED2,
+        invalidatedReviewCount: current2.result.reviewDecisions.filter((decision) => decision.revision === current2.result.revision).length,
+        externalSubmission: false
+      },
+      checkpoint: checkpoint2,
+      warnings: [`已从判后 v${current2.result.revision} 创建 v${revision}；旧复核不批准当前 revision。`, "修订保留原值、理由、修订人、时间和前序来源指纹。"]
+    };
+  }
+  function postDecisionDelivery(input, rawCheckpoint) {
+    const current2 = currentPostDecision(input, rawCheckpoint);
+    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
+      throw new Error("判后来源已变化，请基于最新 revision 重新生成交付工作稿");
+    }
+    if (input.mode !== void 0 && input.mode !== "draft" && input.mode !== "final") throw new Error("判后交付 mode 必须是 draft 或 final");
+    const mode = input.mode === "final" ? "final" : "draft";
+    const readyForFinalDelivery = current2.result.reviewSummary.readyForFinalDelivery && current2.result.summary.conserved;
+    if (mode === "final" && !readyForFinalDelivery) {
+      throw new Error("判后正式交付需要当前 revision 主文、分配和期限复核完成且金额守恒；请修订问题或改用工作草稿");
+    }
+    const delivery = postDecisionDeliveryPlan(input, current2, rawCheckpoint);
+    const checkpoint2 = postDecisionCheckpoint(current2, rawCheckpoint);
+    checkpoint2.deliveryPreparations = [...checkpoint2.deliveryPreparations, delivery];
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(current2.result),
+        delivery,
+        reports: { summary: legalPostDecisionMarkdown(current2.result) },
+        artifactRequests: postDecisionOrdinaryArtifacts(current2.result),
+        artifactStatus: HOST_REQUIRED2,
+        notice: "仅为普通判后工作成果的本地交付计划，不是法院/执行申请、发布回执或外发记录。",
+        externalSubmission: false
+      },
+      checkpoint: checkpoint2
+    };
+  }
+  function postDecisionSensitiveDetail(input, rawCheckpoint) {
+    const current2 = currentPostDecision(input, rawCheckpoint);
+    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
+      throw new Error("判后来源已变化，请重新取得当前敏感明细授权");
+    }
+    const authorization = input.sensitiveDetailAuthorization;
+    assertLegalPostDecisionSensitiveAuthorization(current2.result, authorization);
+    const payload = { result: legalPostDecisionPublicArtifact(current2.result), detail: current2.detail };
+    const delivery = postDecisionSensitiveArchive(input, current2, rawCheckpoint, payload);
+    const checkpoint2 = postDecisionCheckpoint(current2, rawCheckpoint);
+    checkpoint2.sensitiveDeliveryPreparations = [...checkpoint2.sensitiveDeliveryPreparations, delivery];
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(current2.result),
+        sensitiveDetail: current2.detail,
+        delivery,
+        disclosure: "separately-authorized-current-revision-only",
+        artifactRequests: [{ id: "post-decision-sensitive-json", name: "判后履行敏感明细-单独授权.json", format: "json", renderer: "json-file", status: HOST_REQUIRED2, content: JSON.stringify(payload, null, 2), payload }],
+        artifactStatus: HOST_REQUIRED2,
+        notice: "敏感明细仅因本次独立授权输出；不表示上诉、执行申请或外发已完成。",
+        externalSubmission: false
+      },
+      checkpoint: checkpoint2
+    };
+  }
+  function recordPostDecisionPublication(input, rawCheckpoint) {
+    const current2 = currentPostDecision({}, rawCheckpoint);
+    if (!input || input.published !== true || input.externalSubmission !== false || typeof input.generationId !== "string") {
+      throw new Error("判后历史成果需要真实、未外发的宿主发布回执");
+    }
+    const plans = [...rawCheckpoint?.deliveryPreparations ?? [], ...rawCheckpoint?.sensitiveDeliveryPreparations ?? []];
+    const plan = plans.find((candidate) => candidate?.generationId === input.generationId);
+    if (!plan || plan.revision !== void 0 && plan.revision !== current2.result.revision) throw new Error("判后发布回执没有当前交付计划");
+    if (input.mode !== plan.mode || input.testDraft !== plan.testDraft || input.readyForFinalDelivery !== plan.readyForFinalDelivery || stableStringify(input.ruleBasis) !== stableStringify(plan.ruleBasis) || stableStringify(input.classification) !== stableStringify(plan.classification)) {
+      throw new Error("判后发布回执的分类、规则依据或交付门禁与当前计划不一致");
+    }
+    const artifacts = exactPublicationArtifacts(input.artifacts, plan, "判后");
+    if ((rawCheckpoint?.publications ?? []).some((item) => item.generationId === input.generationId)) {
+      throw new Error("判后 generation 已存在于历史成果");
+    }
+    const publication = {
+      published: true,
+      generationId: input.generationId,
+      lineageId: current2.result.lineageId,
+      revision: current2.result.revision,
+      mode: plan.mode,
+      testDraft: plan.testDraft,
+      readyForFinalDelivery: plan.readyForFinalDelivery,
+      scope: plan.scope,
+      artifacts,
+      externalSubmission: false
+    };
+    const publications = [...rawCheckpoint?.publications ?? [], publication];
+    const checkpoint2 = { ...postDecisionCheckpoint(current2, rawCheckpoint), publications };
+    return {
+      output: {
+        result: legalPostDecisionPublicArtifact(current2.result),
+        publication,
+        publications,
+        externalSubmission: false,
+        appealFiled: false,
+        enforcementApplicationSubmitted: false
+      },
+      checkpoint: checkpoint2
+    };
+  }
+
+  // src/legalPleading/overrides.ts
+  var OFFICIAL_PLEADING_FIELD_COUNT = 60;
+  var FIELD_STATUSES = /* @__PURE__ */ new Set(["filled", "missing", "conflict", "needs-review"]);
+  function boundedText(value, label, maximum) {
+    if (typeof value !== "string" || !value.trim() || value.length > maximum) {
+      throw new Error(`fieldOverrides ${label}无效`);
+    }
+    return value.trim();
+  }
+  function overrideSourceRefs(value) {
+    if (value === void 0) return [];
+    if (!Array.isArray(value) || value.length > 50) throw new Error("fieldOverrides sourceRefs 必须是最多 50 项的来源数组");
+    return value.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("fieldOverrides sourceRefs 包含无效来源");
+      const ref = item;
+      const documentId = boundedText(ref.documentId, "来源 documentId", 300);
+      const path = boundedText(ref.path, "来源 path", 2e3);
+      const locator = boundedText(ref.locator, "来源 locator", 1e3);
+      const excerpt = typeof ref.excerpt === "string" && ref.excerpt.length <= 1e4 ? ref.excerpt : "";
+      if (typeof ref.excerpt !== "string" || ref.excerpt.length > 1e4) throw new Error("fieldOverrides 来源 excerpt 无效");
+      if (ref.url !== void 0 && (typeof ref.url !== "string" || !ref.url.trim() || ref.url.length > 4e3)) {
+        throw new Error("fieldOverrides 来源 url 无效");
+      }
+      return { documentId, path, locator, excerpt, ...ref.url !== void 0 ? { url: ref.url.trim() } : {} };
+    });
+  }
+  function applyPleadingFieldOverrides(pleading, value) {
+    if (value !== void 0 && (!Array.isArray(value) || value.length > OFFICIAL_PLEADING_FIELD_COUNT)) {
+      throw new Error("fieldOverrides 必须是最多 60 项的数组");
+    }
+    const requested = value ?? [];
+    if (!requested.length) return { pleading, fieldOverrides: [] };
+    const fields = pleading.fields.map((field2) => ({ ...field2, sourceRefs: [...field2.sourceRefs] }));
+    const byId = new Map(fields.map((field2) => [field2.id, field2]));
+    if (fields.length !== OFFICIAL_PLEADING_FIELD_COUNT || byId.size !== OFFICIAL_PLEADING_FIELD_COUNT) {
+      throw new Error("官方买卖合同要素式起诉状必须完整注册 60 个唯一字段");
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const fieldOverrides = [];
+    for (const raw of requested) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("fieldOverrides 包含无效项目");
+      const fieldId = boundedText(raw.fieldId, "字段 ID", 200);
+      if (seen.has(fieldId)) throw new Error(`fieldOverrides 字段不可重复：${fieldId}`);
+      seen.add(fieldId);
+      const field2 = byId.get(fieldId);
+      if (!field2) throw new Error(`fieldOverrides 字段不存在于官方 60 字段：${fieldId}`);
+      const nextValue = boundedText(raw.value, "value", 2e4);
+      const reason = boundedText(raw.reason, "reason", 500);
+      const sourceRefs = overrideSourceRefs(raw.sourceRefs);
+      const status = raw.status === void 0 ? "needs-review" : raw.status;
+      if (!FIELD_STATUSES.has(status)) throw new Error(`fieldOverrides status 无效：${String(status)}`);
+      if (status === "filled" && !sourceRefs.length && !["procedure", "signature"].includes(field2.section)) {
+        throw new Error(`无来源的非 procedure/signature 字段不能标为 filled：${fieldId}`);
+      }
+      const previousValue = field2.value;
+      field2.value = nextValue;
+      field2.status = status;
+      field2.sourceRefs = sourceRefs;
+      field2.note = `${field2.note ? `${field2.note}；` : ""}人工覆盖理由：${reason}`;
+      fieldOverrides.push({ fieldId, previousValue, value: nextValue, reason, sourceRefs, status });
+    }
+    const issues = validatePleading(fields, pleading.claimedAmount, pleading.claimedAmount, true);
+    return { pleading: { ...pleading, fields, issues }, fieldOverrides };
+  }
+
+  // src/elementPleadingEngine.ts
+  var ROLE_PACK = role_pack_default;
+  var PLEADING_DOCX_NAME = "买卖合同纠纷要素式起诉状.docx";
+  var PLEADING_QA_NAME = "field-sources-qa.json";
+  var PLEADING_CHECKPOINT_KIND = "legal-element-pleading";
+  function pleadingMatter(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("结构化 matter 必须是完整对象");
+    const matter = value;
+    if (matter.causeOfAction !== "sale-contract") throw new Error("仅支持已明确识别为买卖合同纠纷的 matter，拒绝生成其他案由起诉状");
+    const arrays = ["sources", "parties", "facts", "amounts", "contradictions", "missingItems", "warnings", "issues", "evidence", "authorities", "invoices", "web"];
+    if (typeof matter.id !== "string" || !matter.id.trim() || typeof matter.title !== "string" || !matter.title.trim() || arrays.some((key) => !Array.isArray(matter[key]))) {
+      throw new Error("结构化 matter 畸形：缺少案件身份或必要的来源、事实、证据数组");
+    }
+    return matter;
+  }
+  function pleadingIntakeResult(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("当前 result 必须是完整 LegalIntakeResult");
+    const result = value;
+    pleadingMatter(result.matter);
+    if (!result.pleading || !Array.isArray(result.pleading.fields) || !Array.isArray(result.artifacts) || typeof result.summary !== "string") {
+      throw new Error("当前 result 畸形：缺少 pleading、artifacts 或 summary");
+    }
+    return result;
+  }
+  function directPleadingBase(matter, identity) {
+    const rawRevision = identity.revision;
+    if (rawRevision !== void 0 && (!Number.isSafeInteger(rawRevision) || rawRevision <= 0)) throw new Error("起诉状 revision 必须是正安全整数");
+    const revision = rawRevision === void 0 ? 1 : Number(rawRevision);
+    const lineageId = identity.lineageId ?? "matter-local-v1";
+    if (typeof lineageId !== "string" || !lineageId.trim() || lineageId.length > 300) throw new Error("起诉状 lineageId 无效");
+    return {
+      matter,
+      pleading: fillElementPleading(matter),
+      artifacts: [],
+      lineageId,
+      revision,
+      summary: ""
+    };
+  }
+  function computePleadingResult(base, overrideInput, finalizeIntakeResult2) {
+    const matter = pleadingMatter(base.matter);
+    const generated = fillElementPleading(matter);
+    const overridden = applyPleadingFieldOverrides(generated, overrideInput);
+    const nextBase = {
+      ...base,
+      matter,
+      pleading: overridden.pleading,
+      fieldOverrides: overridden.fieldOverrides.length ? overridden.fieldOverrides : void 0
+    };
+    return { result: finalizeIntakeResult2(nextBase), fieldOverrides: overridden.fieldOverrides };
+  }
+  function currentPleadingComputation(input, rawCheckpoint, deps) {
+    const explicitSources = ["result", "matter", "documents"].filter((key) => input[key] !== void 0);
+    if (explicitSources.length > 1) throw new Error(`pleading.fill 来源互斥，不得同时提供：${explicitSources.join("、")}`);
+    const fromCheckpoint = explicitSources.length === 0;
+    let currentResult;
+    let base;
+    let existingOverrides = [];
+    let sourceKind;
+    let warnings = [];
+    if (input.result !== void 0) {
+      currentResult = pleadingIntakeResult(input.result);
+      base = currentResult;
+      existingOverrides = currentResult.fieldOverrides ?? [];
+      sourceKind = "intake-result";
+    } else if (input.matter !== void 0) {
+      const matter = pleadingMatter(input.matter);
+      base = directPleadingBase(matter, input);
+      sourceKind = "structured-matter";
+    } else if (input.documents !== void 0) {
+      const built = deps.buildIntake(input);
+      base = pleadingIntakeResult(built.output.result);
+      sourceKind = "documents";
+      warnings = built.warnings ?? [];
+    } else if (rawCheckpoint?.result !== void 0) {
+      currentResult = pleadingIntakeResult(rawCheckpoint.result);
+      base = currentResult;
+      if (rawCheckpoint.fieldOverrides !== void 0 && !Array.isArray(rawCheckpoint.fieldOverrides)) {
+        throw new Error("checkpoint.fieldOverrides 必须是数组");
+      }
+      existingOverrides = rawCheckpoint.fieldOverrides ?? currentResult.fieldOverrides ?? [];
+      sourceKind = "intake-result";
+    } else if (rawCheckpoint?.matter !== void 0) {
+      const matter = pleadingMatter(rawCheckpoint.matter);
+      base = directPleadingBase(matter, { ...rawCheckpoint, ...input });
+      if (rawCheckpoint.fieldOverrides !== void 0 && !Array.isArray(rawCheckpoint.fieldOverrides)) {
+        throw new Error("checkpoint.fieldOverrides 必须是数组");
+      }
+      existingOverrides = rawCheckpoint.fieldOverrides ?? [];
+      sourceKind = "structured-matter";
+    } else {
+      throw new Error("pleading.fill 需要唯一来源：input.result、input.matter、input.documents 或 checkpoint.result/matter");
+    }
+    const lineageId = base.lineageId ?? "matter-local-v1";
+    const revision = Number.isSafeInteger(base.revision) && Number(base.revision) > 0 ? Number(base.revision) : 1;
+    if (currentResult && input.lineageId !== void 0 && input.lineageId !== lineageId) throw new Error("起诉状 lineageId 与当前来源不一致");
+    if (currentResult && input.revision !== void 0 && input.revision !== revision) throw new Error("起诉状 revision 与当前来源不一致");
+    const baseline = computePleadingResult(base, existingOverrides, deps.finalizeIntakeResult);
+    const actualCurrentFingerprint = currentResult ? fingerprintLegalIntakeResult(currentResult) : baseline.result.sourceFingerprint;
+    if (currentResult?.sourceFingerprint !== void 0 && currentResult.sourceFingerprint !== actualCurrentFingerprint) {
+      throw new Error("来源案件指纹与当前内容不一致，请重新取得最新修订");
+    }
+    if (currentResult && baseline.result.sourceFingerprint !== actualCurrentFingerprint) {
+      throw new Error("来源案件的 pleading、QA 或 fieldOverrides 与确定性重算结果不一致");
+    }
+    if (currentResult && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== actualCurrentFingerprint) {
+      throw new Error("来源案件已变化，请基于最新修订重新生成要素式起诉状");
+    }
+    if (!currentResult && fromCheckpoint && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== actualCurrentFingerprint) {
+      throw new Error("来源案件已变化，请基于最新修订重新生成要素式起诉状");
+    }
+    const requested = Object.prototype.hasOwnProperty.call(input, "fieldOverrides") ? input.fieldOverrides : existingOverrides;
+    const computed = computePleadingResult(base, requested, deps.finalizeIntakeResult);
+    const checkpointMatter = rawCheckpoint?.kind === PLEADING_CHECKPOINT_KIND ? rawCheckpoint.result?.matter ?? rawCheckpoint.matter : void 0;
+    const preserveHistory = fromCheckpoint || Boolean(
+      rawCheckpoint?.kind === PLEADING_CHECKPOINT_KIND && rawCheckpoint.lineageId === lineageId && rawCheckpoint.revision === revision && checkpointMatter && stableStringify(checkpointMatter) === stableStringify(base.matter)
+    );
+    if (!fromCheckpoint && !currentResult && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== computed.result.sourceFingerprint) {
+      throw new Error("结构化来源指纹与本次起诉状内容不一致");
+    }
+    return {
+      result: computed.result,
+      pleading: computed.result.pleading,
+      templateData: pleadingTemplateData(computed.result.pleading),
+      fieldOverrides: computed.fieldOverrides,
+      sourceFingerprint: computed.result.sourceFingerprint,
+      lineageId,
+      revision,
+      fromCheckpoint,
+      preserveHistory,
+      sourceKind,
+      warnings
+    };
+  }
+  function pleadingCheckpointHistory(rawCheckpoint, key, use) {
+    if (!use || rawCheckpoint?.[key] === void 0) return [];
+    if (!Array.isArray(rawCheckpoint[key])) throw new Error(`checkpoint.${key} 必须是数组`);
+    return rawCheckpoint[key];
+  }
+  function pleadingRuleBasis() {
+    return {
+      kind: "rule-free-deterministic",
+      reason: "仅对当前买卖合同来源、明确字段覆盖和官方模板占位执行确定性组装；法院、救济、调解与签署缺省均不由系统决定。"
+    };
+  }
+  function pleadingDraftDelivery(computation, generationId2) {
+    const ruleBasis2 = pleadingRuleBasis();
+    const classification = { mode: "draft", testDraft: false, readyForFinalDelivery: false, ruleBasis: ruleBasis2 };
+    const qa = {
+      schemaVersion: 1,
+      kind: "legal-element-pleading-field-source-qa",
+      generationId: generationId2,
+      sourceFingerprint: computation.sourceFingerprint,
+      lineageId: computation.lineageId,
+      revision: computation.revision,
+      templateId: computation.pleading.templateId,
+      templateVersion: computation.pleading.templateVersion,
+      fieldOverrides: computation.fieldOverrides,
+      fields: computation.pleading.fields,
+      issues: computation.pleading.issues,
+      templateData: computation.templateData
+    };
+    const archiveName = `买卖合同纠纷要素式起诉状-${generationId2}.zip`;
+    return {
+      kind: "legal-element-pleading-draft",
+      generationId: generationId2,
+      lineageId: computation.lineageId,
+      revision: computation.revision,
+      sourceFingerprint: computation.sourceFingerprint,
+      mode: "draft",
+      testDraft: false,
+      readyForFinalDelivery: false,
+      published: false,
+      scope: "ordinary",
+      externalSubmission: false,
+      ruleBasis: ruleBasis2,
+      classification,
+      archive: {
+        name: archiveName,
+        entries: [
+          { kind: "artifact-step", stepId: "documents-render", path: "artifact", name: PLEADING_DOCX_NAME },
+          { kind: "inline-json", name: PLEADING_QA_NAME, content: qa }
+        ],
+        manifest: {
+          name: "manifest.json",
+          content: {
+            schemaVersion: 1,
+            kind: "legal-element-pleading-draft",
+            generationId: generationId2,
+            lineageId: computation.lineageId,
+            revision: computation.revision,
+            sourceFingerprint: computation.sourceFingerprint,
+            generatorVersion: `lawyer-cn-pack-${ROLE_PACK.version}`,
+            ...classification,
+            classification,
+            scope: "ordinary",
+            externalSubmission: false,
+            template: {
+              id: computation.pleading.templateId,
+              version: computation.pleading.templateVersion,
+              resourcePath: "resources/legal-forms/sale-contract/complaint-template.docx"
+            },
+            entries: [PLEADING_DOCX_NAME, PLEADING_QA_NAME],
+            issueCount: computation.pleading.issues.length
+          }
+        }
+      }
+    };
+  }
+  function pleadingCheckpoint(computation, deliveryPreparations, publications, generationId2) {
+    return {
+      schemaVersion: 1,
+      kind: PLEADING_CHECKPOINT_KIND,
+      sourceKind: computation.sourceKind,
+      result: computation.result,
+      fieldOverrides: computation.fieldOverrides,
+      lineageId: computation.lineageId,
+      revision: computation.revision,
+      sourceFingerprint: computation.sourceFingerprint,
+      deliveryPreparations,
+      publications,
+      ...generationId2 !== void 0 ? { generationId: generationId2 } : {}
+    };
+  }
+  function fillPleading(input, rawCheckpoint, deps) {
+    const computation = currentPleadingComputation(input, rawCheckpoint, deps);
+    if (input.mode !== void 0 && input.mode !== "draft") throw new Error("要素式起诉状当前仅允许 mode=draft，不得生成正式交付");
+    if (input.testDraft !== void 0 && input.testDraft !== false) throw new Error("要素式起诉状不是测试草稿，testDraft 必须为 false");
+    if (input.scope !== void 0 && input.scope !== "ordinary") throw new Error("要素式起诉状仅支持 ordinary 草稿范围");
+    if (input.externalSubmission !== void 0 && input.externalSubmission !== false) throw new Error("要素式起诉状不支持外部提交");
+    const deliveryPreparations = pleadingCheckpointHistory(rawCheckpoint, "deliveryPreparations", computation.preserveHistory);
+    const publications = pleadingCheckpointHistory(rawCheckpoint, "publications", computation.preserveHistory);
+    const suppliedGeneration = input.delivery?.generationId !== void 0 ? input.delivery.generationId : input.generationId;
+    const generationId2 = suppliedGeneration === void 0 ? `pleading-${computation.sourceFingerprint.slice(0, 24)}` : suppliedGeneration;
+    if (typeof generationId2 !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(generationId2)) {
+      throw new Error("要素式起诉状必须提供文件安全的 generationId");
+    }
+    if ([...deliveryPreparations, ...publications].some((item) => item?.generationId === generationId2)) {
+      throw new Error("要素式起诉状 generationId 已使用，必须创建新 generation");
+    }
+    const delivery = pleadingDraftDelivery(computation, generationId2);
+    const nextPreparations = [...deliveryPreparations, delivery];
+    const artifactRequest = deps.elementPleadingArtifactRequest(computation.pleading);
+    return {
+      output: {
+        pleading: computation.pleading,
+        templateData: computation.templateData,
+        templateResourcePath: artifactRequest.templateResourcePath,
+        sourceFingerprint: computation.sourceFingerprint,
+        fieldOverrides: computation.fieldOverrides,
+        reviewEntries: legalHomeReviewEntries(computation.result),
+        reports: {
+          fieldSources: pleadingSourceTable(computation.pleading),
+          qa: JSON.stringify({ sourceFingerprint: computation.sourceFingerprint, issues: computation.pleading.issues, reviewSummary: computation.result.reviewSummary }, null, 2)
+        },
+        artifactRequests: [artifactRequest],
+        artifactStatus: HOST_REQUIRED2,
+        delivery,
+        externalSubmission: false,
+        notice: "仅生成官方要素式起诉状草稿数据、单项 DOCX 渲染请求和本地草稿归档计划；未创建真实文件、未批准正式交付，也未向法院、客户或第三方提交。"
+      },
+      checkpoint: pleadingCheckpoint(computation, nextPreparations, publications, generationId2),
+      warnings: [...computation.warnings, "草稿不会因生成 DOCX 或 ZIP 自动成为正式交付；法院、救济、调解、签署及实际提交仍须人工决定。"]
+    };
+  }
+  function recordPleadingPublication(input, rawCheckpoint, deps) {
+    const computation = currentPleadingComputation({}, rawCheckpoint, deps);
+    if (!input || input.published !== true || input.externalSubmission !== false || typeof input.generationId !== "string") {
+      throw new Error("要素式起诉状历史成果需要真实、未外发的宿主发布回执");
+    }
+    const receiptFingerprint = input.sourceFingerprint ?? input.expectedSourceFingerprint;
+    if (receiptFingerprint !== void 0 && receiptFingerprint !== computation.sourceFingerprint || input.revision !== void 0 && (!Number.isSafeInteger(input.revision) || input.revision !== computation.revision)) {
+      throw new Error("要素式起诉状发布回执的 sourceFingerprint 或 revision 与当前来源不一致");
+    }
+    const deliveryPreparations = pleadingCheckpointHistory(rawCheckpoint, "deliveryPreparations", true);
+    const publications = pleadingCheckpointHistory(rawCheckpoint, "publications", true);
+    const plan = deliveryPreparations.find((candidate) => candidate?.generationId === input.generationId);
+    if (!plan || plan.kind !== "legal-element-pleading-draft" || plan.sourceFingerprint !== computation.sourceFingerprint || plan.revision !== computation.revision || plan.archive?.manifest?.content?.sourceFingerprint !== computation.sourceFingerprint || plan.archive?.manifest?.content?.revision !== computation.revision) {
+      throw new Error("要素式起诉状发布回执没有绑定当前来源和 revision 的交付计划");
+    }
+    if (input.mode !== plan.mode || input.testDraft !== plan.testDraft || input.readyForFinalDelivery !== plan.readyForFinalDelivery || stableStringify(input.ruleBasis) !== stableStringify(plan.ruleBasis) || stableStringify(input.classification) !== stableStringify(plan.classification) || input.scope !== void 0 && input.scope !== plan.scope) {
+      throw new Error("要素式起诉状发布回执的分类、规则依据或范围与当前计划不一致");
+    }
+    const artifacts = exactPublicationArtifacts(input.artifacts, plan, "要素式起诉状");
+    if (publications.some((item) => item.generationId === input.generationId)) throw new Error("要素式起诉状 generation 已存在于历史成果");
+    const publication = {
+      published: true,
+      generationId: input.generationId,
+      lineageId: computation.lineageId,
+      revision: computation.revision,
+      sourceFingerprint: computation.sourceFingerprint,
+      mode: "draft",
+      testDraft: false,
+      readyForFinalDelivery: false,
+      scope: "ordinary",
+      ruleBasis: plan.ruleBasis,
+      classification: plan.classification,
+      artifacts,
+      externalSubmission: false
+    };
+    const nextPublications = [...publications, publication];
+    return {
+      output: {
+        publication,
+        publications: nextPublications,
+        sourceFingerprint: computation.sourceFingerprint,
+        revision: computation.revision,
+        externalSubmission: false,
+        notice: "已按当前草稿计划记录真实本地成果回执；不代表正式交付、法院受理或任何外部提交。"
+      },
+      checkpoint: pleadingCheckpoint(computation, deliveryPreparations, nextPublications, input.generationId)
     };
   }
 
@@ -7009,12 +7723,7 @@ ${hearingSourceAppendix(speech)}`;
   }
 
   // src/engine.ts
-  var ROLE_PACK = role_pack_default;
-  var HOST_REQUIRED2 = "host-required";
-  function required2(value, label) {
-    if (value === void 0 || value === null) throw new Error(`缺少必需输入：${label}`);
-    return value;
-  }
+  var ROLE_PACK2 = role_pack_default;
   function documentsOf(input) {
     const documents = required2(input.documents, "documents");
     if (!Array.isArray(documents) || !documents.length) throw new Error("材料合成至少需要一份已由宿主解析和固化的 documents 项");
@@ -7430,710 +8139,11 @@ ${hearingSourceAppendix(speech)}`;
       }
     };
   }
-  function currentPostDecision(input, rawCheckpoint) {
-    const detail = rawCheckpoint?.postDecisionDetail;
-    const currentResult = input.result ?? rawCheckpoint?.result;
-    if (currentResult && currentResult.kind !== "legal-post-decision") throw new Error("当前来源不是判后义务与履行回收结果");
-    const domain = required2(input.postDecision ?? rawCheckpoint?.postDecision ?? detail?.input, "postDecision");
-    const revision = Number.isSafeInteger(currentResult?.revision) && Number(currentResult?.revision) > 0 ? Number(currentResult?.revision) : Number.isSafeInteger(rawCheckpoint?.revision) && Number(rawCheckpoint?.revision) > 0 ? Number(rawCheckpoint?.revision) : Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : 1;
-    const lineageId = input.lineageId ?? currentResult?.lineageId ?? rawCheckpoint?.lineageId ?? detail?.lineageId;
-    const reviewDecisions = input.reviewDecisions ?? rawCheckpoint?.reviewDecisions ?? currentResult?.reviewDecisions ?? [];
-    const revisionHistory = rawCheckpoint?.postDecisionRevisionHistory ?? detail?.revisionHistory ?? [];
-    return calculateLegalPostDecision(domain, { revision, lineageId, reviewDecisions, revisionHistory });
-  }
-  function postDecisionCheckpoint(computation, base) {
-    return {
-      schemaVersion: 1,
-      deliveryPreparations: base?.deliveryPreparations ?? [],
-      sensitiveDeliveryPreparations: base?.sensitiveDeliveryPreparations ?? [],
-      publications: base?.publications ?? [],
-      postDecision: computation.detail.input,
-      postDecisionDetail: computation.detail,
-      result: computation.result,
-      lineageId: computation.result.lineageId,
-      revision: computation.result.revision,
-      reviewDecisions: computation.result.reviewDecisions,
-      postDecisionRevisionHistory: computation.detail.revisionHistory,
-      sourceFingerprint: computation.result.sourceFingerprint
-    };
-  }
-  function postDecisionOrdinaryArtifacts(result) {
-    const markdown = legalPostDecisionMarkdown(result);
-    const publicPayload = legalPostDecisionPublicArtifact(result);
-    return [
-      { id: "post-decision-summary-docx", name: "判后义务与履行回收工作底稿.docx", format: "docx", renderer: "markdown-docx", status: HOST_REQUIRED2, content: markdown },
-      { id: "post-decision-summary-json", name: "判后义务与履行回收聚合.json", format: "json", renderer: "json-file", status: HOST_REQUIRED2, content: JSON.stringify(publicPayload, null, 2), payload: publicPayload }
-    ];
-  }
-  function postDecisionGeneration(input, current2, rawCheckpoint) {
-    const generationId2 = input.delivery?.generationId ?? input.generationId;
-    if (typeof generationId2 !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(generationId2)) throw new Error("判后交付必须提供文件安全的 generationId");
-    const preparations = [...rawCheckpoint?.deliveryPreparations ?? [], ...rawCheckpoint?.sensitiveDeliveryPreparations ?? []];
-    const publications = rawCheckpoint?.publications ?? [];
-    if ([...preparations, ...publications].some((item) => item?.generationId === generationId2)) throw new Error("判后 generationId 已使用，必须创建新 generation");
-    if (current2.result.revision < 1) throw new Error("判后交付 revision 无效");
-    return generationId2;
-  }
-  function postDecisionRuleBasis() {
-    return {
-      kind: "rule-free-deterministic",
-      reason: "判后台账仅对人工确认主文、明确期限规则、回执分配和当事人决定执行确定性守恒；不自动作法律救济或权利处分结论。"
-    };
-  }
-  function postDecisionWorkbook(result) {
-    return {
-      name: "判后义务与履行回收聚合.xlsx",
-      sheets: [
-        {
-          name: "币种守恒",
-          columns: ["币种", "确认应付", "已履行分配", "未履行", "有证据其他处置", "义务超额", "回执未分配", "回执超额", "部分未知"],
-          rows: result.summary.currencyTotals.map((row) => [
-            row.currency,
-            row.confirmedPayable ?? "",
-            row.allocatedPerformance ?? "",
-            row.unperformed ?? "",
-            row.evidencedOtherDisposition ?? "",
-            row.overAllocatedAmount,
-            row.receiptUnallocatedAmount,
-            row.receiptOverAllocatedAmount,
-            String(row.partial)
-          ]),
-          stringAmountColumns: [1, 2, 3, 4, 5, 6, 7]
-        },
-        {
-          name: "匿名问题聚合",
-          columns: ["代码", "状态", "数量"],
-          rows: [...result.issues.reduce((counts, issue2) => {
-            const key = `${issue2.code}|${issue2.status}`;
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-            return counts;
-          }, /* @__PURE__ */ new Map()).entries()].sort().map(([key, count]) => [...key.split("|"), String(count)]),
-          stringAmountColumns: []
-        },
-        {
-          name: "边界",
-          columns: ["项目", "值"],
-          rows: [
-            ["当前revision", String(result.revision)],
-            ["守恒", String(result.summary.conserved)],
-            ["回收状态", result.summary.recoveryStatus],
-            ["自动上诉", "false"],
-            ["自动执行申请", "false"],
-            ["外部提交", "false"],
-            ["律师代当事人处分权利", "false"]
-          ],
-          stringAmountColumns: []
-        }
-      ]
-    };
-  }
-  function postDecisionDeliveryPlan(input, current2, rawCheckpoint) {
-    const generationId2 = postDecisionGeneration(input, current2, rawCheckpoint);
-    const mode = input.mode === "final" ? "final" : "draft";
-    const readyForFinalDelivery = current2.result.reviewSummary.readyForFinalDelivery && current2.result.summary.conserved;
-    const ruleBasis2 = postDecisionRuleBasis();
-    const classification = { mode, testDraft: false, readyForFinalDelivery, ruleBasis: ruleBasis2 };
-    const publicPayload = legalPostDecisionPublicArtifact(current2.result);
-    const markdown = legalPostDecisionMarkdown(current2.result);
-    return {
-      generationId: generationId2,
-      mode,
-      testDraft: false,
-      readyForFinalDelivery,
-      published: false,
-      externalSubmission: false,
-      revision: current2.result.revision,
-      scope: "ordinary",
-      ruleBasis: ruleBasis2,
-      classification,
-      document: { name: "判后义务与履行回收工作底稿.docx", format: "docx", content: { format: "markdown", text: markdown } },
-      pdf: { name: "判后义务与履行回收工作底稿.pdf", format: "pdf", content: { format: "markdown", text: markdown } },
-      workbook: postDecisionWorkbook(current2.result),
-      archive: {
-        name: `判后义务与履行回收-${generationId2}.zip`,
-        entries: [
-          { kind: "artifact-step", stepId: "render-document", path: "artifact", name: "判后义务与履行回收工作底稿.docx" },
-          { kind: "artifact-step", stepId: "render-pdf", path: "artifact", name: "判后义务与履行回收工作底稿.pdf" },
-          { kind: "artifact-step", stepId: "render-workbook", path: "artifact", name: "判后义务与履行回收聚合.xlsx" },
-          { kind: "inline-json", name: "post-decision.json", content: publicPayload }
-        ],
-        manifest: {
-          name: "manifest.json",
-          content: {
-            schemaVersion: 1,
-            generationId: generationId2,
-            revision: current2.result.revision,
-            lineageId: current2.result.lineageId,
-            ...classification,
-            classification,
-            scope: "ordinary",
-            resultFingerprint: current2.result.sourceFingerprint,
-            reviewSummary: current2.result.reviewSummary,
-            issues: current2.result.issues,
-            externalSubmission: false,
-            appealFiled: false,
-            enforcementApplicationSubmitted: false
-          }
-        }
-      }
-    };
-  }
-  function postDecisionSensitiveArchive(input, current2, rawCheckpoint, payload) {
-    const generationId2 = postDecisionGeneration(input, current2, rawCheckpoint);
-    const ruleBasis2 = postDecisionRuleBasis();
-    const classification = { mode: "draft", testDraft: false, readyForFinalDelivery: false, ruleBasis: ruleBasis2 };
-    return {
-      generationId: generationId2,
-      revision: current2.result.revision,
-      scope: "sensitive-detail",
-      ...classification,
-      classification,
-      archive: {
-        name: `判后履行敏感明细-单独授权-${generationId2}.zip`,
-        entries: [{ kind: "inline-json", name: "post-decision-sensitive.json", content: payload }],
-        manifest: {
-          name: "manifest.json",
-          content: {
-            schemaVersion: 1,
-            generationId: generationId2,
-            revision: current2.result.revision,
-            lineageId: current2.result.lineageId,
-            ...classification,
-            classification,
-            scope: "sensitive-detail",
-            resultFingerprint: current2.result.sourceFingerprint,
-            disclosure: "separately-authorized-current-revision-only",
-            externalSubmission: false
-          }
-        }
-      }
-    };
-  }
-  function postDecisionRun(input) {
-    const computation = calculateLegalPostDecision(required2(input.postDecision, "postDecision"), {
-      revision: Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : 1,
-      lineageId: input.lineageId,
-      reviewDecisions: [],
-      revisionHistory: []
-    });
-    const { result } = computation;
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(result),
-        reviewEntries: result.issues.filter((issue2) => issue2.status === "pending"),
-        reports: { summary: legalPostDecisionMarkdown(result) },
-        artifactRequests: postDecisionOrdinaryArtifacts(result),
-        artifactStatus: HOST_REQUIRED2,
-        notice: "仅请求宿主生成普通聚合工作底稿；未生成真实文件、未自动上诉或申请执行，也未对外发送。",
-        externalSubmission: false,
-        appealFiled: false,
-        enforcementApplicationSubmitted: false
-      },
-      checkpoint: postDecisionCheckpoint(computation),
-      warnings: ["判后普通成果不包含主文、当事人、案号、来源定位或回执唯一引用；敏感明细须另行授权。"]
-    };
-  }
-  function applyPostDecisionReview(input, rawCheckpoint) {
-    const current2 = currentPostDecision(input, rawCheckpoint);
-    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
-      throw new Error("判后来源已变化，请基于最新 revision 重新复核");
-    }
-    const byId = new Map(current2.result.issues.map((issue2) => [issue2.id, issue2]));
-    let decisions;
-    if (Array.isArray(input.decisions)) decisions = input.decisions;
-    else {
-      const itemIds = [...new Set(required2(input.itemIds, "itemIds").filter((id) => typeof id === "string" && Boolean(id.trim())).map((id) => id.trim()))];
-      decisions = itemIds.map((itemId2) => {
-        const issue2 = byId.get(itemId2);
-        if (!issue2) throw new Error(`复核事项在当前判后 revision 中不存在：${itemId2}`);
-        return {
-          issueId: itemId2,
-          fingerprint: issue2.fingerprint,
-          issueRevision: current2.result.revision,
-          decision: input.decision,
-          reviewer: input.reviewer,
-          reason: input.reason,
-          decidedAt: input.decidedAt
-        };
-      });
-    }
-    if (!decisions.length || decisions.length > 200) throw new Error("判后复核事项、决定或理由无效");
-    const alreadyDecided = new Set(current2.result.reviewDecisions.filter((item) => item.revision === current2.result.revision).map((item) => item.itemId));
-    const inputIds = /* @__PURE__ */ new Set();
-    for (const decision of decisions) {
-      const issue2 = byId.get(decision.issueId);
-      const reviewer = typeof decision.reviewer === "string" ? decision.reviewer.trim() : "";
-      const reason = typeof decision.reason === "string" ? decision.reason.trim() : "";
-      if (!issue2 || issue2.revision !== current2.result.revision || decision.issueRevision !== current2.result.revision || decision.fingerprint !== issue2.fingerprint) throw new Error(`判后复核决定与当前 revision 或 fingerprint 不匹配：${String(decision.issueId)}`);
-      if (issue2.resolution !== "review") throw new Error(`该判后事项必须修订或由当事人决定，不能通过律师复核消除：${issue2.id}`);
-      if (!["reviewed", "rejected"].includes(decision.decision) || !reviewer || reviewer.length > 200 || !reason || reason.length > 500 || !Number.isSafeInteger(decision.decidedAt) || decision.decidedAt < 0) throw new Error("判后复核事项、决定、复核人、理由或时间无效");
-      if (inputIds.has(issue2.id) || alreadyDecided.has(issue2.id)) throw new Error(`判后复核事项已有当前 revision 的不可变决定：${issue2.id}`);
-      inputIds.add(issue2.id);
-    }
-    const added = decisions.map((decision) => ({
-      itemId: decision.issueId,
-      fingerprint: decision.fingerprint,
-      decision: decision.decision,
-      reviewer: decision.reviewer.trim(),
-      reason: decision.reason.trim(),
-      decidedAt: decision.decidedAt,
-      revision: current2.result.revision
-    }));
-    const next = calculateLegalPostDecision(current2.detail.input, {
-      revision: current2.result.revision,
-      lineageId: current2.result.lineageId,
-      reviewDecisions: [...current2.result.reviewDecisions, ...added],
-      revisionHistory: current2.detail.revisionHistory
-    });
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(next.result),
-        reviewEntries: next.result.issues.filter((issue2) => issue2.status === "pending"),
-        decidedItemIds: added.map((item) => item.itemId),
-        externalSubmission: false
-      },
-      checkpoint: postDecisionCheckpoint(next, rawCheckpoint)
-    };
-  }
-  function revisePostDecision(input, rawCheckpoint) {
-    const current2 = currentPostDecision({}, rawCheckpoint);
-    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
-      throw new Error("判后来源已变化，请基于最新 revision 创建修订");
-    }
-    const revision = Number.isSafeInteger(input.revision) && Number(input.revision) > 0 ? Number(input.revision) : current2.result.revision + 1;
-    if (revision !== current2.result.revision + 1) throw new Error(`判后修订 revision 必须严格递增为 ${current2.result.revision + 1}`);
-    const changes = required2(input.changes, "changes");
-    const changed = applyLegalPostDecisionRevisionChanges(current2.detail.input, changes);
-    const revisionRecord = {
-      revision,
-      previousSourceFingerprint: current2.result.sourceFingerprint,
-      changes: changed.applied
-    };
-    const next = calculateLegalPostDecision(changed.input, {
-      revision,
-      lineageId: current2.result.lineageId,
-      reviewDecisions: current2.result.reviewDecisions,
-      revisionHistory: [...current2.detail.revisionHistory, revisionRecord]
-    });
-    const checkpoint2 = { ...postDecisionCheckpoint(next, rawCheckpoint), revisionOfTaskId: input.revisionOfTaskId };
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(next.result),
-        reviewEntries: next.result.issues.filter((issue2) => issue2.status === "pending"),
-        reports: { summary: legalPostDecisionMarkdown(next.result) },
-        artifactRequests: postDecisionOrdinaryArtifacts(next.result),
-        artifactStatus: HOST_REQUIRED2,
-        invalidatedReviewCount: current2.result.reviewDecisions.filter((decision) => decision.revision === current2.result.revision).length,
-        externalSubmission: false
-      },
-      checkpoint: checkpoint2,
-      warnings: [`已从判后 v${current2.result.revision} 创建 v${revision}；旧复核不批准当前 revision。`, "修订保留原值、理由、修订人、时间和前序来源指纹。"]
-    };
-  }
-  function postDecisionDelivery(input, rawCheckpoint) {
-    const current2 = currentPostDecision(input, rawCheckpoint);
-    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
-      throw new Error("判后来源已变化，请基于最新 revision 重新生成交付工作稿");
-    }
-    if (input.mode !== void 0 && input.mode !== "draft" && input.mode !== "final") throw new Error("判后交付 mode 必须是 draft 或 final");
-    const mode = input.mode === "final" ? "final" : "draft";
-    const readyForFinalDelivery = current2.result.reviewSummary.readyForFinalDelivery && current2.result.summary.conserved;
-    if (mode === "final" && !readyForFinalDelivery) {
-      throw new Error("判后正式交付需要当前 revision 主文、分配和期限复核完成且金额守恒；请修订问题或改用工作草稿");
-    }
-    const delivery = postDecisionDeliveryPlan(input, current2, rawCheckpoint);
-    const checkpoint2 = postDecisionCheckpoint(current2, rawCheckpoint);
-    checkpoint2.deliveryPreparations = [...checkpoint2.deliveryPreparations, delivery];
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(current2.result),
-        delivery,
-        reports: { summary: legalPostDecisionMarkdown(current2.result) },
-        artifactRequests: postDecisionOrdinaryArtifacts(current2.result),
-        artifactStatus: HOST_REQUIRED2,
-        notice: "仅为普通判后工作成果的本地交付计划，不是法院/执行申请、发布回执或外发记录。",
-        externalSubmission: false
-      },
-      checkpoint: checkpoint2
-    };
-  }
-  function postDecisionSensitiveDetail(input, rawCheckpoint) {
-    const current2 = currentPostDecision(input, rawCheckpoint);
-    if (input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== current2.result.sourceFingerprint) {
-      throw new Error("判后来源已变化，请重新取得当前敏感明细授权");
-    }
-    const authorization = input.sensitiveDetailAuthorization;
-    assertLegalPostDecisionSensitiveAuthorization(current2.result, authorization);
-    const payload = { result: legalPostDecisionPublicArtifact(current2.result), detail: current2.detail };
-    const delivery = postDecisionSensitiveArchive(input, current2, rawCheckpoint, payload);
-    const checkpoint2 = postDecisionCheckpoint(current2, rawCheckpoint);
-    checkpoint2.sensitiveDeliveryPreparations = [...checkpoint2.sensitiveDeliveryPreparations, delivery];
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(current2.result),
-        sensitiveDetail: current2.detail,
-        delivery,
-        disclosure: "separately-authorized-current-revision-only",
-        artifactRequests: [{ id: "post-decision-sensitive-json", name: "判后履行敏感明细-单独授权.json", format: "json", renderer: "json-file", status: HOST_REQUIRED2, content: JSON.stringify(payload, null, 2), payload }],
-        artifactStatus: HOST_REQUIRED2,
-        notice: "敏感明细仅因本次独立授权输出；不表示上诉、执行申请或外发已完成。",
-        externalSubmission: false
-      },
-      checkpoint: checkpoint2
-    };
-  }
-  function recordPostDecisionPublication(input, rawCheckpoint) {
-    const current2 = currentPostDecision({}, rawCheckpoint);
-    if (!input || input.published !== true || input.externalSubmission !== false || typeof input.generationId !== "string") {
-      throw new Error("判后历史成果需要真实、未外发的宿主发布回执");
-    }
-    const plans = [...rawCheckpoint?.deliveryPreparations ?? [], ...rawCheckpoint?.sensitiveDeliveryPreparations ?? []];
-    const plan = plans.find((candidate) => candidate?.generationId === input.generationId);
-    if (!plan || plan.revision !== void 0 && plan.revision !== current2.result.revision) throw new Error("判后发布回执没有当前交付计划");
-    if (input.mode !== plan.mode || input.testDraft !== plan.testDraft || input.readyForFinalDelivery !== plan.readyForFinalDelivery || stableStringify(input.ruleBasis) !== stableStringify(plan.ruleBasis) || stableStringify(input.classification) !== stableStringify(plan.classification)) {
-      throw new Error("判后发布回执的分类、规则依据或交付门禁与当前计划不一致");
-    }
-    const artifacts = exactPublicationArtifacts(input.artifacts, plan, "判后");
-    if ((rawCheckpoint?.publications ?? []).some((item) => item.generationId === input.generationId)) {
-      throw new Error("判后 generation 已存在于历史成果");
-    }
-    const publication = {
-      published: true,
-      generationId: input.generationId,
-      lineageId: current2.result.lineageId,
-      revision: current2.result.revision,
-      mode: plan.mode,
-      testDraft: plan.testDraft,
-      readyForFinalDelivery: plan.readyForFinalDelivery,
-      scope: plan.scope,
-      artifacts,
-      externalSubmission: false
-    };
-    const publications = [...rawCheckpoint?.publications ?? [], publication];
-    const checkpoint2 = { ...postDecisionCheckpoint(current2, rawCheckpoint), publications };
-    return {
-      output: {
-        result: legalPostDecisionPublicArtifact(current2.result),
-        publication,
-        publications,
-        externalSubmission: false,
-        appealFiled: false,
-        enforcementApplicationSubmitted: false
-      },
-      checkpoint: checkpoint2
-    };
-  }
-  var PLEADING_DOCX_NAME = "买卖合同纠纷要素式起诉状.docx";
-  var PLEADING_QA_NAME = "field-sources-qa.json";
-  var PLEADING_CHECKPOINT_KIND = "legal-element-pleading";
-  function pleadingMatter(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("结构化 matter 必须是完整对象");
-    const matter = value;
-    if (matter.causeOfAction !== "sale-contract") throw new Error("仅支持已明确识别为买卖合同纠纷的 matter，拒绝生成其他案由起诉状");
-    const arrays = ["sources", "parties", "facts", "amounts", "contradictions", "missingItems", "warnings", "issues", "evidence", "authorities", "invoices", "web"];
-    if (typeof matter.id !== "string" || !matter.id.trim() || typeof matter.title !== "string" || !matter.title.trim() || arrays.some((key) => !Array.isArray(matter[key]))) {
-      throw new Error("结构化 matter 畸形：缺少案件身份或必要的来源、事实、证据数组");
-    }
-    return matter;
-  }
-  function pleadingIntakeResult(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("当前 result 必须是完整 LegalIntakeResult");
-    const result = value;
-    pleadingMatter(result.matter);
-    if (!result.pleading || !Array.isArray(result.pleading.fields) || !Array.isArray(result.artifacts) || typeof result.summary !== "string") {
-      throw new Error("当前 result 畸形：缺少 pleading、artifacts 或 summary");
-    }
-    return result;
-  }
-  function directPleadingBase(matter, identity) {
-    const rawRevision = identity.revision;
-    if (rawRevision !== void 0 && (!Number.isSafeInteger(rawRevision) || rawRevision <= 0)) throw new Error("起诉状 revision 必须是正安全整数");
-    const revision = rawRevision === void 0 ? 1 : Number(rawRevision);
-    const lineageId = identity.lineageId ?? "matter-local-v1";
-    if (typeof lineageId !== "string" || !lineageId.trim() || lineageId.length > 300) throw new Error("起诉状 lineageId 无效");
-    return {
-      matter,
-      pleading: fillElementPleading(matter),
-      artifacts: [],
-      lineageId,
-      revision,
-      summary: ""
-    };
-  }
-  function computePleadingResult(base, overrideInput) {
-    const matter = pleadingMatter(base.matter);
-    const generated = fillElementPleading(matter);
-    const overridden = applyPleadingFieldOverrides(generated, overrideInput);
-    const nextBase = {
-      ...base,
-      matter,
-      pleading: overridden.pleading,
-      fieldOverrides: overridden.fieldOverrides.length ? overridden.fieldOverrides : void 0
-    };
-    return { result: finalizeIntakeResult(nextBase), fieldOverrides: overridden.fieldOverrides };
-  }
-  function currentPleadingComputation(input, rawCheckpoint) {
-    const explicitSources = ["result", "matter", "documents"].filter((key) => input[key] !== void 0);
-    if (explicitSources.length > 1) throw new Error(`pleading.fill 来源互斥，不得同时提供：${explicitSources.join("、")}`);
-    const fromCheckpoint = explicitSources.length === 0;
-    let currentResult;
-    let base;
-    let existingOverrides = [];
-    let sourceKind;
-    let warnings = [];
-    if (input.result !== void 0) {
-      currentResult = pleadingIntakeResult(input.result);
-      base = currentResult;
-      existingOverrides = currentResult.fieldOverrides ?? [];
-      sourceKind = "intake-result";
-    } else if (input.matter !== void 0) {
-      const matter = pleadingMatter(input.matter);
-      base = directPleadingBase(matter, input);
-      sourceKind = "structured-matter";
-    } else if (input.documents !== void 0) {
-      const built = buildIntake(input);
-      base = pleadingIntakeResult(built.output.result);
-      sourceKind = "documents";
-      warnings = built.warnings ?? [];
-    } else if (rawCheckpoint?.result !== void 0) {
-      currentResult = pleadingIntakeResult(rawCheckpoint.result);
-      base = currentResult;
-      if (rawCheckpoint.fieldOverrides !== void 0 && !Array.isArray(rawCheckpoint.fieldOverrides)) {
-        throw new Error("checkpoint.fieldOverrides 必须是数组");
-      }
-      existingOverrides = rawCheckpoint.fieldOverrides ?? currentResult.fieldOverrides ?? [];
-      sourceKind = "intake-result";
-    } else if (rawCheckpoint?.matter !== void 0) {
-      const matter = pleadingMatter(rawCheckpoint.matter);
-      base = directPleadingBase(matter, { ...rawCheckpoint, ...input });
-      if (rawCheckpoint.fieldOverrides !== void 0 && !Array.isArray(rawCheckpoint.fieldOverrides)) {
-        throw new Error("checkpoint.fieldOverrides 必须是数组");
-      }
-      existingOverrides = rawCheckpoint.fieldOverrides ?? [];
-      sourceKind = "structured-matter";
-    } else {
-      throw new Error("pleading.fill 需要唯一来源：input.result、input.matter、input.documents 或 checkpoint.result/matter");
-    }
-    const lineageId = base.lineageId ?? "matter-local-v1";
-    const revision = Number.isSafeInteger(base.revision) && Number(base.revision) > 0 ? Number(base.revision) : 1;
-    if (currentResult && input.lineageId !== void 0 && input.lineageId !== lineageId) throw new Error("起诉状 lineageId 与当前来源不一致");
-    if (currentResult && input.revision !== void 0 && input.revision !== revision) throw new Error("起诉状 revision 与当前来源不一致");
-    const baseline = computePleadingResult(base, existingOverrides);
-    const actualCurrentFingerprint = currentResult ? fingerprintLegalIntakeResult(currentResult) : baseline.result.sourceFingerprint;
-    if (currentResult?.sourceFingerprint !== void 0 && currentResult.sourceFingerprint !== actualCurrentFingerprint) {
-      throw new Error("来源案件指纹与当前内容不一致，请重新取得最新修订");
-    }
-    if (currentResult && baseline.result.sourceFingerprint !== actualCurrentFingerprint) {
-      throw new Error("来源案件的 pleading、QA 或 fieldOverrides 与确定性重算结果不一致");
-    }
-    if (currentResult && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== actualCurrentFingerprint) {
-      throw new Error("来源案件已变化，请基于最新修订重新生成要素式起诉状");
-    }
-    if (!currentResult && fromCheckpoint && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== actualCurrentFingerprint) {
-      throw new Error("来源案件已变化，请基于最新修订重新生成要素式起诉状");
-    }
-    const requested = Object.prototype.hasOwnProperty.call(input, "fieldOverrides") ? input.fieldOverrides : existingOverrides;
-    const computed = computePleadingResult(base, requested);
-    const checkpointMatter = rawCheckpoint?.kind === PLEADING_CHECKPOINT_KIND ? rawCheckpoint.result?.matter ?? rawCheckpoint.matter : void 0;
-    const preserveHistory = fromCheckpoint || Boolean(
-      rawCheckpoint?.kind === PLEADING_CHECKPOINT_KIND && rawCheckpoint.lineageId === lineageId && rawCheckpoint.revision === revision && checkpointMatter && stableStringify(checkpointMatter) === stableStringify(base.matter)
-    );
-    if (!fromCheckpoint && !currentResult && input.expectedSourceFingerprint !== void 0 && input.expectedSourceFingerprint !== computed.result.sourceFingerprint) {
-      throw new Error("结构化来源指纹与本次起诉状内容不一致");
-    }
-    return {
-      result: computed.result,
-      pleading: computed.result.pleading,
-      templateData: pleadingTemplateData(computed.result.pleading),
-      fieldOverrides: computed.fieldOverrides,
-      sourceFingerprint: computed.result.sourceFingerprint,
-      lineageId,
-      revision,
-      fromCheckpoint,
-      preserveHistory,
-      sourceKind,
-      warnings
-    };
-  }
-  function pleadingCheckpointHistory(rawCheckpoint, key, use) {
-    if (!use || rawCheckpoint?.[key] === void 0) return [];
-    if (!Array.isArray(rawCheckpoint[key])) throw new Error(`checkpoint.${key} 必须是数组`);
-    return rawCheckpoint[key];
-  }
-  function pleadingRuleBasis() {
-    return {
-      kind: "rule-free-deterministic",
-      reason: "仅对当前买卖合同来源、明确字段覆盖和官方模板占位执行确定性组装；法院、救济、调解与签署缺省均不由系统决定。"
-    };
-  }
-  function pleadingDraftDelivery(computation, generationId2) {
-    const ruleBasis2 = pleadingRuleBasis();
-    const classification = { mode: "draft", testDraft: false, readyForFinalDelivery: false, ruleBasis: ruleBasis2 };
-    const qa = {
-      schemaVersion: 1,
-      kind: "legal-element-pleading-field-source-qa",
-      generationId: generationId2,
-      sourceFingerprint: computation.sourceFingerprint,
-      lineageId: computation.lineageId,
-      revision: computation.revision,
-      templateId: computation.pleading.templateId,
-      templateVersion: computation.pleading.templateVersion,
-      fieldOverrides: computation.fieldOverrides,
-      fields: computation.pleading.fields,
-      issues: computation.pleading.issues,
-      templateData: computation.templateData
-    };
-    const archiveName = `买卖合同纠纷要素式起诉状-${generationId2}.zip`;
-    return {
-      kind: "legal-element-pleading-draft",
-      generationId: generationId2,
-      lineageId: computation.lineageId,
-      revision: computation.revision,
-      sourceFingerprint: computation.sourceFingerprint,
-      mode: "draft",
-      testDraft: false,
-      readyForFinalDelivery: false,
-      published: false,
-      scope: "ordinary",
-      externalSubmission: false,
-      ruleBasis: ruleBasis2,
-      classification,
-      archive: {
-        name: archiveName,
-        entries: [
-          { kind: "artifact-step", stepId: "documents-render", path: "artifact", name: PLEADING_DOCX_NAME },
-          { kind: "inline-json", name: PLEADING_QA_NAME, content: qa }
-        ],
-        manifest: {
-          name: "manifest.json",
-          content: {
-            schemaVersion: 1,
-            kind: "legal-element-pleading-draft",
-            generationId: generationId2,
-            lineageId: computation.lineageId,
-            revision: computation.revision,
-            sourceFingerprint: computation.sourceFingerprint,
-            generatorVersion: `lawyer-cn-pack-${ROLE_PACK.version}`,
-            ...classification,
-            classification,
-            scope: "ordinary",
-            externalSubmission: false,
-            template: {
-              id: computation.pleading.templateId,
-              version: computation.pleading.templateVersion,
-              resourcePath: "resources/legal-forms/sale-contract/complaint-template.docx"
-            },
-            entries: [PLEADING_DOCX_NAME, PLEADING_QA_NAME],
-            issueCount: computation.pleading.issues.length
-          }
-        }
-      }
-    };
-  }
-  function pleadingCheckpoint(computation, deliveryPreparations, publications, generationId2) {
-    return {
-      schemaVersion: 1,
-      kind: PLEADING_CHECKPOINT_KIND,
-      sourceKind: computation.sourceKind,
-      result: computation.result,
-      fieldOverrides: computation.fieldOverrides,
-      lineageId: computation.lineageId,
-      revision: computation.revision,
-      sourceFingerprint: computation.sourceFingerprint,
-      deliveryPreparations,
-      publications,
-      ...generationId2 !== void 0 ? { generationId: generationId2 } : {}
-    };
-  }
-  function fillPleading(input, rawCheckpoint) {
-    const computation = currentPleadingComputation(input, rawCheckpoint);
-    if (input.mode !== void 0 && input.mode !== "draft") throw new Error("要素式起诉状当前仅允许 mode=draft，不得生成正式交付");
-    if (input.testDraft !== void 0 && input.testDraft !== false) throw new Error("要素式起诉状不是测试草稿，testDraft 必须为 false");
-    if (input.scope !== void 0 && input.scope !== "ordinary") throw new Error("要素式起诉状仅支持 ordinary 草稿范围");
-    if (input.externalSubmission !== void 0 && input.externalSubmission !== false) throw new Error("要素式起诉状不支持外部提交");
-    const deliveryPreparations = pleadingCheckpointHistory(rawCheckpoint, "deliveryPreparations", computation.preserveHistory);
-    const publications = pleadingCheckpointHistory(rawCheckpoint, "publications", computation.preserveHistory);
-    const suppliedGeneration = input.delivery?.generationId !== void 0 ? input.delivery.generationId : input.generationId;
-    const generationId2 = suppliedGeneration === void 0 ? `pleading-${computation.sourceFingerprint.slice(0, 24)}` : suppliedGeneration;
-    if (typeof generationId2 !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(generationId2)) {
-      throw new Error("要素式起诉状必须提供文件安全的 generationId");
-    }
-    if ([...deliveryPreparations, ...publications].some((item) => item?.generationId === generationId2)) {
-      throw new Error("要素式起诉状 generationId 已使用，必须创建新 generation");
-    }
-    const delivery = pleadingDraftDelivery(computation, generationId2);
-    const nextPreparations = [...deliveryPreparations, delivery];
-    const artifactRequest = elementPleadingArtifactRequest(computation.pleading);
-    return {
-      output: {
-        pleading: computation.pleading,
-        templateData: computation.templateData,
-        templateResourcePath: artifactRequest.templateResourcePath,
-        sourceFingerprint: computation.sourceFingerprint,
-        fieldOverrides: computation.fieldOverrides,
-        reviewEntries: legalHomeReviewEntries(computation.result),
-        reports: {
-          fieldSources: pleadingSourceTable(computation.pleading),
-          qa: JSON.stringify({ sourceFingerprint: computation.sourceFingerprint, issues: computation.pleading.issues, reviewSummary: computation.result.reviewSummary }, null, 2)
-        },
-        artifactRequests: [artifactRequest],
-        artifactStatus: HOST_REQUIRED2,
-        delivery,
-        externalSubmission: false,
-        notice: "仅生成官方要素式起诉状草稿数据、单项 DOCX 渲染请求和本地草稿归档计划；未创建真实文件、未批准正式交付，也未向法院、客户或第三方提交。"
-      },
-      checkpoint: pleadingCheckpoint(computation, nextPreparations, publications, generationId2),
-      warnings: [...computation.warnings, "草稿不会因生成 DOCX 或 ZIP 自动成为正式交付；法院、救济、调解、签署及实际提交仍须人工决定。"]
-    };
-  }
-  function recordPleadingPublication(input, rawCheckpoint) {
-    const computation = currentPleadingComputation({}, rawCheckpoint);
-    if (!input || input.published !== true || input.externalSubmission !== false || typeof input.generationId !== "string") {
-      throw new Error("要素式起诉状历史成果需要真实、未外发的宿主发布回执");
-    }
-    const receiptFingerprint = input.sourceFingerprint ?? input.expectedSourceFingerprint;
-    if (receiptFingerprint !== void 0 && receiptFingerprint !== computation.sourceFingerprint || input.revision !== void 0 && (!Number.isSafeInteger(input.revision) || input.revision !== computation.revision)) {
-      throw new Error("要素式起诉状发布回执的 sourceFingerprint 或 revision 与当前来源不一致");
-    }
-    const deliveryPreparations = pleadingCheckpointHistory(rawCheckpoint, "deliveryPreparations", true);
-    const publications = pleadingCheckpointHistory(rawCheckpoint, "publications", true);
-    const plan = deliveryPreparations.find((candidate) => candidate?.generationId === input.generationId);
-    if (!plan || plan.kind !== "legal-element-pleading-draft" || plan.sourceFingerprint !== computation.sourceFingerprint || plan.revision !== computation.revision || plan.archive?.manifest?.content?.sourceFingerprint !== computation.sourceFingerprint || plan.archive?.manifest?.content?.revision !== computation.revision) {
-      throw new Error("要素式起诉状发布回执没有绑定当前来源和 revision 的交付计划");
-    }
-    if (input.mode !== plan.mode || input.testDraft !== plan.testDraft || input.readyForFinalDelivery !== plan.readyForFinalDelivery || stableStringify(input.ruleBasis) !== stableStringify(plan.ruleBasis) || stableStringify(input.classification) !== stableStringify(plan.classification) || input.scope !== void 0 && input.scope !== plan.scope) {
-      throw new Error("要素式起诉状发布回执的分类、规则依据或范围与当前计划不一致");
-    }
-    const artifacts = exactPublicationArtifacts(input.artifacts, plan, "要素式起诉状");
-    if (publications.some((item) => item.generationId === input.generationId)) throw new Error("要素式起诉状 generation 已存在于历史成果");
-    const publication = {
-      published: true,
-      generationId: input.generationId,
-      lineageId: computation.lineageId,
-      revision: computation.revision,
-      sourceFingerprint: computation.sourceFingerprint,
-      mode: "draft",
-      testDraft: false,
-      readyForFinalDelivery: false,
-      scope: "ordinary",
-      ruleBasis: plan.ruleBasis,
-      classification: plan.classification,
-      artifacts,
-      externalSubmission: false
-    };
-    const nextPublications = [...publications, publication];
-    return {
-      output: {
-        publication,
-        publications: nextPublications,
-        sourceFingerprint: computation.sourceFingerprint,
-        revision: computation.revision,
-        externalSubmission: false,
-        notice: "已按当前草稿计划记录真实本地成果回执；不代表正式交付、法院受理或任何外部提交。"
-      },
-      checkpoint: pleadingCheckpoint(computation, deliveryPreparations, nextPublications, input.generationId)
-    };
-  }
+  var pleadingDeps = {
+    buildIntake,
+    finalizeIntakeResult,
+    elementPleadingArtifactRequest
+  };
   function dispatch(rawInput, rawCheckpoint) {
     const input = rawInput ?? {};
     const action = input.action;
@@ -8201,9 +8211,9 @@ ${hearingSourceAppendix(speech)}`;
       case "pro.litigation-budget-evidence":
         return { output: evaluateLitigationBudgetAndEvidence(required2(input.litigation ?? input, "litigation")) };
       case "pleading.fill":
-        return fillPleading(input, rawCheckpoint);
+        return fillPleading(input, rawCheckpoint, pleadingDeps);
       case "pleading.record-publication":
-        return recordPleadingPublication(input, rawCheckpoint);
+        return recordPleadingPublication(input, rawCheckpoint, pleadingDeps);
       case "case-law.search":
         return caseLawSearch(input);
       case "case-law.refresh-merge": {
@@ -8227,9 +8237,9 @@ ${hearingSourceAppendix(speech)}`;
       case "matters.summary":
         return { output: lawyerMatterWorkspaceData({ matterId: required2(input.matterId, "matterId"), tasks: input.tasks ?? [] }) };
       case "role.check":
-        return { output: runRolePackCheck(ROLE_PACK, required2(input.checkId, "checkId"), input.input) };
+        return { output: runRolePackCheck(ROLE_PACK2, required2(input.checkId, "checkId"), input.input) };
       case "role.eval":
-        return { output: runRolePackTests(ROLE_PACK, typeof input.testedAt === "number" ? input.testedAt : 0) };
+        return { output: runRolePackTests(ROLE_PACK2, typeof input.testedAt === "number" ? input.testedAt : 0) };
       default:
         throw new Error(`不支持的 lawyer-cn engine action：${String(action)}。支持材料合成/修订、分析、金额/期限、类案、开庭、复核、报告数据、角色 eval 和交付计划。`);
     }

@@ -15,7 +15,7 @@ import type { PackCapabilityInvocation } from '../pack-execution';
 import { BrokeredPackCapabilityAdapter, PACK_CAPABILITY_ADAPTER_IDS, registerPackCapabilityAdapters } from './index';
 
 const documentBufferMock = vi.hoisted(() => vi.fn());
-vi.mock('../ipc/documents', () => ({
+vi.mock('../utils/documentBuffer', () => ({
   documentBuffer: documentBufferMock,
 }));
 

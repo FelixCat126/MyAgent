@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_ROLE_PACKS, RESEARCHER_ROLE_PACK } from './builtins';
+import { BUILTIN_ROLE_PACKS } from './builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from './testFixtures';
 import { runRolePackTests } from './evaluator';
 import { assertRolePackManifest, validateRolePackManifest } from './manifest';
 import { authorizeRolePack } from './permissions';

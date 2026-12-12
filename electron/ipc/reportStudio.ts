@@ -6,6 +6,7 @@ import { reportToDocxBuffer } from '../../src/features/reportStudio/docx';
 import { reportToMarkdown } from '../../src/features/reportStudio/markdown';
 import { normalizeReportDraft } from '../../src/features/reportStudio/model';
 import type { ReportDraft, ReportExportRequest, ReportExportResponse } from '../../src/features/reportStudio/types';
+import { documentBuffer } from '../utils/documentBuffer';
 
 function requestDraft(arg: ReportExportRequest | undefined): ReportDraft {
   if (!arg || typeof arg !== 'object' || !arg.draft || typeof arg.draft !== 'object' || !Array.isArray(arg.draft.blocks)) {
@@ -37,7 +38,6 @@ export async function writeReportStudioPdfFile(draft: ReportDraft, requestedPath
   const finalPath = outputPath(requestedPath, 'pdf');
   const normalized = normalizeReportDraft(draft);
   // Reuse the established native Chromium PDF pipeline without changing DocumentWorkbench.
-  const { documentBuffer } = await import('./documents');
   const bytes = await documentBuffer({
     format: 'pdf',
     content: reportToMarkdown(normalized),

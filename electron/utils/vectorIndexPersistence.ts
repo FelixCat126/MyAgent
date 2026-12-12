@@ -8,6 +8,7 @@ import { rankByCosine } from '../../src/utils/vectorMath';
 import { selectChunkIndicesByRelevance } from '../../src/utils/ragRelevance';
 import { fetchQueryEmbedding, type EmbeddingProviderKey } from './embeddingClient';
 import type { KnowledgeSource } from '../../src/types/knowledge';
+import { incrementalReuseBlocker, performIncrementalKnowledgeIndex } from './knowledgeIndexOperations';
 
 export type VectorChunkV1 = {
   id: string;
@@ -134,7 +135,6 @@ export async function searchIndex(args: {
     root = await fs.realpath(path.resolve(expandUserPath(args.root)));
     // Inspect every file's mtime/size before querying. Changed/deleted text is never served from stale embeddings.
     // A missing or mismatched index is reported instead of rebuilding the whole directory inside a chat send.
-    const { incrementalReuseBlocker, performIncrementalKnowledgeIndex } = await import('./knowledgeIndexOperations');
     const blocker = incrementalReuseBlocker(await readVectorIndex(root), root, args.embed);
     if (blocker) return { ok: false, error: blocker };
     const refreshed = await performIncrementalKnowledgeIndex(root, args.embed, { allowFullRebuild: false });

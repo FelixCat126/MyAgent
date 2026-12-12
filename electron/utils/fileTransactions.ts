@@ -4,6 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { FileOperation, FileTransaction } from '../../src/features/automation/types';
 import { readTextFileDecoded } from './documentText';
+import { documentBuffer } from './documentBuffer';
 
 function inside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
@@ -98,7 +99,6 @@ export async function executeFileTransaction(transaction: FileTransaction): Prom
       const temporary = `${operation.target}.${randomUUID()}.tmp`;
       try {
         if (operation.type === 'convert') {
-          const { documentBuffer } = await import('../ipc/documents');
           const buffer = await documentBuffer({ format: operation.format!, content: await readTextFileDecoded(operation.source), defaultBaseName: path.basename(operation.source) });
           await fs.writeFile(temporary, buffer, { mode: 0o600 });
         } else {

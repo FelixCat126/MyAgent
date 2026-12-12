@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({ fixture: '', ledger: undefined as TaskLedger |
 vi.mock('electron', () => ({ app: { getPath: () => state.fixture }, ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler) } }));
 vi.mock('./entitlement', () => ({ assertEntitlementEnabled: async () => undefined }));
 vi.mock('./legalIntake', () => ({ matterMarkdown: () => '# 案件阅读底稿' }));
-vi.mock('./documents', () => ({
+vi.mock('../utils/documentBuffer', () => ({
   safeBaseName: (value: string) => value.replace(/[\\/:"*?<>|]/g, '_').slice(0, 80),
   documentBuffer: async () => {
     const document = await PDFDocument.create();

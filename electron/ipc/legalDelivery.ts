@@ -11,7 +11,7 @@ import { fingerprintLegalIntakeResult } from '../../src/features/legalDelivery/f
 import { legalDeliveryReadiness } from '../../professional-packages/lawyer-cn/src/legalDelivery/readiness';
 import type { LegalIntakeResult as PackLegalIntakeResult } from '../../professional-packages/lawyer-cn/src/legalIntake/types';
 import { assertEntitlementEnabled } from './entitlement';
-import { documentBuffer, safeBaseName } from './documents';
+import { documentBuffer, safeBaseName } from '../utils/documentBuffer';
 import { matterMarkdown } from './legalIntake';
 import { assembleLegalDeliveryPdf } from '../legal-delivery/pdfAssembly';
 import { createLegalDeliveryArchive, hashFileSha256 } from '../legal-delivery/archive';

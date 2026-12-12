@@ -15,21 +15,15 @@ import { useWebSearchStore } from '../store/webSearchStore';
 import { useSettingStore } from '../store/settingStore';
 import { useParticleStore } from '../store/particleStore';
 import { useI18n } from '../hooks/useI18n';
-import { showError, showWarning } from '../store/errorStore';
 import { confirmDestructive } from '../store/confirmStore';
-import { ChatSession, FileInfo, Message } from '../types';
-import { useWebSpeechDictation, type SpeechApiTranscribeConfig } from '@/hooks/useWebSpeechDictation';
-import { useVoiceWake } from '@/hooks/useVoiceWake';
-import { useMainWindowFocused } from '@/hooks/useMainWindowFocused';
-import { useSystemTtsAvailable } from '@/hooks/useSystemTtsAvailable';
-import { speakText } from '@/utils/speakText';
-import { StreamingSpeechReader } from '@/utils/streamingSpeech';
+import { ChatSession, Message } from '../types';
 import { exportChatSessionFile } from './ChatWindow/hooks/useChatExport';
+import { useChatVoiceFlow } from './ChatWindow/hooks/useChatVoiceFlow';
+import { useChatTurnActions } from './ChatWindow/hooks/useChatTurnActions';
 import { effectiveWebEnabled } from '../utils/chatModelPolicy';
-import { getActiveMessages, getSiblingNav } from '../utils/branchTree';
+import { getActiveMessages } from '../utils/branchTree';
 import { resolveSendModel } from '../agent/resolveSendModel';
 import { rolePackRouteKind } from '../chat/rolePackContext';
-import { newRequestId, rendererLogger } from '../utils/logger';
 import {
   agentBrowserClose,
   agentBrowserEval,
@@ -45,12 +39,7 @@ import {
   estimateInjectedPayloadOverheadChars,
   messagesExceedSanitizeLimit,
 } from '../chat/payloadBoundary';
-import {
-  commitUserMessageAndReply,
-  resolveInjectExtras,
-  tryClaimSessionSend,
-} from '../chat/sendPipeline';
-import { resubmitEditedUserMessage } from '../chat/resubmitEditedUserMessage';
+import { resolveInjectExtras } from '../chat/sendPipeline';
 import { installRemoteChatBridge } from '../chat/remoteBridge';
 
 import { ChatToolbar } from './ChatWindow/ChatToolbar';
@@ -71,15 +60,10 @@ import {
 import { FOOTER_H_PX } from '../constants/layout';
 import { registerRuntimeTaskExecutor } from '../features/personal/runtimeDispatcher';
 import { executeDispatchedRuntimeTask } from '../features/personal/runtimeExecution';
-import { createSessionTask, cancelSessionTask, sessionTask } from '../features/runtime/taskBridge';
+import { cancelSessionTask, sessionTask } from '../features/runtime/taskBridge';
 import { useSessionComposerDrafts } from '../features/personal/useSessionComposerDrafts';
-import { resolveModelConnection } from '../store/connectionStore';
-import { usePromptTemplateComposerStore, type PromptTemplateSendBinding } from '../features/templates/composer';
 
 const ComparisonPanel = React.lazy(() => import('../features/compare/ComparisonPanel').then((module) => ({ default: module.ComparisonPanel })));
-
-/** 单个附件上限：超大文件一次性读入渲染进程并跨 IPC 复制，会卡死或撑爆内存 */
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) => {
   const {
@@ -100,9 +84,6 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
   const voiceWakeEnabled = useSettingStore((s) => s.voiceWakeEnabled);
   const voiceWakePhrase = useSettingStore((s) => s.voiceWakePhrase);
   const { t, locale: uiLocale } = useI18n();
-  const systemTtsAvailable = useSystemTtsAvailable(uiLocale);
-  const ttsPlaybackReady = systemTtsAvailable === true;
-
   const isCurrentSessionLoading = loadingSessionIds.has(currentSessionId ?? '');
   const isCompressingCurrent =
     !!currentSessionId && compressingSessionIds.has(currentSessionId);
@@ -138,11 +119,32 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
   const inputSyncRef = useRef('');
   inputSyncRef.current = input;
   const handleSendRef = useRef<() => void>(() => {});
-  const sendFromVoiceWakeRef = useRef(false);
-  const speechReaderRef = useRef<StreamingSpeechReader | null>(null);
-  const voiceWakeStartAbortRef = useRef<AbortController|null>(null);
-  /** 本轮回复是否来自语音唤醒闭环（唤醒听写自动发送） */
-  const voiceWakeLoopRef = useRef(false);
+  const {
+    systemTtsAvailable,
+    sendFromVoiceWakeRef,
+    speechReaderRef,
+    voiceWakeLoopRef,
+    cancelVoiceReply,
+    consumeVoiceWakeReply,
+    speechDictation,
+    voiceWake,
+  } = useChatVoiceFlow({
+    uiLocale,
+    speechInputEnabled,
+    voiceWakeEnabled,
+    voiceWakePhrase,
+    voiceManualPause,
+    voiceReplySpeaking,
+    isSessionBusy,
+    inputSyncRef,
+    inputAreaRef,
+    imeComposingRef,
+    handleSendRef,
+    setInput,
+    setVoiceReplySpeaking,
+    setVoiceAwake,
+    t,
+  });
 
   // ===== 业务派生 =====
   const currentSession = sessions.find((s: ChatSession) => s.id === currentSessionId);
@@ -174,111 +176,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
     [getActiveModel, models, routingRules, routingPrivacyMode, currentSession?.rolePackIds]
   );
 
-  // ===== 业务逻辑 =====
-  const cancelVoiceReply = useCallback(() => {
-    voiceWakeStartAbortRef.current?.abort();voiceWakeStartAbortRef.current=null;
-    speechReaderRef.current?.cancel();
-    try{window.speechSynthesis?.cancel();}catch{}
-    speechReaderRef.current = null;
-    setVoiceReplySpeaking(false);
-  }, []);
-
-  const consumeVoiceWakeReply = useCallback((): boolean => {
-    if (!ttsPlaybackReady) return false;
-    if (!useSettingStore.getState().voiceReplyEnabled) return false;
-    if (!voiceWakeLoopRef.current) return false;
-    voiceWakeLoopRef.current = false;
-    return true;
-  }, [ttsPlaybackReady]);
-
-  const onDictationEnded = useCallback(({ autoSend, transcript }: { autoSend: boolean; transcript: string }) => {
-    if (!autoSend || !transcript) return;
-    voiceWakeLoopRef.current = true;
-    sendFromVoiceWakeRef.current = true;
-    setInput(transcript);
-    window.setTimeout(() => {
-      handleSendRef.current();
-    }, 50);
-  }, []);
-
-  const speechLabels = useMemo(
-    () => ({
-      notSupported: t('chat.speechNotSupported'),
-      needMic: t('chat.speechNeedMic'),
-      startFailed: t('chat.speechStartFailed'),
-      networkOrService: t('chat.speechNetwork'),
-      noSpeech: t('chat.speechNoSpeech'),
-      genericError: t('chat.speechGenericError'),
-      transcribeFailed: t('chat.speechTranscribeFailed'),
-      transcribeDenied: t('chat.speechMicDenied'),
-    }),
-    [t]
-  );
-
-  const getApiTranscribeConfig = useCallback((): SpeechApiTranscribeConfig | null => {
-    const m = useModelStore.getState().getActiveModel();
-    if (!m) return null;
-    const key = (m.apiKey ?? '').trim();
-    if (!key) return null;
-    if (m.provider !== 'openai' && m.provider !== 'custom') return null;
-    return { apiUrl: m.apiUrl, apiKey: key, provider: m.provider };
-  }, []);
-
-  /** 火山 ASR 配置读取（听写与唤醒共用，曾逐字重复两份） */
-  const getVolcAsrConfig = useCallback(() => {
-    const s = useSettingStore.getState();
-    if (!s.speechInputEnabled) return null;
-    return {
-      appKey: s.volcAsrAppKey,
-      accessKey: s.volcAsrAccessKey,
-      resourceId: s.volcAsrResourceId,
-    };
-  }, []);
-
-  const speechDictation = useWebSpeechDictation({
-    inputValueRef: inputSyncRef,
-    textareaRef: inputAreaRef,
-    setInput,
-    uiLocale,
-    disabled: isSessionBusy || !speechInputEnabled,
-    isImeComposing: () => imeComposingRef.current,
-    labels: speechLabels,
-    getVolcAsrConfig,
-    getApiTranscribeConfig,
-    onDictationEnded,
-  });
-
-  const windowFocused = useMainWindowFocused();
-
-  const voiceWake = useVoiceWake({
-    enabled: speechInputEnabled && voiceWakeEnabled && !voiceManualPause,
-    phrase: voiceWakePhrase,
-    uiLocale,
-    paused:
-      isSessionBusy ||
-      speechDictation.listening ||
-      speechDictation.starting ||
-      voiceReplySpeaking ||
-      !windowFocused,
-    getVolcAsrConfig,
-    onWake: () => {
-      voiceWakeStartAbortRef.current?.abort();const controller=new AbortController();voiceWakeStartAbortRef.current=controller;
-      setVoiceAwake(true);
-      /** TTS 期间仅预拉麦克风；火山 WebSocket 在 TTS 结束后立即建连并推流 */
-      const micPrep = speechDictation.prepareWakeMic();
-      void (async () => {
-        await Promise.all([
-          micPrep,
-          ttsPlaybackReady
-            ? speakText(t('chat.voiceWakeAck'), uiLocale, { tailSilenceMs: 0, signal:controller.signal })
-            : Promise.resolve(),
-        ]);
-        if(!controller.signal.aborted)speechDictation.start({ fromWake: true });
-      })();
-    },
-  });
-
-  // ===== Hooks（5 个抽出的 hook） =====
+  // ===== Hooks（6 个抽出的 hook） =====
   const selection = useMessageSelection();
   const attachments = useChatAttachments();
   const composerDrafts = useSessionComposerDrafts({ sessionId: currentSessionId, input, files: attachments.attachments, setInput, setFiles: attachments.setAttachments, setPreviews: attachments.setAttachmentPreviews });
@@ -500,249 +398,44 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
 
   const handleExport = (kind: 'md' | 'html' | 'zip') => exportChatSessionFile(currentSession, kind);
 
-  const handleRegenerate = async (assistantMessage: Message) => {
-    if (!currentSessionId || !currentSession || isSessionBusy) return;
-    if (assistantMessage.role !== 'assistant') return;
-    const parentId = assistantMessage.parentId;
-    if (!parentId) return;
-    const parent = allMessages.find((m) => m.id === parentId);
-    if (!parent || parent.role !== 'user') return;
-
-    const pathBefore = getActiveMessages(allMessages, parentId);
-    const history = pathBefore.filter((m) => m.id !== parentId);
-    const model = pickModelForTurn(
-      history,
-      parent.content,
-      Boolean(parent.files?.some((f) => f.type?.startsWith('image/')))
-    );
-    if (!model) {
-      showWarning('chat.configureModel');
-      return;
-    }
-    if (!tryClaimSessionSend(currentSessionId)) {
-      showWarning('chat.anotherConversationBusy');
-      return;
-    }
-
-    const requestId = newRequestId();
-    rendererLogger.info('chat.regenerate.begin', {
-      requestId,
-      sessionId: currentSessionId,
-      parentId,
-      modelId: model.id,
-    });
-
-    const sessionId = currentSessionId;
-    let forkId: string | null = null;
-    try {
-      forkId = forkFromMessage(sessionId, parentId);
-      stickToBottomRef.current = true;
-      await createSessionTask(sessionId,parent,{occurrenceId:requestId});
-      if(!useChatStore.getState().isLoadingSession(sessionId))return;
-      await runModelReply(sessionId, history, parent, model);
-    } catch (e) {
-      clearLoadingForSession(sessionId);
-      const detail = e instanceof Error ? e.message : String(e);
-      showError('chat.sendFailed', { detail });
-    } finally {
-      /** 未能开始回复时不留下预置的空白气泡 */
-      const chat = useChatStore.getState();
-      const fork = forkId ? chat.sessions.find((s) => s.id === sessionId)?.messages.find((m) => m.id === forkId) : undefined;
-      if (fork && !chat.isLoadingSession(sessionId) && !fork.content.trim() && !(fork.reasoning ?? '').trim() && !fork.files?.length) {
-        chat.removeMessage(sessionId, fork.id);
-      }
-    }
-  };
-
-  const handleSwitchSibling = (messageId: string, direction: -1 | 1) => {
-    if (!currentSessionId) return;
-    const nav = getSiblingNav(allMessages, messageId);
-    if (nav.total <= 1) return;
-    const idx = nav.index - 1;
-    const next = nav.siblingIds[idx + direction];
-    if (!next) return;
-    switchBranch(currentSessionId, next);
-  };
-
-  const handleSend = async (templateBinding?: PromptTemplateSendBinding) => {
-    if ((!input.trim() && attachments.attachments.length === 0) || !currentSessionId) return;
-
-    cancelVoiceReply();
-    if (!sendFromVoiceWakeRef.current) {
-      voiceWakeLoopRef.current = false;
-    }
-    sendFromVoiceWakeRef.current = false;
-
-    /** 全程固定会话 id，避免压缩异步期间切会话写串 */
-    const sendSessionId = currentSessionId;
-    const draftText = input.trim();
-    const draftFiles = [...attachments.attachments];
-    if (!tryClaimSessionSend(sendSessionId)) {
-      showWarning('chat.anotherConversationBusy');
-      return;
-    }
-
-    const uploadedFiles: FileInfo[] = [];
-
-    try {
-      if (draftFiles.length > 0) {
-        let uploadFailed = 0;
-        for (const file of draftFiles) {
-          if (file.size > MAX_UPLOAD_BYTES) {
-            console.warn('附件超过大小上限，已跳过', file.name, file.size);
-            uploadFailed += 1;
-            continue;
-          }
-          try {
-            const buffer = await file.arrayBuffer();
-            const info = await window.electron.uploadFile({
-              name: file.name,
-              /** 直接传字节视图（结构化克隆支持，主进程 Buffer.from 兼容）；number[] 会让内存膨胀数倍 */
-              buffer: new Uint8Array(buffer) as unknown as number[],
-              type: file.type,
-              size: file.size,
-            });
-            uploadedFiles.push(info);
-          } catch (e) {
-            console.error('上传附件失败', e);
-            uploadFailed += 1;
-          }
-        }
-        if (uploadedFiles.length === 0) {
-          showError('chat.attachmentsUploadFailed');
-          clearLoadingForSession(sendSessionId);
-          return;
-        }
-        if (uploadFailed > 0) {
-          showWarning('chat.attachmentsUploadPartial', { count: uploadFailed });
-        }
-      }
-
-      const att = t('chat.attachment');
-      const textContent = draftText || (uploadedFiles.length > 0 ? att : '');
-      const hasImages = uploadedFiles.some((f) => f.type?.startsWith('image/'));
-      const boundModel = templateBinding?.modelId ? models.find((model) => model.id === templateBinding.modelId && model.isChatModel !== false) : undefined;
-      if (templateBinding?.modelId && !boundModel) {
-        showError('common.operationFailed', { detail: uiLocale === 'en' ? 'The template-bound model no longer exists.' : '模板绑定的模型已不存在，请重新选择。' });
-        clearLoadingForSession(sendSessionId);
-        return;
-      }
-      const activeModel = boundModel ? resolveModelConnection(boundModel) : pickModelForTurn(messages, textContent, hasImages);
-      if (!activeModel) {
-        showWarning('chat.configureModel');
-        clearLoadingForSession(sendSessionId);
-        return;
-      }
-
-      const requestId = newRequestId();
-      rendererLogger.info('chat.send.begin', {
-        requestId,
-        sessionId: sendSessionId,
-        modelId: activeModel.id,
-        messageCount: messages.length,
-        hasImages,
-      });
-
-      stickToBottomRef.current = true;
-      const webOn = currentSession
-        ? effectiveWebEnabled(currentSession, webSearchEnabled)
-        : webSearchEnabled;
-
-      composerDrafts.clearDraft(sendSessionId);
-      usePromptTemplateComposerStore.getState().setBinding(sendSessionId, null);
-      if (useChatStore.getState().currentSessionId === sendSessionId) {
-        setInput('');
-        attachments.clearAttachments();
-        requestAnimationFrame(() => inputAreaRef.current?.focus());
-      }
-
-      await commitUserMessageAndReply({
-        sessionId: sendSessionId,
-        textContent,
-        files: uploadedFiles.length > 0 ? uploadedFiles : undefined,
-        model: activeModel,
-        templateBinding,
-        locale: uiLocale === 'en' ? 'en' : 'zh',
-        summaryTitle: t('chat.contextSummaryTitle'),
-        webEnabled: webOn,
-        attachmentTitle: t('chat.attachmentTitle'),
-        newSessionTitle: t('session.newTitle'),
-        runModelReply,
-        onDidCompress: () => {
-          requestAnimationFrame(() => {
-            const el = scrollContainerRef.current;
-            if (el) el.scrollTop = el.scrollHeight;
-          });
-        },
-      });
-    } catch (e) {
-      clearLoadingForSession(sendSessionId);
-      console.error('[handleSend]', e);
-      const detail = e instanceof Error ? e.message : String(e);
-      showError('chat.sendFailed', { detail });
-    }
-  };
-
-  const handleSubmitEditedMessage = async (sourceMessage: Message, nextContent: string) => {
-    const textContent = nextContent.trim();
-    if (!textContent || !currentSessionId) return;
-
-    const sendSessionId = currentSessionId;
-    if (messages.findIndex((m) => m.id === sourceMessage.id) < 0) return;
-
-    const pathIdx = messages.findIndex((m) => m.id === sourceMessage.id);
-    const history = pathIdx >= 0 ? messages.slice(0, pathIdx) : [];
-    const activeModel = pickModelForTurn(
-      history,
-      textContent,
-      Boolean(sourceMessage.files?.some((f) => f.type?.startsWith('image/')))
-    );
-    if (!activeModel) {
-      showWarning('chat.configureModel');
-      return;
-    }
-
-    const webOn = currentSession
-      ? effectiveWebEnabled(currentSession, webSearchEnabled)
-      : webSearchEnabled;
-
-    try {
-      stickToBottomRef.current = true;
-      const result = await resubmitEditedUserMessage({
-        sessionId: sendSessionId,
-        messageId: sourceMessage.id,
-        textContent,
-        model: activeModel,
-        locale: uiLocale === 'en' ? 'en' : 'zh',
-        summaryTitle: t('chat.contextSummaryTitle'),
-        webEnabled: webOn,
-        runModelReply,
-        onCommitted: () => setEditingMessageId(null),
-      });
-      if (!result.ok) {
-        if (result.reason === 'busy') showWarning('chat.anotherConversationBusy');
-        return;
-      }
-    } catch (e) {
-      clearLoadingForSession(sendSessionId);
-      console.error('[handleSubmitEditedMessage]', e);
-      const detail = e instanceof Error ? e.message : String(e);
-      showError('chat.sendFailed', { detail });
-    }
-  };
+  const {
+    handleRegenerate,
+    handleSwitchSibling,
+    handleSend,
+    handleSubmitEditedMessage,
+    handleInputKeyDown,
+  } = useChatTurnActions({
+    currentSessionId,
+    currentSession,
+    allMessages,
+    messages,
+    models,
+    input,
+    setInput,
+    isSessionBusy,
+    webSearchEnabled,
+    uiLocale,
+    attachments: attachments.attachments,
+    clearAttachments: attachments.clearAttachments,
+    clearDraft: composerDrafts.clearDraft,
+    pickModelForTurn,
+    runModelReply,
+    forkFromMessage,
+    switchBranch,
+    clearLoadingForSession,
+    setEditingMessageId,
+    cancelVoiceReply,
+    sendFromVoiceWakeRef,
+    voiceWakeLoopRef,
+    stickToBottomRef,
+    scrollContainerRef,
+    inputAreaRef,
+    imeComposingRef,
+    t,
+  });
 
   /** 每次渲染同步最新 handleSend 到 ref */
   handleSendRef.current = () => {
-    void handleSend();
-  };
-
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Enter') return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent;
-    if (native.isComposing || imeComposingRef.current) return;
-    if ((native as KeyboardEvent).keyCode === 229) return;
-    e.preventDefault();
     void handleSend();
   };
 

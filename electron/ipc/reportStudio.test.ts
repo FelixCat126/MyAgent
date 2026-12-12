@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler) },
   dialog: { showSaveDialog: saveDialog },
 }));
-vi.mock('./documents', () => ({ documentBuffer: pdfBuffer }));
+vi.mock('../utils/documentBuffer', () => ({ documentBuffer: pdfBuffer }));
 
 import './reportStudio';
 

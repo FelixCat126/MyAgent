@@ -2,6 +2,7 @@ import { app, dialog, ipcMain } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import * as workbenchRuntime from '../workbench-runtime';
 import type { PersistedMatterState } from '../../src/features/matters/types';
 import type { ChatSession } from '../../src/types/session';
 import type { EvidenceBundle } from '../../src/features/evidenceGraph/types';
@@ -66,8 +67,8 @@ function matterState(document: PersistDocument): PersistedMatterState {
 }
 
 /** The runtime ledger remains authoritative so an import cannot be overwritten by its in-memory state. */
-async function runtimeModule(): Promise<typeof import('../workbench-runtime')> {
-  return import('../workbench-runtime');
+async function runtimeModule(): Promise<typeof workbenchRuntime> {
+  return workbenchRuntime;
 }
 
 export function createMatterSecurityStorage(userData: string): MatterSecurityStorage {

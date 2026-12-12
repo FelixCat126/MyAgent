@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Message, ModelConfig } from '../../src/types';
 import type { DocumentFormat } from '../../src/types/document';
 import type { RuntimeTask } from '../../src/features/runtime/api';
+import { documentBuffer } from '../utils/documentBuffer';
 import {
   latestWorkflowText,
   renderWorkflowPrompt,
@@ -137,7 +138,6 @@ async function executeJudgeStep(task: RuntimeTask, checkpoint: WorkflowCheckpoin
 async function executeExportStep(task: RuntimeTask, checkpoint: WorkflowCheckpoint, step: WorkflowStep, signal: AbortSignal) {
   const content = latestWorkflowText(checkpoint.outputs, step.sourceStepId);
   if (!content.trim()) throw new Error(`导出步骤 ${step.title} 没有正文`);
-  const { documentBuffer } = await import('./documents');
   const directory = path.join(app.getPath('documents'), 'MyAgent', 'GeneratedDocuments');
   await fs.mkdir(directory, { recursive: true });
   const files: Array<{ path: string; name: string; format: DocumentFormat }> = [];

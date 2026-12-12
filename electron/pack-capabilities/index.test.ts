@@ -19,7 +19,7 @@ import { writeExclusiveBuffer } from './io';
 import { resolveRoot } from './paths';
 
 const documentBufferMock = vi.hoisted(() => vi.fn());
-vi.mock('../ipc/documents', () => ({ documentBuffer: documentBufferMock }));
+vi.mock('../utils/documentBuffer', () => ({ documentBuffer: documentBufferMock }));
 
 const directories: string[] = [];
 let root = '';

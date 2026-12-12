@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEntitlementStore } from '../entitlement/store';
 import { useProfessionalPreferenceStore } from '../entitlement/professionalPreference';
 import { RolePackManager } from './RolePackManager';
-import { RESEARCHER_ROLE_PACK } from './builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from './testFixtures';
 import { runRolePackTests } from './evaluator';
 import type { RolePackManifest, RolePackRecord, RolePackSource, RolePackVersionRecord, RolePacksAPI } from './types';
 

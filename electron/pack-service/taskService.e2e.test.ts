@@ -13,7 +13,7 @@ import type {
   ProfessionalPackBundleManifest,
   ProfessionalPackEnvelope,
 } from '../../src/features/packs/types';
-import { RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/testFixtures';
 import type { RolePackManifest } from '../../src/features/rolePacks/types';
 import type { RuntimeTask } from '../../src/features/runtime/api';
 import {

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/testFixtures';
 import { ROLE_PACKS_IPC_CHANNELS, type RolePackManifest } from '../../src/features/rolePacks/types';
 
 const state = vi.hoisted(() => ({ userData: '', handlers: new Map<string, (...args: any[]) => any>() }));

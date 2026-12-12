@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_DATA_ROWS, MAX_WORKBOOK_FILE_SIZE, readTable } from '../document-workbench/table';
 import { plainMarkdownToDocxBuffer } from '../utils/markdownExport';
+import { documentBuffer } from '../utils/documentBuffer';
 import { PackCapabilityError, throwIfAborted } from './errors';
 import { assertStableFile, hashFile, linkExclusive, openRegularFile, writeAll, writeExclusiveBuffer, type FileDigest } from './io';
 import { assertStillAbsent, newDirectFile, newRelativeFile, resolveExisting, resolveRoot } from './paths';
@@ -180,8 +181,6 @@ export async function renderDocumentModel(options: RenderDocumentModelOptions): 
   } else if (model.format === 'markdown') {
     bytes = Buffer.from(model.content, 'utf8');
   } else {
-    // Loaded only for actual PDF work; this module never installs an IPC handler itself.
-    const { documentBuffer } = await import('../ipc/documents');
     bytes = await documentBuffer({
       format: 'pdf',
       content: model.content,

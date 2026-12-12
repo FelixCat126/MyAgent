@@ -3,18 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { generateKeyPairSync, sign, createHash } from 'node:crypto';
-import { build } from 'esbuild';
-import { createRequire } from 'node:module';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
 import { launchPackagedTour, sleep, tourCheck, clickText, setNativeValue, selectProfessionalPack } from './tour-helpers.mjs';
 
 const outputDir = process.env.MYAGENT_PACK_UPDATE_TOUR_OUTPUT || path.join(os.homedir(), 'Downloads', 'MyAgent-LegalPack-Update-Tour');
 await fs.mkdir(outputDir, { recursive: true });
 const { privateKey, publicKey } = generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
-const manifestBundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'myagent-pack-manifest-'));
-await build({ entryPoints: [path.join(process.cwd(), 'src/features/rolePacks/builtins/lawyerCn.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: path.join(manifestBundleDir, 'lawyer.cjs'), logLevel: 'silent' });
-const { LAWYER_CN_ROLE_PACK } = createRequire(import.meta.url)(path.join(manifestBundleDir, 'lawyer.cjs'));
-await fs.rm(manifestBundleDir, { recursive: true, force: true });
+const LAWYER_CN_ROLE_PACK = JSON.parse(await fs.readFile(path.join(process.cwd(), 'professional-packages/lawyer-cn/manifest.json'), 'utf8'));
 function normalize(value) {
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, normalize(item)]));

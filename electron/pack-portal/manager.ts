@@ -1,6 +1,7 @@
 import { canonicalJson } from '../../src/features/entitlement/canonical';
 import { assertProfessionalPackBundleManifest } from '../../src/features/packs/manifest';
 import { isSha256 } from '../../src/features/packs/paths';
+import { assertEntitlementEnabled, entitlementCatalog, entitlementDeviceId, entitlementDownloadTicket } from '../ipc/entitlement';
 import type {
   PackCatalogItem,
   PackCatalogResponse,
@@ -104,13 +105,11 @@ export class PackPortalManager {
   /** Catalog discovery is public and deliberately performs no entitlement assertion. */
   async catalog(): Promise<PackCatalogResponse> {
     if (this.options.catalogReader) return this.options.catalogReader(this.hostVersion, this.hostApiVersion);
-    const { entitlementCatalog } = await import('../ipc/entitlement');
     return entitlementCatalog(this.hostVersion, this.hostApiVersion);
   }
 
   private async assertEntitlement(packId: string): Promise<void> {
     if (this.options.assertEntitlementEnabled) return this.options.assertEntitlementEnabled(packId);
-    const { assertEntitlementEnabled } = await import('../ipc/entitlement');
     return assertEntitlementEnabled(packId);
   }
 
@@ -119,9 +118,8 @@ export class PackPortalManager {
     const deviceId = await credential(this.options.deviceId);
     if (this.options.ticketReader) return this.options.ticketReader(packId, releaseId, licenseId ?? '', deviceId ?? '');
     if (!licenseId?.trim()) throw new Error('A licenseId provider is required to request a pack download ticket');
-    const entitlement = await import('../ipc/entitlement');
-    const resolvedDeviceId = deviceId ?? await entitlement.entitlementDeviceId();
-    return entitlement.entitlementDownloadTicket(packId, releaseId, licenseId, resolvedDeviceId);
+    const resolvedDeviceId = deviceId ?? await entitlementDeviceId();
+    return entitlementDownloadTicket(packId, releaseId, licenseId, resolvedDeviceId);
   }
 
   private origin(manifest: ProfessionalPackBundleManifest): ProfessionalPackOrigin {

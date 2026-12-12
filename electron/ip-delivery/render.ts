@@ -29,7 +29,7 @@ import type {
   TrademarkComparisonResult,
   TrademarkSign,
 } from '../../src/features/ipCn/types';
-import { documentBuffer } from '../ipc/documents';
+import { documentBuffer } from '../utils/documentBuffer';
 import { readRealTrademarkImage, type RealTrademarkImage } from './materials';
 
 const BODY_FONT = process.platform === 'darwin' ? 'PingFang SC' : process.platform === 'win32' ? 'Microsoft YaHei' : 'Noto Sans CJK SC';

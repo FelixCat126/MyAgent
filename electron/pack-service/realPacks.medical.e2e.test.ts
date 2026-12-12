@@ -9,7 +9,7 @@ vi.mock('../ipc/documentAnalysisWorker', async () => {
   const { compareSemanticDocuments } = await import('../../src/features/semanticDiff/engine');
   return { compareSemanticDocumentsInWorker: async (left: any, right: any) => compareSemanticDocuments(left, right) };
 });
-vi.mock('../ipc/documents', () => ({
+vi.mock('../utils/documentBuffer', () => ({
   documentBuffer: async () => {
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([595.28, 841.89]);

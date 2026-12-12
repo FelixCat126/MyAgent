@@ -7,7 +7,7 @@ import path from 'node:path';
 import { LegalPackUpdateService } from './service';
 import { legalPackResourcePath } from './resource';
 import { canonicalJson } from '../entitlement/canonical';
-import { LAWYER_CN_ROLE_PACK } from '../rolePacks/builtins/lawyerCn';
+import { TEST_RESEARCHER_ROLE_PACK } from '../rolePacks/testFixtures';
 import type { LegalPackBundle } from './types';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
@@ -19,7 +19,7 @@ function bundle(version = '1.6.1'): LegalPackBundle {
   const resource = Buffer.from('updated-template');
   const document = {
     schemaVersion: 1 as const, packId: 'lawyer-cn' as const, version, apiVersion: '1.0.0',
-    manifest: { ...LAWYER_CN_ROLE_PACK, version },
+    manifest: { ...TEST_RESEARCHER_ROLE_PACK, id: 'lawyer-cn', name: '中国执业律师', version },
     resources: [{ path: 'legal-forms/sale-contract/complaint-template.docx', sha256: createHash('sha256').update(resource).digest('hex'), contentBase64: resource.toString('base64') }],
     signature: { algorithm: 'Ed25519' as const, keyId: 'myagent-license-2026', value: '' },
   };

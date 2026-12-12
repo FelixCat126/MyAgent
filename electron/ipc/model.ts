@@ -1,4 +1,5 @@
 import { completionWasTruncated } from '../../src/utils/completionStatus';
+import { clearModelExecutions, listModelExecutions } from '../utils/modelExecutionLedger';
 import { ipcMain } from 'electron';
 import axios from 'axios';
 import { ModelConfig, Message } from '../../src/types';
@@ -361,7 +362,7 @@ export async function callModelRequest(
 }
 ipcMain.handle('call-model',(_event,messages:Message[],config:ModelConfig,options?:ModelRequestExecutionOptions)=>executeModelRequest(callModelRequest,messages,config,options));
 
-ipcMain.handle('model-execution-list', async () => (await import('../utils/modelExecutionLedger')).listModelExecutions());
-ipcMain.handle('model-execution-clear', async () => (await import('../utils/modelExecutionLedger')).clearModelExecutions());
+ipcMain.handle('model-execution-list', async () => listModelExecutions());
+ipcMain.handle('model-execution-clear', async () => clearModelExecutions());
 
 console.log('✅ 模型调用 IPC 处理器已注册');

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { zipSync } from 'fflate';
 import { canonicalJson } from '../../src/features/entitlement/canonical';
 import type { PackCatalogItem, PackDownloadTicket, ProfessionalPackBundleManifest, ProfessionalPackEnvelope } from '../../src/features/packs/types';
-import { RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from '../../src/features/rolePacks/testFixtures';
 import type { RolePackManifest } from '../../src/features/rolePacks/types';
 import { PackKeyring } from '../packs/signature';
 import { ProfessionalPackRepository } from '../packs/repository';

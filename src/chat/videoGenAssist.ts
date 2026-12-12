@@ -12,6 +12,7 @@ import type { ModelConfig, Message, FileInfo } from '../types';
 import type { RunModelReplyUi } from './runModelReplyTypes';
 import { resolveModelConnection } from '../store/connectionStore';
 import { useChatStore } from '../store/chatStore';
+import { useModelStore } from '../store/modelStore';
 import { replyRunWasCancelled } from './imageTaskState';
 import { tStatic } from '../hooks/useI18n';
 import { useSettingStore } from '../store/settingStore';
@@ -127,7 +128,7 @@ export async function runVideoPostProcess(opts: {
 
   const configuredVideoModel =
     opts.videoModel ??
-    (await import('../store/modelStore')).useModelStore
+    useModelStore
       .getState()
       .models.find((m) => m.isVideoGenerator && m.videoGeneratorConfig) as ModelConfig | undefined;
   if (!configuredVideoModel) {

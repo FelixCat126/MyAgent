@@ -30,7 +30,7 @@ vi.mock('../ipc/researchBrowser', () => ({
   },
 }));
 
-vi.mock('../ipc/documents', () => ({
+vi.mock('../utils/documentBuffer', () => ({
   documentBuffer: async () => {
     const pdf = await PDFDocument.create();
     const page = pdf.addPage([595.28, 841.89]);

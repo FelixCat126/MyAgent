@@ -1,8 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ExcelJS from 'exceljs';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { PackCapabilityBroker, PackCapabilityInvocation } from '../pack-execution';
 import type { CapabilityBroker, CapabilityExecutionContext, HostCapabilityRegistry } from '../pack-host';
 import { resolveSelectedFile } from '../pack-host';
@@ -24,46 +21,34 @@ import {
   isProductionRuleSet,
   resolveProfessionalPackDeliveryClassification,
 } from '../../src/features/packs/resultProtocol';
-import { plainMarkdownToDocxBuffer, type MarkdownSourceImage } from '../utils/markdownExport';
-import {
-  freezeSourceFile,
-  readStrictTable,
-  renderDocumentModel,
-} from '../pack-capabilities';
-import {
-  columnName,
-  MAX_DATA_COLS,
-  MAX_DATA_ROWS,
-  readWorkbook,
-  scalarCell,
-} from '../document-workbench/table';
+import type { MarkdownSourceImage } from '../utils/markdownExport';
+import { freezeSourceFile } from '../pack-capabilities';
 import { createZipWithinRoot } from '../pack-capabilities/zip';
 import { publishDirectoryWithinRoot } from '../pack-capabilities/publish';
-import { assertStableFile, hashFile, openRegularFile, sha256Bytes, writeExclusiveBuffer } from '../pack-capabilities/io';
+import { hashFile, sha256Bytes, writeExclusiveBuffer } from '../pack-capabilities/io';
 import { newRelativeFile, assertSafeRelativePath, resolveExisting, type RootContext } from '../pack-capabilities/paths';
 import { PackCapabilityError, throwIfAborted } from '../pack-capabilities/errors';
 
 import {
   authorizedSource,
-  beginIdempotentArtifact,
   copyExclusive,
   existingDigest,
   fileMime,
   IDEMPOTENT_WRITE,
-  IMAGE_TYPES,
   MAX_BYTES,
   MAX_RESOURCE_BYTES,
   outputRoot,
   record,
   rootContext,
   safeId,
-  sourceName,
   text,
   writeJson,
   array,
   type AdapterExecution,
   type Json,
 } from './shared';
+import { tablePreview, workbookCreate, workbookDiscover } from './workbooks';
+import { documentCreate, imageMetadata, materialFreeze, readImage, renderMarkdown } from './documentsAndMedia';
 
 export type PackReleaseResourceReader = (origin: ProfessionalPackOrigin, relativePath: string) => Promise<Uint8Array>;
 
@@ -284,338 +269,6 @@ async function packResourceRead(
  * first non-empty row only; business rows never leave the host through this
  * proposal capability. The digest binds later human confirmation to these bytes.
  */
-async function workbookDiscover(input: unknown, context: CapabilityExecutionContext, execution: AdapterExecution) {
-  const request = record(input);
-  const requestId = safeId(text(request.requestId, 'requestId'));
-  const sources = array<Json>(request.sources).map(record);
-  if (!sources.length || sources.length > 64) throw new Error('工作簿发现每次需要 1–64 份授权文件');
-  const files: Json[] = [];
-  const sourceIds = new Set<string>();
-  let discoveredSheets = 0;
-  for (const source of sources) {
-    throwIfAborted(execution.signal);
-    const id = safeId(text(source.id, '来源 ID'));
-    if (sourceIds.has(id)) throw new Error(`工作簿发现来源 ID 重复：${id}`);
-    sourceIds.add(id);
-    const sourcePath = await authorizedSource(context.grant, text(source.path, '来源路径'));
-    if (!/\.(?:xlsx|csv)$/i.test(sourcePath)) throw new Error('工作簿发现只支持 XLSX/CSV');
-    const sourceRoot = await rootContext(path.dirname(sourcePath));
-    const before = await hashFile(sourceRoot, sourcePath, MAX_BYTES, execution.signal);
-    const workbook = await readWorkbook(sourcePath, { signal: execution.signal });
-    const after = await hashFile(sourceRoot, sourcePath, MAX_BYTES, execution.signal);
-    if (before.sha256 !== after.sha256 || before.size !== after.size) {
-      throw new Error(`工作簿 ${path.basename(sourcePath)} 在发现过程中发生变化，请重新选择`);
-    }
-    if (workbook.worksheets.length > 64) throw new Error(`工作簿 ${path.basename(sourcePath)} 超过 64 个工作表`);
-    discoveredSheets += workbook.worksheets.length;
-    if (discoveredSheets > 256) throw new Error('单批工作簿发现最多 256 个 Sheet');
-    const warnings = new Set<string>();
-    const sheets = workbook.worksheets.map((sheet) => {
-      if (sheet.columnCount > MAX_DATA_COLS) throw new Error(`工作表 ${sheet.name} 超过 ${MAX_DATA_COLS} 列`);
-      let headerRow = 0;
-      let headers: string[] = [];
-      let firstNonEmpty: { row: number; headers: string[] } | undefined;
-      for (let rowNumber = 1; rowNumber <= Math.min(sheet.rowCount, 20); rowNumber += 1) {
-        const values = Array.from({ length: sheet.columnCount }, (_, index) => {
-          const cell = sheet.getCell(rowNumber, index + 1);
-          if (cell.formula) return '';
-          return scalarCell(cell, warnings);
-        });
-        const rowHeaders = values.map((value) => value === null ? '' : String(value));
-        const nonEmpty = rowHeaders.filter((value) => value.trim()).length;
-        if (nonEmpty && !firstNonEmpty) firstNonEmpty = { row: rowNumber, headers: rowHeaders };
-        // A one-cell document title is not a tabular header. Prefer the first
-        // multi-cell row, while retaining one-column CSVs through the fallback.
-        if (nonEmpty >= 2) {
-          headerRow = rowNumber;
-          headers = rowHeaders;
-          break;
-        }
-      }
-      if (!headerRow && firstNonEmpty) {
-        headerRow = firstNonEmpty.row;
-        headers = firstNonEmpty.headers;
-      }
-      if (headerRow && sheet.rowCount - headerRow > MAX_DATA_ROWS) {
-        throw new Error(`工作表 ${sheet.name} 超过 ${MAX_DATA_ROWS} 条数据行，请拆分后重试`);
-      }
-      const lastColumn = columnName(Math.max(1, sheet.columnCount));
-      return {
-        name: sheet.name,
-        range: headerRow ? `A${headerRow}:${lastColumn}${Math.max(headerRow, sheet.rowCount)}` : 'A1:A1',
-        headerRow,
-        headers,
-      };
-    });
-    files.push({
-      id, path: sourcePath, name: path.basename(sourcePath), size: after.size, sha256: after.sha256,
-      sheets, ...(warnings.size ? { warnings: [...warnings].sort() } : {}),
-    });
-  }
-  return { requestId, files };
-}
-
-async function tablePreview(input: unknown, context: CapabilityExecutionContext) {
-  const request = record(input);
-  const root = outputRoot(context);
-  const rootContextValue = await rootContext(root);
-  const sources = [];
-  for (const item of array<Json>(request.sources)) {
-    const source = record(item);
-    const provenance = record(source.provenance);
-    const snapshotPath = text(provenance.snapshotPath, '来源快照');
-    const expectedSha256 = text(provenance.sha256, '来源快照 SHA-256');
-    const expectedSize = Number(provenance.size);
-    if (!/^[a-f0-9]{64}$/.test(expectedSha256) || !Number.isSafeInteger(expectedSize) || expectedSize < 0) {
-      throw new Error('来源快照的 SHA-256 或大小无效');
-    }
-    const actual = await hashFile(rootContextValue, snapshotPath, MAX_BYTES);
-    if (actual.sha256 !== expectedSha256 || actual.size !== expectedSize) {
-      throw new Error('来源快照内容与 source.read 冻结哈希不一致，已阻止表格预览');
-    }
-    const result = await readStrictTable({
-      root,
-      path: snapshotPath,
-      ...(source.sheet ? { sheet: text(source.sheet, 'sheet') } : {}),
-      ...(source.range ? { range: text(source.range, 'range') } : {}),
-    });
-    if (result.table.truncated) throw new Error('表格被截断，不能作为权威对账来源');
-    sources.push({ ...source, table: result.table });
-  }
-  return { ...request, sources };
-}
-
-function workbookCell(value: unknown): string | number | boolean | null {
-  if (value === undefined) return null;
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null) return value;
-  throw new Error('工作簿单元格必须是字符串、数字、布尔或空值');
-}
-
-function workbookDisplayWidth(value: unknown): number {
-  const text = String(value ?? '');
-  return [...text].reduce((width, character) => width + (character.charCodeAt(0) > 0xff ? 2 : 1), 0);
-}
-
-async function workbookCreate(input: unknown, context: CapabilityExecutionContext, execution: AdapterExecution) {
-  const spec = record(input);
-  const root = outputRoot(context);
-  const directory = path.join(root, 'requests', safeId(execution.executionId), 'artifacts');
-  const relativePath = text(spec.name, '工作簿名称');
-  if (path.extname(relativePath).toLowerCase() !== '.xlsx') throw new Error('工作簿输出必须是 XLSX');
-  const operation = await beginIdempotentArtifact(root, directory, relativePath, spec, execution);
-  if (operation.existing) {
-    return { artifact: { ...operation.existing, name: path.basename(operation.existing.path), kind: 'workbook' } };
-  }
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'MyAgent';
-  workbook.created = new Date(0);
-  workbook.modified = new Date(0);
-  for (const rawSheet of array<Json>(spec.sheets)) {
-    const sheetSpec = record(rawSheet);
-    const sheet = workbook.addWorksheet(text(sheetSpec.name, '工作表名称').slice(0, 31));
-    const columns = array(sheetSpec.columns).map((value) => text(value, '列名'));
-    const textColumns = new Set(array<number>(sheetSpec.stringAmountColumns));
-    const rows = array<unknown[]>(sheetSpec.rows).map((rawRow) => {
-      const values = rawRow.map((value, index) => textColumns.has(index) && value !== null && value !== undefined ? String(value) : workbookCell(value));
-      if (values.length !== columns.length) throw new Error('工作簿行列数量不一致');
-      return values;
-    });
-    sheet.addRow(columns);
-    for (const values of rows) sheet.addRow(values);
-    const widths = columns.map((column, index) => Math.min(42, Math.max(12,
-      rows.reduce((width, row) => Math.max(width, workbookDisplayWidth(row[index])), workbookDisplayWidth(column)) + 2,
-    )));
-    const totalWidth = widths.reduce((total, width) => total + width, 0);
-    const fitToWidth = columns.length > 12 ? Math.max(1, Math.ceil(totalWidth / 110)) : 1;
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.pageSetup = {
-      orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth, fitToHeight: 0,
-      printTitlesRow: '1:1', ...(fitToWidth > 1 ? { printTitlesColumn: 'A:A' } : {}),
-      horizontalCentered: true, showGridLines: false,
-      margins: { left: 0.25, right: 0.25, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
-    };
-    sheet.columns.forEach((column, index) => { column.width = widths[index]; });
-    sheet.eachRow((row, rowNumber) => row.eachCell({ includeEmpty: true }, (cell) => {
-      cell.alignment = { vertical: 'top', wrapText: true };
-      cell.font = { name: 'PingFang SC', size: 10, bold: rowNumber === 1 };
-    }));
-  }
-  if (!workbook.worksheets.length) throw new Error('工作簿至少需要一个工作表');
-  throwIfAborted(execution.signal);
-  const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
-  const artifact = await writeExclusiveBuffer(operation.context, operation.target, bytes, MAX_BYTES, execution.signal, IDEMPOTENT_WRITE);
-  await operation.finish();
-  return { artifact: { ...artifact, type: generatedArtifactType(artifact.path), name: path.basename(artifact.path), kind: 'workbook' } };
-}
-
-async function readImage(context: RootContext, filePath: string): Promise<MarkdownSourceImage & { mimeType: string; sha256: string; byteLength: number }> {
-  const source = await openRegularFile(context, filePath, MAX_BYTES);
-  try {
-    const bytes = await source.handle.readFile();
-    const after = await source.handle.stat();
-    assertStableFile(source.before, after, bytes.length);
-    const probe = await PDFDocument.create();
-    const embedded = bytes[0] === 0x89 && bytes[1] === 0x50 ? await probe.embedPng(bytes) : await probe.embedJpg(bytes);
-    const mimeType = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
-    if (!IMAGE_TYPES.has(mimeType)) throw new Error('图样必须是真实 PNG/JPEG');
-    return {
-      data: bytes, type: mimeType === 'image/png' ? 'png' : 'jpg', width: embedded.width, height: embedded.height,
-      label: path.basename(filePath), mimeType, sha256: sha256Bytes(bytes), byteLength: bytes.length,
-    };
-  } finally { await source.handle.close(); }
-}
-
-function enrichSourceRefs(value: unknown, materials: ReadonlyMap<string, Json>, depth = 0): unknown {
-  if (depth > 80) throw new Error('来源引用嵌套过深');
-  if (Array.isArray(value)) return value.map((item) => enrichSourceRefs(item, materials, depth + 1));
-  if (!value || typeof value !== 'object') return value;
-  const input = value as Json;
-  if (typeof input.id === 'string' && typeof input.quality === 'string') {
-    const material = materials.get(input.id);
-    if (!material) throw new Error(`结构化输入引用了未提供真实文件的来源：${input.id}`);
-    return { ...input, sha256: material.sha256, mimeType: material.mimeType, uri: pathToFileURL(text(material.originalPath, '原件路径')).href };
-  }
-  return Object.fromEntries(Object.entries(input).map(([key, item]) => [key, enrichSourceRefs(item, materials, depth + 1)]));
-}
-
-async function materialFreeze(input: unknown, context: CapabilityExecutionContext, execution: AdapterExecution) {
-  const request = record(input);
-  const root = outputRoot(context);
-  const rootContextValue = await rootContext(root);
-  const materials: Json[] = [];
-  const sourceItems = array<Json>(request.sources).map(record);
-  for (let index = 0; index < sourceItems.length; index += 1) {
-    const source = sourceItems[index];
-    const sourceId = text(source.sourceId, 'sourceId');
-    const originalPath = await authorizedSource(context.grant, text(source.path, '材料路径'));
-    const relativePath = `materials/${sourceName(source.name ?? path.basename(originalPath), index)}`;
-    const destination = path.join(root, 'requests', safeId(execution.executionId), relativePath);
-    let digest = await existingDigest(rootContextValue, destination);
-    if (digest) {
-      const original = await hashFile(await rootContext(path.dirname(originalPath)), originalPath, MAX_BYTES);
-      if (digest.sha256 !== original.sha256) throw new Error('冻结材料已存在但内容不同，拒绝覆盖');
-    } else digest = await freezeSourceFile({ root, sourceRoot: path.dirname(originalPath), path: originalPath, destination });
-    materials.push({
-      ...source, sourceId, name: source.name ?? path.basename(originalPath), originalPath, path: digest.path,
-      relativePath, mimeType: source.mimeType ?? 'application/octet-stream', size: digest.size, sha256: digest.sha256,
-      ocr: source.ocr === true, truncated: source.truncated === true,
-    });
-  }
-  const byId = new Map<string, Json>(materials.map((material) => [text(material.sourceId, 'sourceId'), material] as const));
-  const engineRequest = record(request.engineRequest);
-  const engineInput = record(engineRequest.input);
-  const branches = engineRequest.kind === 'patent'
-    ? ['claims', 'materials', 'manualLocations']
-    : engineRequest.kind === 'trademark' ? ['left', 'right']
-      : engineRequest.kind === 'work' ? ['options', 'events'] : Object.keys(engineInput);
-  const enrichedInput = { ...engineInput };
-  for (const key of branches) {
-    if (Object.prototype.hasOwnProperty.call(engineInput, key)) {
-      enrichedInput[key] = enrichSourceRefs(engineInput[key], byId) as Json;
-    }
-  }
-  return { engineRequest: { ...engineRequest, input: enrichedInput }, frozenMaterials: materials };
-}
-
-async function imageMetadata(input: unknown, context: CapabilityExecutionContext) {
-  const frozen = record(input);
-  const root = outputRoot(context);
-  const rootContextValue = await rootContext(root);
-  const materials = array<Json>(frozen.frozenMaterials).map(record);
-  const byId = new Map<string, Json>(materials.map((material) => [text(material.sourceId, 'sourceId'), material] as const));
-  const engineRequest = record(frozen.engineRequest);
-  if (engineRequest.kind !== 'trademark') return frozen;
-  const engineInput = record(engineRequest.input);
-  for (const side of ['left', 'right']) {
-    const sign = record(engineInput[side]);
-    if (!sign.image) continue;
-    const image = record(sign.image);
-    const source = record(image.source);
-    const material = byId.get(text(source.id, '图样来源 ID'));
-    if (!material) throw new Error('图样没有对应真实冻结材料');
-    const actual = await readImage(rootContextValue, text(material.path, '图样路径'));
-    sign.image = {
-      ...image, uri: pathToFileURL(text(material.originalPath, '图样原件')).href,
-      mimeType: actual.mimeType, width: actual.width, height: actual.height,
-      byteLength: actual.byteLength, sha256: actual.sha256,
-    };
-    engineInput[side] = sign;
-  }
-  return { ...frozen, engineRequest: { ...engineRequest, input: engineInput } };
-}
-
-async function renderMarkdown(root: string, directory: string, name: string, format: 'docx' | 'pdf', content: string, images: MarkdownSourceImage[]) {
-  const context = await rootContext(root);
-  const target = await newRelativeFile(context, directory, name, undefined, true);
-  if (format === 'docx') {
-    const bytes = await plainMarkdownToDocxBuffer(content, { images });
-    return writeExclusiveBuffer(context, target, bytes, MAX_BYTES, undefined, IDEMPOTENT_WRITE);
-  }
-  const { documentBuffer } = await import('../ipc/documents');
-  const base = await documentBuffer({ format: 'pdf', content, defaultBaseName: path.basename(name, '.pdf') }, undefined, { pdfFooter: false });
-  const pdf = await PDFDocument.load(base);
-  if (images.length) {
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    const page = pdf.addPage([841.89, 595.28]);
-    page.drawText('Source image appendix', { x: 36, y: 560, size: 14, font, color: rgb(0.12, 0.2, 0.28) });
-    const slotWidth = (page.getWidth() - 96) / Math.min(2, images.length);
-    for (let index = 0; index < images.length; index += 1) {
-      const source = images[index];
-      const embedded = source.type === 'png' ? await pdf.embedPng(source.data) : await pdf.embedJpg(source.data);
-      const scale = Math.min(slotWidth / embedded.width, 420 / embedded.height, 4);
-      page.drawImage(embedded, { x: 36 + index * slotWidth, y: 120, width: embedded.width * scale, height: embedded.height * scale });
-      const sourceLabel = `source-${index + 1}-${source.sha256?.slice(0, 12) ?? 'verified'}.${source.type === 'png' ? 'png' : 'jpg'}`;
-      page.drawText(sourceLabel, { x: 36 + index * slotWidth, y: 100, size: 9, font });
-    }
-  }
-  const pages = pdf.getPages();
-  for (let index = 0; index < pages.length; index += 1) {
-    const label = `${index + 1} / ${pages.length}`;
-    pages[index].drawText(label, { x: 36, y: 16, size: 9, font: await pdf.embedFont(StandardFonts.Helvetica), color: rgb(0.35, 0.4, 0.45) });
-  }
-  return writeExclusiveBuffer(context, target, await pdf.save(), MAX_BYTES, undefined, IDEMPOTENT_WRITE);
-}
-
-function generatedArtifactType(filePath: string): string {
-  switch (path.extname(filePath).toLowerCase()) {
-    case '.docx': return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    case '.pdf': return 'application/pdf';
-    case '.xlsx': return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    case '.csv': return 'text/csv';
-    case '.json': return 'application/json';
-    case '.md': return 'text/markdown';
-    default: return 'text/plain';
-  }
-}
-
-async function documentCreate(input: unknown, context: CapabilityExecutionContext, execution: AdapterExecution) {
-  const plan = record(input);
-  const root = outputRoot(context);
-  const content = record(plan.content);
-  const relativePath = text(plan.name, '文档名称');
-  const extension = path.extname(relativePath).toLowerCase();
-  const inferredFormat = extension === '.pdf' ? 'pdf'
-    : extension === '.md' || extension === '.markdown' ? 'markdown' : 'docx';
-  const format = plan.format === undefined ? inferredFormat : text(plan.format, '文档格式');
-  if (format !== 'docx' && format !== 'pdf' && format !== 'markdown') throw new Error('通用文档输出仅支持 DOCX、PDF 或 Markdown');
-  const directory = path.join(root, 'requests', safeId(execution.executionId), 'artifacts');
-  const operation = await beginIdempotentArtifact(root, directory, relativePath, plan, execution);
-  let artifact: { path: string; size: number; sha256: string };
-  if (operation.existing) artifact = operation.existing;
-  else {
-    artifact = await renderDocumentModel({
-      root,
-      directory,
-      relativePath,
-      model: { format, content: text(content.text, '文档 Markdown') },
-      signal: execution.signal,
-      allowSameContent: true,
-    });
-    await operation.finish();
-  }
-  return { artifact: { ...artifact, type: generatedArtifactType(artifact.path), format, name: path.basename(artifact.path), kind: 'explanation' } };
-}
-
 function artifactFromSteps(execution: AdapterExecution, stepId: string): Json {
   const step = execution.stepOutputs[stepId];
   const artifact = record(record(step?.output).artifact);

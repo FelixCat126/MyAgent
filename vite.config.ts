@@ -180,13 +180,41 @@ export default defineConfig({
           if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
             return 'vendor-react';
           }
-          if (id.includes('node_modules/react-markdown') || id.includes('node_modules/remark-') || id.includes('node_modules/mdast-') || id.includes('node_modules/micromark') || id.includes('node_modules/unified') || id.includes('node_modules/hast-')) {
+          if (
+            id.includes('node_modules/react-markdown') ||
+            id.includes('node_modules/remark-') ||
+            id.includes('node_modules/rehype-') ||
+            id.includes('node_modules/mdast-') ||
+            id.includes('node_modules/micromark') ||
+            id.includes('node_modules/unified') ||
+            id.includes('node_modules/hast-') ||
+            id.includes('node_modules/unist-') ||
+            id.includes('node_modules/vfile')
+          ) {
             return 'vendor-markdown';
           }
-          if (id.includes('node_modules/react-icons')) {
+          if (id.includes('/src/i18n/')) {
+            return 'app-i18n';
+          }
+          if (id.includes('/src/features/modelHub/')) {
+            return 'app-model-hub';
+          }
+          if (id.includes('/src/agent/')) {
+            return 'app-agent';
+          }
+          if (id.includes('node_modules/react-icons') || id.includes('node_modules/lucide-react')) {
             return 'vendor-icons';
           }
-          if (id.includes('node_modules/zustand') || id.includes('node_modules/decimal.js')) {
+          if (id.includes('node_modules/antd') || id.includes('node_modules/@ant-design') || id.includes('node_modules/rc-')) {
+            return 'vendor-antd';
+          }
+          if (id.includes('node_modules/highlight.js') || id.includes('node_modules/prismjs')) {
+            return 'vendor-highlight';
+          }
+          if (id.includes('node_modules/docx') || id.includes('node_modules/pizzip') || id.includes('node_modules/fflate') || id.includes('node_modules/pdf-lib')) {
+            return 'vendor-docs';
+          }
+          if (id.includes('node_modules/zustand') || id.includes('node_modules/decimal.js') || id.includes('node_modules/dayjs')) {
             return 'vendor-state';
           }
           return undefined;

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProfessionalPackActiveDetails } from '../packs/api';
 import type { ProfessionalPackBundleManifest, ProfessionalPackOrigin } from '../packs/types';
-import { RESEARCHER_ROLE_PACK } from '../rolePacks/builtins';
+import { TEST_RESEARCHER_ROLE_PACK as RESEARCHER_ROLE_PACK } from '../rolePacks/testFixtures';
 import type { RuntimeSnapshot, RuntimeTask } from '../runtime/api';
 import { ProfessionalPackWorkspaceHost } from './ProfessionalPackWorkspaceHost';
 
