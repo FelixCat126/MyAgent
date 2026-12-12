@@ -36,13 +36,31 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
     .replace('{pct}', String(softPct));
   const title = truncateRisk ? `${baseHint} · ${contextSanitizeWarn}` : baseHint;
 
+  const showBadge = softPct >= 60 || truncateRisk;
+
   return (
-    <div
-      className={`absolute top-0 left-0 h-[2px] transition-all duration-300 ${
-        isNearLimit || truncateRisk ? 'bg-orange-500' : 'bg-gradient-to-r from-primary-400 to-teal-500'
-      }`}
-      style={{ width: `${fillPerc}%` }}
-      title={title}
-    />
+    <>
+      <div
+        className={`absolute top-0 left-0 h-[2px] transition-all duration-300 ${
+          isNearLimit || truncateRisk ? 'bg-orange-500' : 'bg-gradient-to-r from-primary-400 to-teal-500'
+        }`}
+        style={{ width: `${fillPerc}%` }}
+        title={title}
+      />
+      {showBadge ? (
+        <div
+          data-testid="context-meter-badge"
+          title={title}
+          className={`pointer-events-none absolute -top-6 right-6 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-md ${
+            isNearLimit || truncateRisk
+              ? 'border-orange-300/80 bg-orange-50/95 text-orange-700 dark:border-orange-700/60 dark:bg-orange-950/85 dark:text-orange-300'
+              : 'border-stone-300/80 bg-white/90 text-stone-600 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300'
+          }`}
+        >
+          <span>上下文 {Math.round(totalLength / 1000)}k/{Math.round(softLimit / 1000)}k ({softPct}%)</span>
+          {truncateRisk ? <span>· 建议新建对话</span> : null}
+        </div>
+      ) : null}
+    </>
   );
 };

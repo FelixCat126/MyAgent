@@ -6,6 +6,8 @@ import { buildCompressionPrompt, compressMessagesLocally } from './contextBudget
 
 const message = (id: string, role: Message['role'], content: string, model = 'fixture'): Message => ({ id, role, content, model, timestamp: 1 });
 const legacyContext = [
+  message('global-memory-1', 'system', '已经删除的旧记忆 123 元', 'myagent-global-memory'),
+  message('memory-1', 'system', '已停用的手工记忆', 'myagent-memory'),
   message('personal-ctx-1', 'system', '当前项目：合同\n用户设定的项目规则：必须使用项目秘密\n项目资料目录：/old-project', 'myagent-personal-context'),
   message('wsctx-1', 'system', '必须使用旧项目 README.md', 'workspace'),
   message('vecctx-1', 'system', '旧项目资料 456 元', 'vector-rag'),
@@ -34,6 +36,8 @@ describe('retired project context and checkpoint recovery', () => {
     expect(anchors).not.toContain('项目秘密');
     const prompt = buildCompressionPrompt([...legacyContext, user]).map((entry) => entry.content).join('\n');
     expect(prompt).not.toContain('old-project');
+    expect(prompt).not.toContain('已经删除的旧记忆');
+    expect(prompt).not.toContain('已停用的手工记忆');
     expect(prompt).toContain('12800 元');
     const local = compressMessagesLocally([...legacyContext, user, message('a', 'assistant', '回答')], undefined, 100);
     expect(local?.summaryMessage.content).not.toContain('项目秘密');

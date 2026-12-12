@@ -6,14 +6,18 @@ import type { ModelConfig } from '../../../src/types';
 import type { RuntimeTask } from '../../../src/features/runtime/api';
 import { getRuntimeLedger, notifyRuntimeChanged, registerRuntimeTaskCanceller, registerRuntimeTaskExecutor } from '../../workbench-runtime';
 import { isAgentPathAllowed } from '../../utils/agentPathScope';
-export interface GenerateVideoParams { modelId: string; prompt: string; videoGeneratorConfig?: ModelConfig['videoGeneratorConfig']; streamRequestId?: string }
+export interface GenerateVideoParams { modelId: string; prompt: string; videoGeneratorConfig?: ModelConfig['videoGeneratorConfig']; pricing?: ModelConfig['pricing']; streamRequestId?: string }
 interface VideoCheckpoint {
   version: 1; config: Omit<NonNullable<ModelConfig['videoGeneratorConfig']>, 'apiKey'>; sealedApiKey: string; prompt: string; modelId: string;
   submissionStarted?: boolean; remoteJobId?: string; endpoint?: string; localPath?: string; remoteUrl?: string;
+  pricing?: ModelConfig['pricing'];
 }
 const controllers = new Map<string, AbortController>(); const requestTasks = new Map<string, string>();
 function protectKey(key: string): string { if (!safeStorage.isEncryptionAvailable()) throw new Error('系统密钥存储不可用，无法安全保存视频任务 / Secure credential storage is unavailable'); return safeStorage.encryptString(key).toString('base64'); }
 function revealKey(key: string): string { try { return safeStorage.decryptString(Buffer.from(key, 'base64')); } catch { throw new Error('视频任务密钥无法在本机解密，请重新配置后创建新任务 / Video credential cannot be decrypted on this machine'); } }
+function videoCostFields(checkpoint: VideoCheckpoint): { estimatedCost?: number; currency?: string } {
+  return checkpoint.pricing?.perVideo !== undefined ? { estimatedCost: checkpoint.pricing.perVideo, currency: checkpoint.pricing.currency } : {};
+}
 async function executeVideoTask(task: RuntimeTask, emit?: (p: Record<string, unknown>) => void) {
   const ledger = await getRuntimeLedger(); const checkpoint = task.checkpoint as unknown as VideoCheckpoint;
   if (!checkpoint || checkpoint.version !== 1 || !checkpoint.config?.model || !checkpoint.sealedApiKey) throw new Error('视频恢复数据不完整 / Video checkpoint is incomplete');
@@ -22,7 +26,7 @@ async function executeVideoTask(task: RuntimeTask, emit?: (p: Record<string, unk
   const checkRunning = () => { if (controller.signal.aborted || ledger.task(task.id).status === 'cancelled') { controller.abort(new Error('视频等待已取消 / Video wait cancelled')); throw controller.signal.reason; } };
   try {
     checkRunning();
-    if (checkpoint.localPath && await fs.stat(checkpoint.localPath).then((s) => s.isFile() && s.size > 12).catch(() => false)) { const result = { localPath: checkpoint.localPath, remoteUrl: checkpoint.remoteUrl }; await ledger.finish(task.id, result); notifyRuntimeChanged(); return result; }
+    if (checkpoint.localPath && await fs.stat(checkpoint.localPath).then((s) => s.isFile() && s.size > 12).catch(() => false)) { const result = { localPath: checkpoint.localPath, remoteUrl: checkpoint.remoteUrl, ...videoCostFields(checkpoint) }; await ledger.finish(task.id, result); notifyRuntimeChanged(); return result; }
     if (checkpoint.submissionStarted && !checkpoint.remoteJobId) throw new Error('之前提交结果不确定；为避免重复付费不会自动重发，请先在厂商平台核对 / Prior submission outcome is unknown; automatic resubmission is disabled');
     if (!checkpoint.remoteJobId) { checkpoint.submissionStarted = true; await ledger.checkpoint(task.id, { ...checkpoint }); await ledger.step({ taskId: task.id, key: 'submit', title: '提交视频任务 / Submit video', status: 'running' }); notifyRuntimeChanged(); }
     checkRunning();
@@ -32,7 +36,7 @@ async function executeVideoTask(task: RuntimeTask, emit?: (p: Record<string, unk
     });
     checkRunning(); checkpoint.localPath = result.localPath; checkpoint.remoteUrl = result.remoteUrl; await ledger.checkpoint(task.id, { ...checkpoint });
     await ledger.step({ taskId: task.id, key: 'download', title: '下载视频 / Download video', status: 'completed', result: { path: result.localPath } });
-    checkRunning(); await ledger.finish(task.id, { localPath: result.localPath, url: result.remoteUrl }); checkRunning(); notifyRuntimeChanged(); return result;
+    checkRunning(); await ledger.finish(task.id, { localPath: result.localPath, url: result.remoteUrl, ...videoCostFields(checkpoint) }); checkRunning(); notifyRuntimeChanged(); return result;
   } catch (e) { if (controller.signal.aborted) await ledger.cancel(task.id); else await ledger.finish(task.id, undefined, e instanceof Error ? e.message : String(e)); notifyRuntimeChanged(); throw e; }
   finally { controllers.delete(task.id); }
 }
@@ -46,7 +50,7 @@ ipcMain.handle('api:generate-video', async (event, params: GenerateVideoParams) 
   const emit = (payload: Record<string, unknown>) => { if (params.streamRequestId && !event.sender.isDestroyed()) event.sender.send('video-generation-progress', { requestId: params.streamRequestId, ...payload }); };
   try {
     const ledger = await getRuntimeLedger(); const { apiKey, ...publicConfig } = cfg;
-    const checkpoint: VideoCheckpoint = { version: 1, config: publicConfig, sealedApiKey: protectKey(apiKey), prompt: params.prompt.trim(), modelId: params.modelId };
+    const checkpoint: VideoCheckpoint = { version: 1, config: publicConfig, sealedApiKey: protectKey(apiKey), prompt: params.prompt.trim(), modelId: params.modelId, pricing: params.pricing };
     const task = await ledger.create({ title: `视频 / Video: ${params.prompt.slice(0, 80)}`, kind: 'video-generation', prompt: params.prompt, checkpoint: { ...checkpoint } });
     requestTasks.set(requestKey, task.id); await ledger.start(task.id); notifyRuntimeChanged(); emit({ status: 'started', taskId: task.id });
     const result = await executeVideoTask(task, emit); emit({ status: 'completed', taskId: task.id, localPath: result.localPath, url: result.remoteUrl });

@@ -16,11 +16,14 @@ import {
   formatVectorRagHint,
   prependImageGenCapabilitySystem,
   type VectorRagSendHint,
+  type KnowledgeSendContext,
 } from './outgoingChain';
 import { runAgentReplyPath } from './runAgentReplyPath';
 import { runStreamReplyPath } from './runStreamReplyPath';
 import { runSyncReplyPath } from './runSyncReplyPath';
 import type { RunModelReplyUi } from './runModelReplyTypes';
+import { resolveFallbackModels } from '../agent/resolveSendModel';
+import { resolveContextSoftLimitChars } from '../utils/inferContextWindow';
 
 export type { RunModelReplyUi } from './runModelReplyTypes';
 
@@ -41,7 +44,9 @@ export async function runModelReply(
 
   let chain: Message[];
   let ragHint: VectorRagSendHint;
+  let knowledge: KnowledgeSendContext | undefined;
   const exportHint = inferDocumentExportHint(userMessage.content);
+  const templateBinding = userMessage.meta?.promptTemplate;
   if (unsupportedDocumentRequest(userMessage.content)) {
     resolveOrCreateAssistantBubble(ui, sendSessionId, `${Date.now()}-unsupported-format`, { modelName: activeModel.name, content: ui.t('document.unsupported') });
     ui.clearLoadingForSession(sendSessionId);
@@ -85,12 +90,20 @@ export async function runModelReply(
         provider: webState.provider,
         apiKey: webState.apiKey,
       },
-      { skipContextInject, sessionId: sendSessionId }
+      {
+        skipContextInject,
+        allowGlobalMemory: true,
+        contextLimitChars: resolveContextSoftLimitChars(activeModel),
+        sessionId: sendSessionId,
+        knowledgeMode: templateBinding?.knowledgeMode,
+        knowledgeRootPath: templateBinding?.knowledgeRootPath,
+      }
     );
     chain = isLocalImageFind || isWebBrowseTask
       ? built.chain
       : prependImageGenCapabilitySystem(built.chain, ui.locale, useModelStore.getState().getEffectiveImageGenModel());
     ragHint = built.ragHint;
+    knowledge = built.knowledge;
   } catch (e) {
     failWith('err', e);
     return;
@@ -99,6 +112,17 @@ export async function runModelReply(
   let chainForModel: Message[];
   try {
     chainForModel = await enrichMessagesForModel(chain, ui.locale);
+    if (templateBinding?.outputFormat === 'json' || templateBinding?.outputFormat === 'text') {
+      chainForModel = [{
+        id: `template-output-${Date.now()}`,
+        role: 'system',
+        content: templateBinding.outputFormat === 'json'
+          ? '请只输出一个语法合法的 JSON 值，不要使用 Markdown 代码围栏，不要在 JSON 前后添加解释。除非用户明确要求，不要把多个顶层值拼成数组。'
+          : '请使用纯文本回答，不使用 Markdown 标记、代码围栏或 HTML 标签。',
+        timestamp: Date.now(),
+        model: 'myagent-prompt-template',
+      }, ...chainForModel];
+    }
     if (exportHint?.document) {
       chainForModel = [
         {
@@ -122,6 +146,16 @@ export async function runModelReply(
 
   const plainMessages = JSON.parse(JSON.stringify(sanitizeMessagesForModel(chainForModel))) as Message[];
   const plainModel = JSON.parse(JSON.stringify(activeModel)) as ModelConfig;
+  const hasImages = [...historyBeforeUser, userMessage].some((message) =>
+    message.files?.some((file) => file.type.startsWith('image/'))
+  );
+  const fallbackModels = resolveFallbackModels({
+    models: useModelStore.getState().models,
+    activeModel,
+    hasImages,
+    privacyMode: useModelStore.getState().routingPrivacyMode,
+  });
+  const plainFallbackModels = JSON.parse(JSON.stringify(fallbackModels)) as ModelConfig[];
 
   if (
     await runAgentReplyPath({
@@ -150,6 +184,8 @@ export async function runModelReply(
       activeModel,
       plainMessages,
       plainModel,
+      fallbackModels: plainFallbackModels,
+      knowledge,
       exportHint,
       runId,
     })
@@ -165,6 +201,8 @@ export async function runModelReply(
     activeModel,
     plainMessages,
     plainModel,
+    fallbackModels: plainFallbackModels,
+    knowledge,
     exportHint,
     runId,
   });

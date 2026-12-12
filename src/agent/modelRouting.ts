@@ -17,7 +17,7 @@
 
 import type { ModelConfig } from '../types/model';
 
-export type RouteKind = 'chat' | 'image' | 'code' | 'summarize';
+export type RouteKind = 'chat' | 'image' | 'code' | 'summarize' | 'legal' | 'data';
 
 export interface RouteContext {
   kind: RouteKind;

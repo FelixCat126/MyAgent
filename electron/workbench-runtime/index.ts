@@ -2,7 +2,7 @@ import { app, ipcMain, BrowserWindow, Notification, dialog, safeStorage } from '
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RuntimeState } from './taskStore';
-import { revealPortableRuntimeSecrets, protectPortableRuntimeSecrets } from './runtimeSecrets';
+import { revealPortableRuntimeSecrets, protectPortableRuntimeSecrets, revealSensitiveRuntimeSecrets } from './runtimeSecrets';
 import { TaskLedger, emptyState } from './taskStore';
 import { RuntimeScheduler } from './scheduler';
 import { McpManager } from './mcpManager';
@@ -10,9 +10,14 @@ import { BackupService, BACKUP_LIMIT } from './backup';
 import { revealPersistParsed, protectPersistParsed } from '../utils/securePersist';
 import { flushPersistWrites } from '../ipc/persist';
 import type { McpConnection, RuntimeSnapshot, RuntimeTask, TaskKind } from '../../src/features/runtime/api';
+import { collectTaskAndDescendants } from '../../src/features/runtime/executionProtocol';
+import { RuntimeEventEngine } from './events';
+import { registerAgentEventHandler } from './eventBus';
 let ledger:TaskLedger|undefined;
 let scheduler:RuntimeScheduler|undefined;
 let backup:BackupService|undefined;
+let eventEngine:RuntimeEventEngine|undefined;
+registerAgentEventHandler((event) => { if (eventEngine) void eventEngine.emit(event).catch(() => undefined); });
 const mcp=new McpManager();
 const executors=new Map<TaskKind,(task:RuntimeTask)=>Promise<void>>();
 const cancellers=new Map<TaskKind,(task:RuntimeTask)=>void>();
@@ -20,7 +25,21 @@ export function registerRuntimeTaskExecutor(kind:TaskKind,executor:(task:Runtime
 export function registerRuntimeTaskCanceller(kind:TaskKind,cancel:(task:RuntimeTask)=>void):void{cancellers.set(kind,cancel);}
 export async function getRuntimeLedger():Promise<TaskLedger>{await bootstrapRuntime();if(runtimeRecoveryError)throw new Error(runtimeRecoveryError);return ledger!;}
 export function notifyRuntimeChanged():void{changed();}
-function runExecutor(task:RuntimeTask):void{const execute=executors.get(task.kind);if(execute)void execute(task).catch(async error=>{await ledger!.finish(task.id,undefined,error instanceof Error?error.message:String(error));changed();});else dispatch(task);}
+async function runExecutor(task:RuntimeTask):Promise<void>{
+  const execute=executors.get(task.kind);
+  if(execute){
+    try{await execute(task);}catch(error){await ledger!.finish(task.id,undefined,error instanceof Error?error.message:String(error));changed();}
+    return;
+  }
+  if(task.kind==='agent'){dispatch(task);return;}
+  const current=ledger!.task(task.id);
+  const origin=current.origin;
+  current.error=origin
+    ? `需要安装 ${origin.packId}@${origin.version}（${origin.releaseDigest.slice(0,12)}）的兼容职业包后才能继续；原检查点和成果未删除`
+    : `任务 ${current.kind} 缺少已安装的执行器；请安装兼容职业包后继续，原检查点和成果未删除`;
+  await ledger!.awaitAction(current.id);changed();
+}
+registerRuntimeTaskExecutor('event-action', async (task) => { await eventEngine!.executeActionTask(task); });
 let bootstrapPromise:Promise<void>|undefined;
 let runtimeRecoveryError:string|undefined;
 let runtimeReady=false;
@@ -32,9 +51,9 @@ function revealCredential(value:string):string{if(!value.startsWith(credentialPr
 function hasPersistCredentials(node:unknown):boolean{if(Array.isArray(node))return node.some(hasPersistCredentials);if(!node||typeof node!=='object')return false;return Object.entries(node).some(([key,value])=>(['apiKey','embeddingApiKey','volcAsrAppKey','volcAsrAccessKey','token'].includes(key)&&typeof value==='string'&&value.length>0)||(key==='env'&&value&&typeof value==='object'&&Object.values(value).some(v=>typeof v==='string'&&v.length>0))||hasPersistCredentials(value));}
 function protectPortablePersist(raw:unknown):unknown{if(hasPersistCredentials(raw)&&!safeStorage.isEncryptionAvailable())throw new Error('系统密钥存储不可用，恢复已停止以免明文保存凭证');return protectPersistParsed(raw);}
 function protectRuntime(raw:unknown):RuntimeState{const state=protectPortableRuntimeSecrets(structuredClone(raw) as RuntimeState,value=>{if(!safeStorage.isEncryptionAvailable())throw new Error('系统密钥存储不可用，无法恢复服务凭证');return safeStorage.encryptString(value).toString('base64');});state.tasks=protectPersistParsed(state.tasks);state.connections=state.connections.map(c=>({...c,token:c.token?protectCredential(c.token):undefined,env:c.env?Object.fromEntries(Object.entries(c.env).map(([k,v])=>[k,protectCredential(v)])):undefined}));return state;}
-function revealRuntime(raw:unknown):RuntimeState{const state=structuredClone(raw) as RuntimeState;state.tasks=revealPersistParsed(state.tasks) as RuntimeTask[];state.connections=state.connections.map(c=>({...c,token:c.token?revealCredential(c.token):undefined,env:c.env?Object.fromEntries(Object.entries(c.env).map(([k,v])=>[k,revealCredential(v)])):undefined}));return state;}
+function revealRuntime(raw:unknown):RuntimeState{const state=structuredClone(raw) as RuntimeState;state.tasks=revealSensitiveRuntimeSecrets({...state,tasks:revealPersistParsed(state.tasks) as RuntimeTask[]},value=>safeStorage.decryptString(Buffer.from(value,'base64'))).tasks;state.connections=state.connections.map(c=>({...c,token:c.token?revealCredential(c.token):undefined,env:c.env?Object.fromEntries(Object.entries(c.env).map(([k,v])=>[k,revealCredential(v)])):undefined}));return state;}
 function publicConnection(connection:McpConnection):McpConnection{return{...connection,token:connection.token?'••••••••':undefined,env:connection.env?Object.fromEntries(Object.keys(connection.env).map(k=>[k,'••••••••'])):undefined,status:mcp.connected(connection.id)?'connected':'disconnected'};}
-function snapshot():RuntimeSnapshot{return{tasks:ledger!.state.tasks,schedules:ledger!.state.schedules,connections:ledger!.state.connections.map(publicConnection),recoveryError:runtimeRecoveryError,pendingMcpCalls:mcp.pendingCalls(),executingMcpCalls:mcp.executingApprovals()};}
+function snapshot():RuntimeSnapshot{return{tasks:ledger!.state.tasks,schedules:ledger!.state.schedules,connections:ledger!.state.connections.map(publicConnection),recoveryError:runtimeRecoveryError,pendingMcpCalls:mcp.pendingCalls(),executingMcpCalls:mcp.executingApprovals(),eventRules:ledger!.state.eventRules,eventLogs:ledger!.state.eventLogs};}
 function send(channel:string,value:unknown):void{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send(channel,value);}
 function changed():void{if(ledger)send('runtime-changed',snapshot());}
 function dispatch(task:RuntimeTask):void{send('runtime-task-dispatch',task);}
@@ -43,11 +62,12 @@ export async function bootstrapRuntime():Promise<void>{
   if(bootstrapPromise)return bootstrapPromise;
   bootstrapPromise=(async()=>{
     const userData=app.getPath('userData');ledger=new TaskLedger(path.join(userData,'runtime','state.json'),protectRuntime,revealRuntime);
-    backup=new BackupService({userData,managedRoots:{documentVersions:path.join(userData,'document-workbench'),dataResults:path.join(app.getPath('documents'),'MyAgent','DataResults'),knowledge:path.join(userData,'knowledge'),uploads:path.join(userData,'myagent-uploads'),documents:path.join(app.getPath('documents'),'MyAgent','GeneratedDocuments'),images:path.join(app.getPath('documents'),'MyAgent','GeneratedImages'),videos:path.join(app.getPath('documents'),'MyAgent','GeneratedVideos')},reveal:revealPersistParsed,protect:protectPortablePersist,revealRuntime:raw=>revealPortableRuntimeSecrets(revealRuntime(raw),value=>safeStorage.decryptString(Buffer.from(value,'base64'))),protectRuntime});
+    backup=new BackupService({userData,managedRoots:{documentVersions:path.join(userData,'document-workbench'),dataResults:path.join(app.getPath('documents'),'MyAgent','DataResults'),knowledge:path.join(userData,'knowledge'),uploads:path.join(userData,'myagent-uploads'),documents:path.join(app.getPath('documents'),'MyAgent','GeneratedDocuments'),images:path.join(app.getPath('documents'),'MyAgent','GeneratedImages'),videos:path.join(app.getPath('documents'),'MyAgent','GeneratedVideos'),professionalPackages:path.join(userData,'MyAgent','Packs'),professionalPackOutputs:path.join(app.getPath('documents'),'MyAgent','ProfessionalPacks'),legalPackUpdates:path.join(userData,'MyAgent','LegalPackUpdates'),caseLaw:path.join(userData,'MyAgent','CaseLaw'),legalIntake:path.join(app.getPath('documents'),'MyAgent','LegalIntake'),legalDelivery:path.join(app.getPath('documents'),'MyAgent','LegalDelivery'),legalHearing:path.join(app.getPath('documents'),'MyAgent','LegalHearing'),financeCn:path.join(app.getPath('documents'),'MyAgent','FinanceCn'),ipCn:path.join(app.getPath('documents'),'MyAgent','IpCn')},reveal:revealPersistParsed,protect:protectPortablePersist,revealRuntime:raw=>revealPortableRuntimeSecrets(revealRuntime(raw),value=>safeStorage.decryptString(Buffer.from(value,'base64'))),protectRuntime});
     const versionFile=path.join(userData,'runtime','snapshot-version.txt');const previous=await fs.readFile(versionFile,'utf8').catch(()=>null);
     if(previous!==app.getVersion()){await backup.snapshot('upgrade');await fs.mkdir(path.dirname(versionFile),{recursive:true});await fs.writeFile(versionFile,app.getVersion(),{mode:0o600});}
     try{await ledger.load();runtimeRecoveryError=undefined;}catch(error){ledger.state=emptyState();runtimeRecoveryError=`任务数据库读取失败，原文件已保留，请从备份或快照恢复：${error instanceof Error?error.message:String(error)}`;}
-    scheduler=new RuntimeScheduler(ledger,dispatch,notify,changed);runtimeReady=true;if(!runtimeRecoveryError)scheduler.start();changed();
+    scheduler=new RuntimeScheduler(ledger,dispatch,notify,changed);runtimeReady=true;if(!runtimeRecoveryError)scheduler.start();
+    eventEngine=new RuntimeEventEngine(ledger,(task)=>runExecutor(task),notify,changed);await eventEngine.start();changed();
   })();
   try{await bootstrapPromise;}catch(error){bootstrapPromise=undefined;throw error;}
 }
@@ -59,7 +79,7 @@ export function shutdownRuntime():Promise<void>{
     const active=ledger?.state.tasks.filter(task=>task.status==='running'||task.status==='awaiting_action')||[];
     const interrupted=runtimeReady&&ledger&&!runtimeRecoveryError?ledger.interruptActive():Promise.resolve();
     const cancellations=active.map(async task=>{cancellers.get(task.kind)?.(task);});
-    const results=await Promise.allSettled([interrupted,scheduler?.stop(),mcp.shutdown(),flushPersistWrites(),...cancellations]);
+    const results=await Promise.allSettled([interrupted,scheduler?.stop(),eventEngine?.stop(),mcp.shutdown(),flushPersistWrites(),...cancellations]);
     if(runtimeReady&&ledger&&!runtimeRecoveryError)await ledger.save();
     const errors=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);
     if(errors.length)throw Object.assign(new Error('Runtime shutdown failed'),{errors});
@@ -68,18 +88,22 @@ export function shutdownRuntime():Promise<void>{
 }
 export function registerRuntimeIpc():void{
   const handle=(channel:string,fn:(arg:any)=>unknown)=>ipcMain.handle(channel,async(_event,arg)=>{if(shuttingDown)throw new Error('应用正在退出，请重新打开后继续');await bootstrapRuntime();if(shuttingDown)throw new Error('应用正在退出，请重新打开后继续');if(runtimeRecoveryError&&!['runtime-get-state','runtime-list-snapshots','runtime-preview-backup','runtime-restore-backup','runtime-rollback-backup'].includes(channel))throw new Error(runtimeRecoveryError);return fn(arg);});
+  const assertGeneralTask=(id:string)=>{if(ledger!.task(id).kind==='professional-pack')throw new Error('职业包任务必须使用专用职业包 API，不能通过通用 Runtime 写接口绕过复核');};
   handle('runtime-get-state',()=>snapshot());
-  handle('runtime-create-task',async arg=>{const task=await ledger!.create(arg);changed();return task;});
-  handle('runtime-claim-task',async id=>{const task=await ledger!.start(id);changed();return task;});
-  handle('runtime-start-task',async id=>{if(ledger!.task(id).status==='running')return ledger!.task(id);const task=await ledger!.start(id);runExecutor(task);changed();return task;});
-  handle('runtime-retry-task',async id=>{if(ledger!.task(id).status==='running')return ledger!.task(id);if(['reminder','web-monitor','directory-monitor'].includes(ledger!.task(id).kind))return scheduler!.retryTask(id);const task=await ledger!.start(id,true);runExecutor(task);changed();return task;});
-  handle('runtime-complete-task',async arg=>{const task=await ledger!.finish(arg.id,arg.result,arg.error);changed();return task;});
-  handle('runtime-record-step',async arg=>{const task=await ledger!.step(arg);changed();return task;});
-  handle('runtime-save-checkpoint',async arg=>{const task=await ledger!.checkpoint(arg.id,arg.checkpoint);changed();return task;});
-  handle('runtime-cancel-task',async id=>{const task=await ledger!.cancel(id);scheduler!.cancelTask(id);cancellers.get(task.kind)?.(task);send('runtime-task-cancel',id);changed();return task;});
+  handle('runtime-create-task',async arg=>{if(arg?.kind==='professional-pack')throw new Error('职业包任务只能通过签名职业包服务创建');const task=await ledger!.create(arg);changed();return task;});
+  handle('runtime-claim-task',async id=>{assertGeneralTask(id);const task=await ledger!.start(id);changed();return task;});
+  handle('runtime-start-task',async id=>{if(ledger!.task(id).status==='running')return ledger!.task(id);const task=await ledger!.start(id);void runExecutor(task);changed();return task;});
+  handle('runtime-retry-task',async id=>{if(ledger!.task(id).status==='running')return ledger!.task(id);if(['reminder','web-monitor','directory-monitor'].includes(ledger!.task(id).kind))return scheduler!.retryTask(id);const task=await ledger!.start(id,true);void runExecutor(task);changed();return task;});
+  handle('runtime-complete-task',async arg=>{assertGeneralTask(arg.id);const task=await ledger!.finish(arg.id,arg.result,arg.error);changed();return task;});
+  handle('runtime-record-step',async arg=>{assertGeneralTask(arg.taskId);const task=await ledger!.step(arg);changed();return task;});
+  handle('runtime-save-checkpoint',async arg=>{assertGeneralTask(arg.id);const task=await ledger!.checkpoint(arg.id,arg.checkpoint);changed();return task;});
+  handle('runtime-cancel-task',async id=>{const targets=collectTaskAndDescendants(ledger!.state.tasks,id);for(const target of targets){if(target.status==='completed')continue;const task=await ledger!.cancel(target.id);scheduler!.cancelTask(target.id);cancellers.get(task.kind)?.(task);send('runtime-task-cancel',target.id);}changed();return ledger!.task(id);});
   handle('runtime-save-schedule',async arg=>{const value=await ledger!.schedule(arg);changed();return value;});
   handle('runtime-delete-schedule',async id=>{ledger!.state.schedules=ledger!.state.schedules.filter(s=>s.id!==id);await ledger!.save();changed();});
   handle('runtime-run-schedule',id=>scheduler!.runNow(id));
+  handle('runtime-event-rule-save',async arg=>eventEngine!.saveRule(arg));
+  handle('runtime-event-rule-delete',async id=>eventEngine!.deleteRule(id));
+  handle('runtime-emit-event',async arg=>eventEngine!.emit(arg));
   handle('runtime-choose-directory',async()=>{const result=await dialog.showOpenDialog({properties:['openDirectory']});if(result.canceled||!result.filePaths[0])return null;const directory=await fs.realpath(result.filePaths[0]);if(!ledger!.state.allowedDirectories.includes(directory))ledger!.state.allowedDirectories.push(directory);await ledger!.save();return directory;});
   handle('runtime-save-connection',async(arg:McpConnection)=>{const old=ledger!.state.connections.find(c=>c.id===arg.id);const input={...arg,token:arg.token==='••••••••'?old?.token:arg.token,env:arg.env?Object.fromEntries(Object.entries(arg.env).map(([k,v])=>[k,v==='••••••••'?old?.env?.[k]||'':v])):undefined};if(input.token||Object.values(input.env||{}).some(Boolean))protectRuntime({...ledger!.state,connections:[input]});await mcp.disconnect(arg.id);const value=await ledger!.connection(input);changed();return publicConnection(value);});
   handle('runtime-connect',async id=>{const connection=ledger!.state.connections.find(c=>c.id===id);if(!connection)throw new Error('连接不存在');if(connection.token?.startsWith(credentialPrefix)||Object.values(connection.env||{}).some(value=>value.startsWith(credentialPrefix)))throw new Error('服务凭证无法在本机解密，请重新填写或从口令备份恢复');const tools=await mcp.connect(connection);connection.enabled=true;await ledger!.save();changed();return tools;});

@@ -1,0 +1,21 @@
+{
+  "name": "@myagent-professional/ip-cn",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "独立知识产权来源核查 Professional Pack 源码；无应用 src 或 Electron 运行时依赖。",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm run build && npm test && npm run test:artifact",
+    "test:artifact": "vitest run --config vitest.artifact.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "esbuild": "^0.21.5",
+    "quickjs-emscripten": "^0.32.0",
+    "typescript": "^5.3.3",
+    "vitest": "^3.2.4"
+  }
+}

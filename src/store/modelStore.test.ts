@@ -32,10 +32,16 @@ describe('modelStore', () => {
     expect(st.activeModelId).toBe(st.models[0].id);
   });
 
-  it('列表为空时重新注入默认', () => {
-    useModelStore.setState({ models: [], activeModelId: null });
+  it('从未注入过时补默认；用户删光后不再自动回填', () => {
+    /** 首次（defaultModelsSeeded=false 且列表空）→ 注入 */
+    useModelStore.setState({ models: [], activeModelId: null, defaultModelsSeeded: false });
     useModelStore.getState().initializeDefaultModels();
     expect(useModelStore.getState().models.length).toBe(3);
+    expect(useModelStore.getState().defaultModelsSeeded).toBe(true);
+    /** 用户删光 → 保持空列表，选项不再自动出现 */
+    useModelStore.setState({ models: [], activeModelId: null, defaultModelsSeeded: true });
+    useModelStore.getState().initializeDefaultModels();
+    expect(useModelStore.getState().models.length).toBe(0);
   });
 
   it('已有模型时 initialize 不覆盖', () => {

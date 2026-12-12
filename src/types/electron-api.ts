@@ -2,13 +2,28 @@ import type { Message } from './message';
 import type { FileInfo, ImageGenerationParams } from './message';
 import type { ModelConfig } from './model';
 import type { WebSearchRequest, WebSearchResponse } from './web-search';
-import type { KnowledgeEmbedConfig } from './knowledge';
+import type { KnowledgeEmbedConfig, KnowledgeSource } from './knowledge';
 
 import type { MediaWorkbenchAPI } from '../features/media/api';
 import type { VoiceQuickAPI } from '../features/voiceQuick/api';
 import type { ModelServiceAPI } from '../features/connections/api';
 import type { RuntimeAPI } from '../features/runtime/api';
 import type { DocumentWorkbenchAPI } from '../features/documents/types';
+import type { RedlineRendererAPI } from '../features/redline/api';
+import type { RunbookAPI } from '../features/runbooks/types';
+import type { ReportStudioRendererAPI } from '../features/reportStudio/api';
+import type { EvidenceRepositoryAPI } from '../features/evidenceRepository/api';
+import type { RunbookPluginsAPI } from '../features/runbookPlugins/types';
+import type { SemanticReviewAPI } from '../features/semanticReview/types';
+import type { MatterSecurityAPI } from '../features/matterSecurity/types';
+import type { RolePacksAPI } from '../features/rolePacks/types';
+import type { LegalProAPI } from '../features/legalPro/types';
+import type { LegalIntakeAPI } from '../features/legalIntake/types';
+import type { CaseLawAPI } from '../features/legalCaseLaw/types';
+import type { EntitlementAPI } from '../features/entitlement/types';
+import type { FinanceCnRendererAPI } from '../features/financeCn/api';
+import type { IpCnApi } from '../features/ipCn/api';
+import type { ProfessionalPackRendererAPI } from '../features/packs/api';
 
 // Electron API 类型定义
 export interface ChatPersistWrite {
@@ -17,15 +32,36 @@ export interface ChatPersistWrite {
   sessions: Record<string, string>;
 }
 
-export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbenchAPI, VoiceQuickAPI, MediaWorkbenchAPI {
+export type ModelStreamAbortSource = 'user-stop' | 'session-pruned' | 'chat-unmount';
+
+export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbenchAPI, VoiceQuickAPI, MediaWorkbenchAPI, RedlineRendererAPI, RunbookAPI, ReportStudioRendererAPI, EvidenceRepositoryAPI, RunbookPluginsAPI, SemanticReviewAPI, MatterSecurityAPI, RolePacksAPI, EntitlementAPI, ProfessionalPackRendererAPI, LegalProAPI, LegalIntakeAPI, CaseLawAPI, FinanceCnRendererAPI, IpCnApi {
+  /** @deprecated Legacy type-only compatibility; production preload exposes professionalPack* instead. */
+  legalHearingRun(input: { taskId: string }): Promise<{ ok: boolean; taskId?: string; error?: string }>;
   sendMessage: (channel: string, data: unknown) => void;
   /** 返回取消订阅函数，避免热重载或重复注册 */
   onMessage: (channel: string, func: (...args: unknown[]) => void) => () => void;
   callModel: (
     messages: Message[],
     config: ModelConfig,
-    options?: { locale?: 'zh' | 'en'; temperature?: number; connectionTest?: boolean }
-  ) => Promise<{ content: string; reasoning?: string; truncated?: boolean }>;
+    options?: {
+      locale?: 'zh' | 'en';
+      temperature?: number;
+      connectionTest?: boolean;
+      requestId?: string;
+      taskId?: string;
+      kind?: 'chat' | 'compare' | 'judge' | 'agent';
+      fallbackModels?: ModelConfig[];
+    }
+  ) => Promise<{
+    content: string;
+    reasoning?: string;
+    truncated?: boolean;
+    usage?: import('./usage').TokenUsage;
+    modelId?: string;
+    modelName?: string;
+    executionId?: string;
+    fallbackFromModelId?: string;
+  }>;
   /** OpenAI / Anthropic 兼容与 Ollama：使用 subscribeModelStream 流式，须配合 closeModelStream 与事件监听 */
   subscribeModelStream: (
     messages: Message[],
@@ -33,13 +69,25 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
     handlers: {
       onDelta: (t: string) => void;
       onThinkingDelta?: (t: string) => void;
+      onModelMeta?: (meta: {
+        streamId: string;
+        requestId?: string;
+        executionId: string;
+        modelId: string;
+        modelName: string;
+        fallbackFromModelId?: string;
+      }) => void;
+      requestId?: string;
+      taskId?: string;
+      kind?: 'chat' | 'compare' | 'judge' | 'agent';
+      fallbackModels?: ModelConfig[];
       onEnd: () => void;
       onError: (m: string) => void;
       locale?: 'zh' | 'en';
       temperature?: number;
     }
-  ) => () => void;
-  closeModelStream: () => void;
+  ) => (reason?: ModelStreamAbortSource) => void;
+  closeModelStream: (reason?: ModelStreamAbortSource) => void;
   saveTextFile: (arg: {
     defaultName: string;
     content: string;
@@ -226,7 +274,23 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
     ok: boolean;
     text?: string;
     error?: string;
-    meta?: { chunkCount: number; usedChunks: number };
+    root?: string;
+    hits?: KnowledgeSource[];
+    meta?: { chunkCount: number; usedChunks: number; retrievedChunks?: number; droppedChunks?: number };
+  }>;
+  knowledgeOpenSource: (arg: { root: string; path: string; action: 'open' | 'reveal' }) => Promise<{ ok: boolean; error?: string }>;
+  knowledgeLocateSource: (arg: { root: string; path: string; snapshot: string }) => Promise<{
+    ok: boolean;
+    error?: string;
+    location?: {
+      page?: number;
+      startOffset: number;
+      endOffset: number;
+      lineStart: number;
+      lineEnd: number;
+      excerpt: string;
+      match: 'exact' | 'normalized';
+    };
   }>;
   knowledgeGetIndexStatus: (arg?: {root?:string}) => Promise<{
     ok: boolean;
@@ -266,7 +330,7 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
     provider: 'openai' | 'claude' | 'gemini' | 'ollama' | 'custom';
     whisperModel?: string;
     language?: string;
-  }) => Promise<{ ok: true; text: string } | { ok: false; error?: string }>;
+  }) => Promise<{ ok: true; text: string; segments?: Array<{ start: number; end: number; text: string }> } | { ok: false; error?: string }>;
   volcAsrStart: (arg: {
     appKey: string;
     accessKey: string;
@@ -326,6 +390,7 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
       modelId: string;
       prompt: string;
       videoGeneratorConfig?: ModelConfig['videoGeneratorConfig'];
+      pricing?: ModelConfig['pricing'];
       streamRequestId?: string;
     },
     handlers?: { onProgress?: (p: { requestId?: string; status: string; message?: string; localPath?: string; url?: string }) => void }
@@ -336,6 +401,21 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
   cancelVideo: (taskId: string) => Promise<{ ok: true; canceled: true }>;
   /** 拿本地文件大小（视频附件注入时用；local-file 走主进程 white-list 校验） */
   getLocalFileSize: (filePath: string) => Promise<{ ok: true; size: number } | { ok: false; error: string }>;
+  /** 连接测试：最小请求探测 apiUrl+Key 是否可用（错误按 auth/billing/network 等归类） */
+  chatTestConnection: (arg: {
+    apiUrl: string;
+    apiKey?: string;
+    modelName?: string;
+    chatApiMode?: 'openai' | 'anthropic' | 'auto';
+  }) => Promise<{ ok: true; message: string; warn?: boolean } | { ok: false; error: string; kind: string }>;
+  /** 系统通知（后台任务完成/失败；点击聚焦并跳会话）。未授权/不支持时静默降级 */
+  appNotify: (arg: { title: string; body?: string; sessionId?: string }) => Promise<{ ok: boolean; unsupported?: boolean }>;
+  /** 通知点击后的会话跳转事件（主进程推送） */
+  onNotificationNavigate?: (handler: (p: { sessionId: string }) => void) => () => void;
+  /** 拉取模型列表（openai 兼容 GET /v1/models；不支持的厂家返回 ok:false，UI 回退手填） */
+  chatListModels: (arg: { apiUrl: string; apiKey?: string }) => Promise<
+    { ok: true; models: string[] } | { ok: false; error: string; kind: string }
+  >;
   /** 主窗口获得/失去焦点（Electron 主进程推送，弥补首次 show 时 hasFocus 不准） */
   onWindowFocusChanged?: (handler: (focused: boolean) => void) => () => void;
   /** 观测层：渲染端日志转发到主进程统一落盘（fire-and-forget，不阻塞调用） */
@@ -344,6 +424,46 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
     msg: string;
     fields?: Record<string, unknown>;
   }) => void;
+  getModelExecutions: () => Promise<import('./usage').ModelExecutionRecord[]>;
+  clearModelExecutions: () => Promise<void>;
+  exportDiagnosticsSupport: (arg: { report: unknown }) => Promise<{ ok: true; path: string; entries: string[]; warnings: string[]; redactions: number } | { ok: false; canceled?: boolean; error?: string }>;
+  startWorkflow: (arg: {
+    templateId: string;
+    title: string;
+    steps: import('../features/workflows/types').WorkflowStep[];
+    variables: Record<string, string>;
+    models: ModelConfig[];
+    parentTaskId?: string;
+  }) => Promise<{ ok: true; taskId: string }>;
+  analysisChoose: () => Promise<string | null>;
+  analysisInspect: (arg: { path: string }) => Promise<{ ok: boolean; error?: string; columns?: string[]; rows?: Array<Record<string, unknown>>; profiles?: import('../features/analysis/dataProfiler').DataColumnProfile[]; totalRows?: number; duplicates?: number }>;
+  analysisRun: (arg: { path: string; groupBy?: string; metric?: string; operation?: 'count' | 'sum' | 'avg' | 'min' | 'max' }) => Promise<{ ok: boolean; error?: string; result?: import('../features/analysis/dataProfiler').AnalysisResult }>;
+  analysisExport: (arg: { path: string; groupBy?: string; metric?: string; operation?: 'count' | 'sum' | 'avg' | 'min' | 'max'; defaultName?: string }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
+  automationChooseRoot: () => Promise<string | null>;
+  automationPlan: (arg: { root: string; operations: import('../features/automation/types').FileOperation[] }) => Promise<{ ok: boolean; error?: string; plan?: import('../features/automation/types').FileTransaction }>;
+  automationExecute: (arg: { plan: import('../features/automation/types').FileTransaction }) => Promise<{ ok: boolean; error?: string; transaction?: import('../features/automation/types').FileTransaction }>;
+  automationUndo: (arg: { id: string }) => Promise<{ ok: boolean; error?: string; transaction?: import('../features/automation/types').FileTransaction }>;
+  automationList: () => Promise<Array<Pick<import('../features/automation/types').FileTransaction, 'id' | 'createdAt' | 'status' | 'operations'>>>;
+  meetingChooseAudio: () => Promise<string | null>;
+  meetingTranscribe: (arg: { path: string; config: { provider: ModelConfig['provider']; apiUrl: string; apiKey: string; whisperModel?: string; language?: string } }) => Promise<{ ok: boolean; path?: string; text?: string; segments?: Array<{ start: number; end: number; text: string }>; error?: string }>;
+  customToolsValidate: (arg: Omit<import('../../electron/utils/customTools').CustomToolSpec, 'id' | 'createdAt' | 'enabled'>) => Promise<import('../../electron/utils/customTools').CustomToolValidation>;
+  customToolsInstall: (arg: Omit<import('../../electron/utils/customTools').CustomToolSpec, 'id' | 'createdAt' | 'enabled'>) => Promise<{ ok: boolean; error?: string; tool?: import('../../electron/utils/customTools').CustomToolSpec }>;
+  customToolsList: () => Promise<import('../../electron/utils/customTools').CustomToolSpec[]>;
+  customToolsSetEnabled: (arg: { id: string; enabled: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  customToolsDelete: (arg: { id: string }) => Promise<{ ok: boolean; error?: string }>;
+  customToolsExecute: (arg: { name: string; args: Record<string, unknown> }) => Promise<{ ok: boolean; result?: unknown; error?: string }>;
+  teamRun: (arg: { goal: string; models: import('../features/teams/types').TeamModelMap; parentTaskId?: string }) => Promise<{ ok: true; taskId: string }>;
+  evaluationRun: (arg: { cases: import('../features/evaluation/types').EvaluationCase[]; models: ModelConfig[]; suiteKind?: import('../features/evaluation/suites').EvaluationSuiteKind; parentTaskId?: string }) => Promise<{ ok: true; taskId: string }>;
+  researchRun: (arg: import('../features/research/types').WebResearchRequest & { parentTaskId?: string }) => Promise<import('../features/research/types').WebResearchRunResponse>;
+  semanticDiffChoose: () => Promise<string | null>;
+  semanticDiffCompare: (arg: { leftPath: string; rightPath: string; requestId?: string }) => Promise<{ ok: boolean; result?: import('../features/semanticDiff/types').SemanticDiffResult; left?: import('../features/semanticDiff/types').SemanticDocument; right?: import('../features/semanticDiff/types').SemanticDocument; error?: string }>;
+  semanticDiffCancel: (requestId: string) => Promise<{ ok: boolean }>;
+  investigationRun: (arg: { goal: string; root: string; embed: KnowledgeEmbedConfig; model?: ModelConfig }) => Promise<{
+    ok: boolean;
+    error?: string;
+    warnings?: string[];
+    report?: import('../features/investigation/report').InvestigationReport;
+  }>;
   /** 健康端点：远程网关或外部监控可拉取 */
   getHealth: () => Promise<{
     version: string;

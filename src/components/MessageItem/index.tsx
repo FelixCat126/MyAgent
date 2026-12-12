@@ -1,4 +1,6 @@
 import { DocumentArtifactStatus } from './DocumentArtifactStatus';
+import { KnowledgeCitations } from './KnowledgeCitations';
+import { ProfessionalPackCard } from './ProfessionalPackCard';
 import { DOCUMENT_FORMATS, type DocumentFormat } from '../../types/document';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Message } from '../../types';
@@ -20,6 +22,7 @@ import MarkdownContent from '../MarkdownContent';
 import { markdownContainsPipeTable } from '../../utils/markdownTableDetect';
 import { looksLikeStandaloneCodeSnippet } from '../../utils/standaloneCodeDetect';
 import { stripGenerateImageArtifactsForDisplay } from '../../utils/toolCalls';
+import { documentArtifactBaseNameFromContent } from '../../utils/documentExportIntent';
 import {
   findConversationGalleryIndex,
   type ConversationImageGalleryItem,
@@ -268,8 +271,8 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
   const handleSaveExport = async (format: DocumentFormat) => {
     const raw = message.role === 'assistant' ? assistantExportBody : (message.content ?? '');
     const content = raw;
-    const safe = String(content).slice(0, 40).replace(/[\\/:"*?<>|\r\n]/g, '_');
-    const base = safe || `reply-${message.timestamp}`;
+    /** 文件名优先取回复标题/首行，避免「# === Sheet 1_ ...」这类把 Markdown 语法当文件名的结果 */
+    const base = documentArtifactBaseNameFromContent(content, `reply-${message.timestamp}`).slice(0, 60);
     try {
       const result = await window.electron.saveAssistantExport({ format, content, defaultBaseName: base });
       if (!result.ok && result.error) showError('common.operationFailed', { detail: result.error });
@@ -340,6 +343,15 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
   })();
   const showExportPanel = !hasReadyDocumentFiles && !standaloneCode && hasExportableAssistantText && !showDocumentGeneratingPlaceholder && !showImageGeneratingPlaceholder && (documentExportFormats.length > 0 || hasMarkdownTable);
   const exportFormats: DocumentFormat[] = [...new Set<DocumentFormat>([...documentExportFormats, ...(hasMarkdownTable ? ['xlsx' as const] : [])])];
+
+  /** D1: 常驻导出菜单——任意回答可开；不可用格式灰显并给原因 */
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuItems: Array<{ format: DocumentFormat; available: boolean; reason: string }> = [
+    { format: 'md', available: true, reason: '' },
+    { format: 'docx', available: exportFormats.includes('docx'), reason: t('chat.export.needDocument') },
+    { format: 'pdf', available: exportFormats.includes('pdf'), reason: t('chat.export.needDocument') },
+    { format: 'xlsx', available: hasMarkdownTable, reason: t('chat.export.needTable') },
+  ];
   const artifactExportFormats = hasReadyDocumentFiles
     ? DOCUMENT_FORMATS.filter((format) => !generatedDocumentFormats.has(format))
     : [];
@@ -434,6 +446,37 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                   >
                       {copied ? <FiCheck size={13} className="text-emerald-500" /> : <FiCopy size={12} />}
                     </button>
+                    <div className="relative shrink-0">
+                      <button
+                        onClick={() => setExportMenuOpen((v) => !v)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-stone-200/80 hover:text-primary-500 dark:hover:bg-slate-800"
+                        type="button"
+                        title={t('chat.export.menuTitle')}
+                        aria-label={t('chat.export.menuTitle')}
+                      >
+                        <FiDownload size={12} />
+                      </button>
+                      {exportMenuOpen && (
+                        <>
+                          <div className="fixed inset-0 z-30" onClick={() => setExportMenuOpen(false)} />
+                          <div className="absolute bottom-full right-0 z-40 mb-1 w-48 overflow-hidden rounded-lg border border-stone-300/70 bg-white shadow-lg dark:border-slate-600/70 dark:bg-slate-900">
+                            {exportMenuItems.map((f) => (
+                              <button
+                                key={f.format}
+                                type="button"
+                                disabled={!f.available}
+                                onClick={() => { setExportMenuOpen(false); void handleSaveExport(f.format); }}
+                                className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs text-stone-700 transition-colors hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800"
+                                title={f.available ? '' : f.reason}
+                              >
+                                <span>{f.format.toUpperCase()}</span>
+                                {!f.available && <span className="truncate text-[9px] text-stone-400 dark:text-slate-500">{f.reason}</span>}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
                     {onEdit && !selectionMode && !editing ? (
                       <button
                         onClick={() => onEdit(message)}
@@ -546,6 +589,8 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                     <MarkdownContent text={renderedMarkdownBody} copyCodeLabel={t('message.copyCodeBlock')} />
                   ) : null
                 )}
+                {message.meta?.professionalPack ? <ProfessionalPackCard {...message.meta.professionalPack} /> : message.meta?.legalIntake ? <ProfessionalPackCard packId="lawyer-cn" taskId={message.meta.legalIntake.taskId} status={message.meta.legalIntake.status} currentStep={message.meta.legalIntake.currentStep} /> : null}
+                {message.knowledge ? <KnowledgeCitations knowledge={message.knowledge} /> : null}
                 <DocumentArtifactStatus message={message} />
                 {showExportPanel ? (
                   <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-stone-200 bg-stone-50/70 p-2.5 dark:border-slate-700 dark:bg-slate-800/50">

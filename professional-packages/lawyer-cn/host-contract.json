@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "packId": "lawyer-cn",
+  "version": "1.13.0",
+  "integrationStatus": "deterministic-core-ready-host-adapters-required",
+  "bundleSigningStatus": "unsigned-source-manifest-not-a-release-envelope",
+  "engine": {
+    "entry": "runtime/engine.js",
+    "global": "globalThis.run(input, checkpoint)",
+    "sync": true,
+    "moduleLoader": false,
+    "network": false,
+    "filesystem": false,
+    "clockReads": false,
+    "randomReads": false,
+    "actions": [
+      "intake.classify",
+      "intake.classify-many",
+      "intake-preflight",
+      "intake.synthesize",
+      "intake.revise",
+      "review.apply",
+      "contract-disposition.run",
+      "contract-disposition.review",
+      "contract-disposition.revise",
+      "contract-disposition.deliver",
+      "contract-disposition.record-publication",
+      "pro.analyze",
+      "pro.calculate-loss",
+      "pro.deadline",
+      "pro.playbook",
+      "pro.verify-authority",
+      "pro.draft",
+      "pleading.fill",
+      "pleading.record-publication",
+      "case-law.search",
+      "case-law.refresh-merge",
+      "hearing.build",
+      "delivery.fingerprint",
+      "delivery.plan",
+      "matters.summary",
+      "role.check",
+      "role.eval"
+    ],
+    "stepActionAliases": {
+      "intake.synthesize-verified": "intake.synthesize",
+      "delivery-preflight": "delivery-preflight",
+      "delivery.plan": "delivery.plan",
+      "case-law.refresh-merge": "case-law.refresh-merge"
+    },
+    "timestampPolicy": "searchedAt, createdAt, decidedAt, updatedAt and per-override createdAt are explicit inputs; omitted values default to 0 for deterministic tests and must be replaced by the host for production records.",
+    "decimalPolicy": "BigInt rational arithmetic with half-up fixed-point output; no binary floating point money totals and no decimal.js runtime dependency.",
+    "datePolicy": "YYYY-MM-DD civil-calendar arithmetic only; no host timezone and no Date.now. This intentionally narrows the old Date.parse input surface."
+  },
+  "hostEnvelopeContract": {
+    "purpose": "PackExecutionDeclaration has no object-merge expression. Generic adapters must preserve a cumulative JSON envelope between steps instead of dropping prior outputs.",
+    "rules": [
+      "Before every engine step, set input.action from the engine step id or stepActionAliases.",
+      "Capability steps preserve action, original request, documents, rejectedSources, currentOverrides, verifiedAuthorities, caseIndex, task/checkpoint identifiers and prior computation unless their documented output explicitly replaces a field.",
+      "The first intake.synthesize pass discovers pending authorities. authority.fetch returns the same envelope plus verifiedAuthorities; intake.synthesize-verified recomputes all dependent matter, pleading, ranking, reports, artifact requests and source fingerprint.",
+      "intake.synthesize 接受可选 lossClaim={input,scenarioId,reason}；intake.revise 中缺省继承、null 撤销、对象完整替换，overrides 可省略但完全空修订拒绝。宿主必须在 checkpoint 保留 lossClaim 与 loss，并重新绑定当前 fingerprint。 ",
+      "contract-disposition.run 复用 documents.parse 与 semantic.diff 的累计 envelope，leftPath/rightPath 可替代 files 驱动两份来源冻结；contractSide 选择当前原合同。review/revise/deliver 必须绑定 checkpoint 的当前 sourceFingerprint，record-publication 只接受 publish.artifacts 的真实回执。 ",
+      "pleading.fill 接受互斥的 result/matter/documents 来源，结构化 matter 或当前案件经 fieldOverrides 重算 fingerprint；documents-render 的单 artifact 进入 archive.create/publish.artifacts，record-publication 只按真实回执登记 generation，sourceFingerprint/revision 由当前 checkpoint 与计划绑定。 ",
+      "Only final artifactRequests are exportable. The preliminary pass is discovery data and must not be published.",
+      "Engine output.artifactRequests and delivery.publication are requests, never FileInfo or delivery success records.",
+      "The host supplies real timestamps and ids, verifies grant scope, enforces cancellation and persists each completed step before starting the next."
+    ]
+  },
+  "capabilityContracts": [
+    {
+      "id": "entitlement.check",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "pack id, operation and matter/task identity",
+      "output": "authorization decision; denied operations stop before source reads",
+      "legacyCallChain": "UI entitlement stores -> electron/ipc/entitlement.ts assertEntitlementEnabled(legal.intake/legal.pro/legal.case-law)",
+      "adapterWork": "Map each execution to the same feature entitlement without deleting historical artifacts or blocking base chat."
+    },
+    {
+      "id": "runtime.tasks",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "task creation, checkpoint read/write, completion, cancellation and idempotency data",
+      "output": "durable task/checkpoint snapshots and real completed results",
+      "legacyCallChain": "electron/ipc/legalIntake.ts, legalHearing.ts, legalDelivery.ts -> electron/workbench-runtime getRuntimeLedger/registerRuntimeTaskExecutor",
+      "adapterWork": "Implement task kinds, parentTaskId/workspaceId, checkpoint versions, updateCompletedLegalTask, cancellation, interrupted recovery and atomic fingerprint rechecks."
+    },
+    {
+      "id": "documents.parse",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "approved regular files with count/size/depth limits",
+      "output": "LegalSourceDocument[] plus LegalIntakeRejectedSource[]; includes bytes hash, extracted text, page OCR status, truncation and warnings",
+      "legacyCallChain": "LegalIntakeInbox/legalIntakeAssist -> legal-intake:choose-materials/legal-intake:run -> electron/ipc/legalIntake.ts ingestFile -> electron/utils/documentText.ts extractTextFromPath and isSensitiveReadPath",
+      "adapterWork": "File/folder picker, symlink and sensitive-path rejection, DOC/DOCX/PDF/XLSX/CSV/image extraction, local OCR, 80 MB per-file and 512 MB batch limits. QuickJS receives parsed text only."
+    },
+    {
+      "id": "network.capture",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "allow-listed http/https URLs and capture directory",
+      "output": "web LegalSourceDocument with final URL, text/DOM/screenshot paths, content hash, capturedAt and warnings",
+      "legacyCallChain": "electron/ipc/legalIntake.ts ingestWeb -> electron/ipc/researchBrowser.ts ResearchBrowserSession.capture",
+      "adapterWork": "SSRF/redirect policy, browser lifecycle, capture limits, cancellation and snapshot persistence. No URL is fetched by the pack."
+    },
+    {
+      "id": "authority.fetch",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "pending LegalAuthority values",
+      "output": "AuthoritySourceSnapshot or verified LegalAuthority values plus checkedAt/contentHash/finalUrl; failures remain invalid or pending, never fake verified",
+      "legacyCallChain": "electron/ipc/legalIntake.ts verify-authorities -> electron/ipc/legalPro.ts verifyAuthorityOnline -> NPC flfgDetails/hitDisplay or official page fetch -> legalPro/research.verifyAuthorityText",
+      "adapterWork": "Port NPC identifier parsing, two official requests, 2 MB cap, 12 second timeout, official redirect checks and SHA-256 snapshot hashing; then call pro.verify-authority for pure exact-text validation."
+    },
+    {
+      "id": "case-library.read",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "current user-data index path and package resources/legal-case-law/seed-v1.json",
+      "output": "validated CaseLawIndex and fallback warnings",
+      "legacyCallChain": "electron/ipc/legalCaseLaw.ts paths/currentSeedPath -> legalCaseLaw/indexStore.loadCaseLawIndex -> legalPackUpdates.legalPackResource",
+      "adapterWork": "Read current index with seed fallback, enforce regular-file limits, call validateCaseLawIndex. Seed sourceVerified is historical metadata, not a fresh online check."
+    },
+    {
+      "id": "case-library.refresh",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "existing official case seeds and capture directory",
+      "output": "OfficialCaseCapture[] keyed by case id",
+      "legacyCallChain": "electron/ipc/legalCaseLaw.ts refreshCaseLawIndex -> ResearchBrowserSession -> legalCaseLaw/officialSources.captureOfficialCase",
+      "adapterWork": "Capture at most 30 cases per run, enforce official domains and redirects, persist snapshots, then call case-law.refresh-merge for pure parsing/validation and old-version retention."
+    },
+    {
+      "id": "case-library.write",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "validated merged CaseLawIndex",
+      "output": "atomically persisted index version",
+      "legacyCallChain": "electron/ipc/legalCaseLaw.ts refreshCaseLawIndex -> legalCaseLaw/indexStore.saveCaseLawIndex",
+      "adapterWork": "Exclusive temporary file, mode 0600, fsync/rename and revalidation; pack performs no writes."
+    },
+    {
+      "id": "semantic.diff",
+      "status": "host-only-not-migrated",
+      "input": "two parsed contract versions",
+      "output": "SemanticDiffResult with sourced anchors and incomplete warnings",
+      "legacyCallChain": "lawyerCn contract-review workflow -> semantic-diff.compare -> src/features/semanticDiff and electron/ipc/semanticDiff.ts",
+      "adapterWork": "Reuse or separately migrate the actual semantic diff engine. This package only migrates the downstream Playbook assessment and does not pretend to compare contracts."
+    },
+    {
+      "id": "documents.render",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "artifactRequests containing computed content/templateData/draftInput",
+      "output": "real FileInfo[] with size/path and verifiable bytes",
+      "legacyCallChain": "electron/ipc/legalIntake.ts writeOutputs -> legalPleading/docxTemplateFiller, legalPro/drafting.legalDraftToDocxBuffer, electron/utils/markdownExport DOCX/XLSX; legalHearing.ts plainMarkdownToDocxBuffer and documents.documentBuffer(PDF)",
+      "adapterWork": "Render official DOCX with [[field]] placeholders and linebreaks, generic legal DOCX tables, Markdown DOCX/XLSX/PDF. Use exclusive versioned output directories and never mark artifactRequests as files."
+    },
+    {
+      "id": "evidence.register",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "source documents and real generated artifacts",
+      "output": "evidence repository registration result",
+      "legacyCallChain": "electron/ipc/legalIntake.ts after export -> electron/ipc/evidenceRepository.ts registerEvidenceArtifactNow",
+      "adapterWork": "Register only after real files exist; preserve workspace/task/source adapters and text caps."
+    },
+    {
+      "id": "delivery.prepare",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "frozen intake/hearing results and output grant",
+      "output": "real LegalDeliveryArtifact descriptors, PDF page map, reading copy, assembly and checklist",
+      "legacyCallChain": "LawyerMatterHome.generateDelivery -> legalDeliveryRun -> electron/ipc/legalDelivery.ts executeLegalDeliveryTask -> copyExclusive/imagePdf/documentBuffer/assembleLegalDeliveryPdf/hashFileSha256",
+      "adapterWork": "Exclude duplicates, use exclusive staging and hard-link publication, generate reading PDF and continuous bookmarks/page ranges, hash actual artifacts, and recheck source/hearing fingerprints."
+    },
+    {
+      "id": "delivery.publish",
+      "status": "host-only-not-implemented-in-pack",
+      "input": "prepared files plus engine manifest",
+      "output": "manifest.json, deterministic verified ZIP, LegalDeliveryRecord and updated source checkpoint",
+      "legacyCallChain": "electron/ipc/legalDelivery.ts -> electron/legal-delivery/archive.ts createLegalDeliveryArchive -> ledger.updateCompletedLegalTask/finish",
+      "adapterWork": "Write manifest and ZIP exclusively, verify entries and hashes, keep historical generations immutable and never auto-send. Do not construct a success record from delivery.plan alone."
+    }
+  ],
+  "additionalUnmigratedHostCapabilities": [
+    {
+      "id": "matters.persistence",
+      "callChain": "LawyerMatterHome/MatterWorkbench -> matters/store.ts Zustand + migration.ts + chatStore sessions",
+      "gap": "Declarative workspace supplies views and pure selectors only; no React, Zustand, localStorage, chat sessions, notes/todos persistence or migration UI is bundled."
+    },
+    {
+      "id": "native.file.interaction",
+      "callChain": "LawyerMatterHome/LegalIntakeInbox -> window.electron.openLocalFile/legalIntakeChooseMaterials",
+      "gap": "OS dialogs and opening files remain host operations."
+    },
+    {
+      "id": "role.entitlement.preferences",
+      "callChain": "RolePackSelector/LawyerSubscriptionPanel -> entitlement/lawyerPreference and packAccess",
+      "gap": "Pack enable/disable, subscription UX and automatic chat attachment are not part of the deterministic engine."
+    },
+    {
+      "id": "chat.progress.bridge",
+      "callChain": "legalIntakeAssist -> chat/outgoingChain -> LegalIntakeCard -> legal-intake tasks",
+      "gap": "Chat intent detection, progress cards, message metadata and session updates require an adapter; no model invocation is hidden in the pack."
+    },
+    {
+      "id": "review.center",
+      "callChain": "LawyerMatterHome -> myagent-open-review -> reviewCenter and runtime tasks",
+      "gap": "The package computes review entries and decisions; the cross-pack review UI and commit orchestration remain host-side."
+    },
+    {
+      "id": "pack.distribution",
+      "callChain": "legalPackUpdates and electron/packs repository/signature/archive",
+      "gap": "This source tree has a manifest and hashes but no Ed25519 signature, catalog ticket, release digest, installer integration or signed update release. Historical JSON snapshots are not installable bundle envelopes."
+    },
+    {
+      "id": "evidence.repository.search",
+      "callChain": "lawyerCn pre-litigation workflow -> evidence-repository.search",
+      "gap": "Only source shapes and analysis are migrated; shared evidence repository indexing/search remains a host tool."
+    }
+  ],
+  "resourceBindings": [
+    {
+      "path": "resources/legal-forms/sale-contract/complaint-template.docx",
+      "consumer": "documents.render",
+      "note": "Copied official blank complaint subset; templateSha256 is verified by the build. Binary is never parsed by QuickJS."
+    },
+    {
+      "path": "resources/legal-forms/sale-contract/complaint-template.json",
+      "consumer": "documents.render and release audit",
+      "note": "Original source URLs, source/template SHA-256 and template notes retained."
+    },
+    {
+      "path": "resources/legal-case-law/seed-v1.json",
+      "consumer": "case-library.read",
+      "note": "Copied versioned offline seed. Runtime receives parsed JSON through input.caseIndex; no filesystem access or silent empty-library substitution."
+    }
+  ]
+}

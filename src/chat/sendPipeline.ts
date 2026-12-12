@@ -10,6 +10,10 @@ import { shouldBypassModelForFullTextDownload } from '../utils/documentExportInt
 import { ensureContextBeforeSend } from './ensureContextBeforeSend';
 import { isAttachmentPlaceholder } from '../utils/attachmentPlaceholder';
 import { getActiveMessages } from '../utils/branchTree';
+import type { PromptTemplateSendBinding } from '../features/templates/composer';
+import { runProfessionalPackIntakeReply } from './professionalPackAssist';
+import { runLegalPleadingReply } from './legalPleadingAssist';
+import { runFinanceJournalAuditReply } from './financeJournalAssist';
 
 export type InjectExtras = {
   webEnabled?: boolean;
@@ -94,6 +98,7 @@ export async function commitUserMessageAndReply(opts: {
   textContent: string;
   files?: FileInfo[];
   model: ModelConfig;
+  templateBinding?: PromptTemplateSendBinding;
   locale: 'zh' | 'en';
   summaryTitle: string;
   webEnabled: boolean;
@@ -137,6 +142,7 @@ export async function commitUserMessageAndReply(opts: {
     files,
     timestamp: Date.now(),
     model: opts.model.name,
+    ...(opts.templateBinding ? { meta: { promptTemplate: { ...opts.templateBinding } } } : {}),
   };
   chat.addMessage(opts.sessionId, userMessage);
   await saveSessionCheckpoint(opts.sessionId, { userMessageId: userMessage.id, modelId: opts.model.id });
@@ -148,6 +154,9 @@ export async function commitUserMessageAndReply(opts: {
     hasAttachments: Boolean(files?.length),
   });
   if (!bypassed) {
+    if (await runProfessionalPackIntakeReply(opts.sessionId, userMessage)) return { priorMessages, userMessage, didCompress: ensured.didCompress, bypassed: true };
+    if (await runLegalPleadingReply(opts.sessionId, userMessage)) return { priorMessages, userMessage, didCompress: ensured.didCompress, bypassed: true };
+    if (await runFinanceJournalAuditReply(opts.sessionId, userMessage)) return { priorMessages, userMessage, didCompress: ensured.didCompress, bypassed: true };
     await createSessionTask(opts.sessionId,userMessage);
     if(!useChatStore.getState().isLoadingSession(opts.sessionId)) return {priorMessages,userMessage,didCompress:ensured.didCompress,bypassed:true};
     try { await opts.runModelReply(opts.sessionId, priorMessages, userMessage, opts.model); }

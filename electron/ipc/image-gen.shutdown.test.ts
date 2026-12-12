@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 const state = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => any>(), record: vi.fn() }));
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, ipcMain: { on: vi.fn(), handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler) } }));
 vi.mock('./media-workbench', () => ({ getMediaVersionRepository: () => ({ record: state.record }) }));
+vi.mock('../workbench-runtime', async () => (await import('../../src/test/runtimeLedgerMock')).createRuntimeLedgerMock().runtimeModule);
 import { shutdownImageGeneration } from './image-gen';
 describe('image generation shutdown barrier', () => {
  it('waits for an actual SIGTERM-resistant CLI child to die, settles queued jobs and rejects new submissions', async () => {

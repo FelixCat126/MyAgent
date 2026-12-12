@@ -1,4 +1,6 @@
-import { ipcMain } from 'electron';
+import { ipcMain, shell } from 'electron';
+import { resolveKnowledgeSourcePath } from '../utils/knowledgeSourceAccess';
+import { locateKnowledgeSource } from '../utils/knowledgeSourceLocator';
 import path from 'path';
 import { expandUserPath } from '../utils/expandUserPath';
 import {
@@ -7,6 +9,11 @@ import {
   type KnowledgeEmbedPayload,
 } from '../utils/knowledgeIndexOperations';
 import { readVectorIndex, searchIndex } from '../utils/vectorIndexPersistence';
+import { emitAgentEvent } from '../workbench-runtime/eventBus';
+
+function emitKnowledgeUpdated(root: string, fileCount: number, chunkCount: number): void {
+  emitAgentEvent({ type: 'knowledge-updated', root, text: `知识索引已更新：${fileCount} 个文件，${chunkCount} 个片段`, fingerprint: `${Date.now()}:${fileCount}:${chunkCount}` });
+}
 
 /** 与 ipc 载荷对齐；实际校验在 incremental 模块 */
 function coerceEmbedPayload(p: unknown): KnowledgeEmbedPayload | null {
@@ -42,6 +49,7 @@ ipcMain.handle(
     if (mode === 'incremental') {
       const r = await performIncrementalKnowledgeIndex(rawRoot, embed);
       if (!r.ok) return r;
+      emitKnowledgeUpdated(r.root, r.fileCount, r.chunkCount);
       return {
         ok: true as const,
         fileCount: r.fileCount,
@@ -55,6 +63,7 @@ ipcMain.handle(
 
     const r = await performFullKnowledgeIndex(rawRoot, embed);
     if (!r.ok) return r;
+    emitKnowledgeUpdated(r.root, r.fileCount, r.chunkCount);
     return {
       ok: true as const,
       fileCount: r.fileCount,
@@ -108,6 +117,29 @@ ipcMain.handle('knowledge-index-status', async (_event, arg?: { root?: string })
     model: idx.model,
     updatedAt: idx.updatedAt,
   };
+});
+
+ipcMain.handle('knowledge-open-source', async (_event, arg: { root?: string; path?: string; action?: 'open' | 'reveal' }) => {
+  try {
+    const resolved = await resolveKnowledgeSourcePath(String(arg?.root || ''), String(arg?.path || ''));
+    if (arg?.action === 'reveal') {
+      shell.showItemInFolder(resolved);
+      return { ok: true as const };
+    }
+    const error = await shell.openPath(resolved);
+    return error ? { ok: false as const, error } : { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+ipcMain.handle('knowledge-locate-source', async (_event, arg: { root?: string; path?: string; snapshot?: string }) => {
+  try {
+    const location = await locateKnowledgeSource(String(arg?.root || ''), String(arg?.path || ''), String(arg?.snapshot || ''));
+    return location ? { ok: true as const, location } : { ok: false as const, error: '原文件已变化，未找到该来源快照；请仅依据快照复核' };
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+  }
 });
 
 console.log('✅ 向量知识库 IPC 已注册');

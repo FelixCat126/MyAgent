@@ -1,0 +1,147 @@
+import type { PackCapabilityRequirement, PackExecutionDeclaration } from './pack-contract';
+
+export const MEDICAL_CAPABILITIES: PackCapabilityRequirement[] = [
+  { id: 'source.read', apiVersion: '1.0.0', permission: 'files.read' },
+  { id: 'table.preview', apiVersion: '1.0.0', permission: 'files.read' },
+  { id: 'document.create', apiVersion: '1.0.0', permission: 'documents.write' },
+  { id: 'workbook.create', apiVersion: '1.0.0', permission: 'documents.write' },
+  { id: 'archive.create', apiVersion: '1.0.0', permission: 'files.write' },
+  { id: 'publish.artifacts', apiVersion: '1.0.0', permission: 'files.write' },
+];
+
+export const MEDICAL_EXECUTIONS: PackExecutionDeclaration[] = [
+  {
+    id: 'medical-run',
+    operation: 'run',
+    purpose: 'business',
+    steps: [
+      {
+        id: 'read-sources',
+        title: '固化授权研究数据来源',
+        kind: 'capability',
+        capabilityId: 'source.read',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'sourced',
+      },
+      {
+        id: 'calculate-medical-stats',
+        title: '在 QuickJS 沙箱中执行基线统计、效应量与 GRADE 分级',
+        kind: 'engine',
+        operation: 'run',
+        input: { kind: 'step', stepId: 'read-sources', path: '$' },
+        outputKey: 'calculated',
+        requiresReview: true,
+      },
+    ],
+  },
+  {
+    id: 'medical-revise',
+    operation: 'revise',
+    purpose: 'business',
+    steps: [
+      {
+        id: 'confirm-revision',
+        title: '确认修订原因并生成下一研究版本',
+        kind: 'review',
+        input: { kind: 'reference', source: 'input', path: 'revisionReason' },
+        outputKey: 'revision-approval',
+        requiresReview: true,
+      },
+      {
+        id: 'revise-checkpoint',
+        title: '重算研究统计与证据分级',
+        kind: 'engine',
+        operation: 'revise',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'revised',
+      },
+    ],
+  },
+  {
+    id: 'medical-review',
+    operation: 'review',
+    purpose: 'business',
+    steps: [
+      {
+        id: 'confirm-review',
+        title: '复核研究者确认基线失衡与偏倚风险处理意见',
+        kind: 'review',
+        input: { kind: 'reference', source: 'input', path: 'review' },
+        outputKey: 'review-approval',
+        requiresReview: true,
+      },
+      {
+        id: 'record-review',
+        title: '记录复核意见并更新交付就绪状态',
+        kind: 'engine',
+        operation: 'review',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'reviewed',
+      },
+    ],
+  },
+  {
+    id: 'medical-deliver',
+    operation: 'deliver',
+    purpose: 'delivery',
+    deliveryScope: 'ordinary',
+    steps: [
+      {
+        id: 'confirm-delivery',
+        title: '确认科研非诊疗免责声明与交付模式',
+        kind: 'review',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'delivery-approval',
+        requiresReview: true,
+      },
+      {
+        id: 'prepare-delivery',
+        title: '生成研究报告与统计工作簿计划',
+        kind: 'engine',
+        operation: 'deliver',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'prepared',
+      },
+      {
+        id: 'render-document',
+        title: '生成医学研究报告 DOCX',
+        kind: 'capability',
+        capabilityId: 'document.create',
+        input: { kind: 'step', stepId: 'prepare-delivery', path: 'delivery.document' },
+        outputKey: 'document',
+      },
+      {
+        id: 'render-pdf',
+        title: '生成医学研究报告 PDF',
+        kind: 'capability',
+        capabilityId: 'document.create',
+        input: { kind: 'step', stepId: 'prepare-delivery', path: 'delivery.pdf' },
+        outputKey: 'pdf',
+      },
+      {
+        id: 'render-workbook',
+        title: '生成生物统计工作簿 XLSX',
+        kind: 'capability',
+        capabilityId: 'workbook.create',
+        input: { kind: 'step', stepId: 'prepare-delivery', path: 'delivery.workbook' },
+        outputKey: 'workbook',
+      },
+      {
+        id: 'create-archive',
+        title: '打包研究交付物 ZIP',
+        kind: 'capability',
+        capabilityId: 'archive.create',
+        input: { kind: 'step', stepId: 'prepare-delivery', path: 'delivery.archive' },
+        outputKey: 'archive',
+      },
+      {
+        id: 'publish-artifacts',
+        title: '发布研究交付物',
+        kind: 'capability',
+        capabilityId: 'publish.artifacts',
+        input: { kind: 'step', stepId: 'create-archive', path: "$" },
+        outputKey: 'published',
+      },
+    ],
+  },
+];

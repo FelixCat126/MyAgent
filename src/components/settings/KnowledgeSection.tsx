@@ -89,7 +89,7 @@ export const KnowledgeSection: React.FC<KnowledgeSectionProps> = ({ cardShell, t
 
   return (
     <section
-      className={`${cardShell} mt-2 shrink-0`}
+      className={`${cardShell} shrink-0`}
       aria-labelledby="settings-knowledge-heading"
     >
       <div className="flex items-center justify-between gap-2 border-b border-stone-300/38 px-3 py-2.5 dark:border-white/10">

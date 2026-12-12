@@ -30,6 +30,10 @@ export interface ModelConfig {
   isChatModel?: boolean;
   contextWindowTokens?: number;
   maxTokens: number;
+  /** 可选价格与显式备用模型顺序；缺省时不计费用、不自动跨模型重试。 */
+  pricing?: import('./usage').ModelPricing;
+  budget?: { monthly: number; hard: boolean; currency: string };
+  fallbackModelIds?: string[];
   /** 是否允许作为图像生成工具调用的"生图模型"，用于 <GenerateImage> */
   isImageGenerator?: boolean;
   imageGeneratorConfig?: {

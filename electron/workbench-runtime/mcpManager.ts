@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { McpConnection, McpTool, McpCallResult, JsonObject } from '../../src/features/runtime/api';
+import { executeCustomTool, isRunbookPluginMirrorName, listCustomMcpTools, RUNBOOK_MIRROR_EXECUTION_MESSAGE } from '../utils/customTools';
 
 const CALL_TIMEOUT = 30_000;
 const WRITE_VERBS = new Set(['create','update','delete','write','send','post','remove','push','merge','edit','modify','set','put','patch','insert','drop','move','rename','upload','publish','commit','deploy','archive','assign','transfer','pay','execute','exec','run','close','add','replace','destroy','kill','reset','revoke','grant','invite','submit']);
@@ -55,14 +56,16 @@ export class McpManager {
     finally { if (timer) clearTimeout(timer); if (this.openingClients.get(connection.id) === client) this.openingClients.delete(connection.id); }
   }
   async disconnect(id: string): Promise<void> {
+    if (id === 'custom-sandbox') return;
     this.generations.set(id, (this.generations.get(id) || 0) + 1);
     for (const [approvalId, item] of this.approvals) if (item.connectionId === id) this.approvals.delete(approvalId);
     for (const [callId, controller] of this.calls) if (callId.startsWith(`${id}:`) || this.callConnections.get(callId) === id) { controller.abort(); this.calls.delete(callId); }
     const client = this.clients.get(id) || this.openingClients.get(id); this.clients.delete(id); this.openingClients.delete(id); this.tools.delete(id);
     if (client) await client.close();
   }
-  connected(id: string): boolean { return this.clients.has(id); }
+  connected(id: string): boolean { return id === 'custom-sandbox' || this.clients.has(id); }
   async listTools(id: string): Promise<McpTool[]> {
+    if (id === 'custom-sandbox') return listCustomMcpTools();
     const client = this.clients.get(id); if (!client) throw new Error('MCP 尚未连接');
     const tools: McpTool[] = [];
     let cursor: string | undefined;
@@ -81,8 +84,9 @@ export class McpManager {
     if (Buffer.byteLength(JSON.stringify(args)) > 1024 * 1024) throw new Error('工具参数超过 1 MB');
     const available = this.tools.get(connectionId) || await this.listTools(connectionId);
     const tool = available.find(t => t.name === toolName); if (!tool) throw new Error('工具不存在');
-    if (!tool.readOnly) {
-      // An MCP annotation is only a hint. Every unmarked or mutating tool requires a one-use click approval.
+    const runbookMirror = connectionId === 'custom-sandbox' && isRunbookPluginMirrorName(toolName);
+    if (runbookMirror || !tool.readOnly) {
+      // An MCP annotation is only a hint. Every unmarked, mutating or Runbook mirror tool requires a one-use click approval.
       const id = randomUUID(); const value = { connectionId, tool: toolName, args: structuredClone(args), expiresAt: Date.now() + 5 * 60_000 };
       this.approvals.set(id, value); return { authorizationRequired: { id, ...value } };
     }
@@ -103,6 +107,12 @@ export class McpManager {
   executingApprovals(): string[] { return [...this.calls.keys()].filter(id => this.approvalIds.has(id)); }
   async cancel(id: string): Promise<void> { this.approvals.delete(id); this.calls.get(id)?.abort(); }
   private async execute(connectionId: string, name: string, args: JsonObject, approvalId?: string): Promise<McpCallResult> {
+    if (connectionId === 'custom-sandbox') {
+      // MCP approval never substitutes for Runbook manifest/capability approval.
+      if (isRunbookPluginMirrorName(name)) return { error: RUNBOOK_MIRROR_EXECUTION_MESSAGE };
+      try { return { result: await executeCustomTool(name, args) }; }
+      catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+    }
     const client = this.clients.get(connectionId); if (!client) throw new Error('连接已断开，请重新连接');
     const callId = approvalId || `${connectionId}:${randomUUID()}`; const controller = new AbortController(); this.calls.set(callId, controller); this.callConnections.set(callId, connectionId);
     try { return { result: await client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT, signal: controller.signal }) }; }

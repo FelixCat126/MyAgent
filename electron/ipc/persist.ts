@@ -29,6 +29,7 @@ const SECURE_PERSIST_NAMES = new Set([
   'connection-storage',
   'project-storage',
   'memory-storage',
+  'global-memory-storage',
   'workflow-storage',
 ]);
 
@@ -62,18 +63,57 @@ function quarantineCorruptFile(name: string, f: string): void {
   }
 }
 
+/**
+ * 当主仓库文件损坏被隔离后，按修改时间倒序扫描 persist.bak/bak-0..2 尝试自动自愈恢复。
+ * 只有通过 JSON.parse 校验的合法备份才会被恢复到主路径，避免坏备份二次污染。
+ */
+export function recoverFromRollingBackupSync(name: string, targetFile: string, bakRoot: string): string | null {
+  try {
+    if (!fs.existsSync(bakRoot)) return null;
+    const candidates: Array<{ file: string; mtimeMs: number }> = [];
+    for (let i = 0; i < BACKUP_GENERATIONS; i += 1) {
+      const f = path.join(bakRoot, `bak-${i}`, `${name}.json`);
+      if (fs.existsSync(f)) {
+        candidates.push({ file: f, mtimeMs: fs.statSync(f).mtimeMs });
+      }
+    }
+    candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const c of candidates) {
+      try {
+        const text = fs.readFileSync(c.file, 'utf-8');
+        JSON.parse(text);
+        fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+        const tmp = `${targetFile}.recovering`;
+        fs.writeFileSync(tmp, text, { encoding: 'utf-8', mode: 0o600 });
+        fs.renameSync(tmp, targetFile);
+        console.warn(`[persist] 已从滚动备份自动自愈恢复仓库 ${name}: ${c.file}`);
+        return text;
+      } catch {
+        // try older generation
+      }
+    }
+  } catch (err) {
+    console.error('[persist] 滚动备份自愈失败:', name, err);
+  }
+  return null;
+}
+
 function readPersistTextSync(name: string): string | null {
   if (name === CHAT_PERSIST_NAME) return readChatAssembledSync(persistDir());
   const f = filePath(name);
   const raw = readFileSyncOrNull(f);
   if (raw == null) return null;
+  let validRaw = raw;
   try {
-    JSON.parse(raw);
+    JSON.parse(validRaw);
   } catch {
     quarantineCorruptFile(name, f);
-    return null;
+    const bakRoot = path.join(app.getPath('userData'), 'persist.bak');
+    const recovered = recoverFromRollingBackupSync(name, f, bakRoot);
+    if (recovered == null) return null;
+    validRaw = recovered;
   }
-  return SECURE_PERSIST_NAMES.has(name) ? revealPersistJsonText(raw) : raw;
+  return SECURE_PERSIST_NAMES.has(name) ? revealPersistJsonText(validRaw) : validRaw;
 }
 
 function writePersistTextSync(name: string, value: string): void {
@@ -95,6 +135,65 @@ function writePersistTextSync(name: string, value: string): void {
 
 /** All IPC writes complete atomically in the main event loop; there are no outstanding writes. */
 export async function flushPersistWrites(): Promise<void> {}
+
+/** 备份保留代数：persist.bak/bak-0..2，启动时轮转 */
+const BACKUP_GENERATIONS = 3;
+
+/**
+ * 启动时滚动备份：把 persist/*.json 整体拷到 persist.bak/bak-N。
+ * - N 循环复用（bak-2 → bak-0），永远保留最近 3 代
+ * - 只在存在至少一个合法 JSON 时才轮转，避免用空目录覆盖好备份
+ * - 任一文件拷贝失败不阻塞其余文件，也不抛错（备份失败不应阻止应用启动）
+ */
+export function startupBackupPersist(): void {
+  try {
+    const dir = persistDir();
+    if (!fs.existsSync(dir)) return;
+    const bakRoot = path.join(app.getPath('userData'), 'persist.bak');
+    fs.mkdirSync(bakRoot, { recursive: true });
+
+    const files = fs.readdirSync(dir).filter((n) => /^[\w.-]+\.json$/i.test(n));
+    if (files.length === 0) return;
+    const validJson = files.filter((n) => {
+      try {
+        JSON.parse(fs.readFileSync(path.join(dir, n), 'utf-8'));
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (validJson.length === 0) return;
+
+    /** 找下一个要写的代次：优先复用最旧的 bak-N */
+    let target = 0;
+    let oldestMtime = Infinity;
+    for (let i = 0; i < BACKUP_GENERATIONS; i++) {
+      const p = path.join(bakRoot, `bak-${i}`);
+      if (!fs.existsSync(p)) {
+        target = i;
+        oldestMtime = -1;
+        break;
+      }
+      const m = fs.statSync(p).mtimeMs;
+      if (m < oldestMtime) {
+        oldestMtime = m;
+        target = i;
+      }
+    }
+    const dest = path.join(bakRoot, `bak-${target}`);
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(dest, { recursive: true });
+    for (const n of validJson) {
+      try {
+        fs.copyFileSync(path.join(dir, n), path.join(dest, n));
+      } catch {
+        /* 单文件失败跳过 */
+      }
+    }
+  } catch (err) {
+    console.error('[persist] 启动备份失败（不影响启动）:', err);
+  }
+}
 
 /** 主进程可读：供远端网关等在无渲染线程桥接时回填模型列表等 */
 export function readPersistParsedSync(name: string): unknown | null {

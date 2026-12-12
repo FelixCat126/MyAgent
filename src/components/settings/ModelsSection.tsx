@@ -25,12 +25,21 @@ import {
   FiPlus,
   FiWifi,
   FiLoader,
+  FiCheck,
+  FiX,
+  FiType,
 } from 'react-icons/fi';
 import { useModelStore, modelHasUsableImageGenerator } from '../../store/modelStore';
 import { confirmDestructive } from '../../store/confirmStore';
-import { showError, showSuccess, showWarning } from '../../store/errorStore';
+import { showError, showInfo, showSuccess, showWarning } from '../../store/errorStore';
 import { ModelConfig } from '../../types';
-import { BUILTIN_ROUTING_RULES, type RoutingRule } from '../../agent/modelRouting';
+import {
+  CHAT_PROVIDER_PRESETS,
+  getChatProviderPreset,
+  inferChatProviderFromUrl,
+  type ChatProviderId,
+} from '../../../electron/shared/chatProviderPresets';
+import { buildVendorEntries } from '../ModelSelector';
 import {
   IMAGE_PROVIDER_PRESETS,
   getImageProviderPreset,
@@ -39,103 +48,14 @@ import {
   type ImageProviderId,
 } from '../../../electron/shared/imageProviderPresets';
 import { resolveChatApiMode } from '../../utils/chatApiMode';
-
-/** 编辑表单数据结构（原 SettingsPanel.tsx 模块作用域 type，移入本组件以避免跨模块依赖） */
-export type EditingFormData = {
-  name: string;
-  connectionId?: string;
-  isChatModel?: boolean;
-  contextWindowTokens?: number;
-  imageKeySource?: 'connection' | 'independent';
-  promptLanguage?: 'auto' | 'en';
-  imageQuality?: 'auto' | 'low' | 'medium' | 'high';
-  provider: ModelConfig['provider'];
-  apiUrl: string;
-  apiKey: string;
-  modelName: string;
-  chatApiMode: NonNullable<ModelConfig['chatApiMode']>;
-  isLocal: boolean;
-  maxTokens: number;
-  isImageGenerator: boolean;
-  imageGenType: string;
-  imageGenCommand: string;
-  imageGenEndpoint: string;
-  imageGenEnv: string;
-  imageGenHttpFormat: 'auto' | 'sdwebui' | 'ollama' | 'openai_images' | 'raw';
-  imageGenCliArgLines: string;
-  /** 生图厂商预设（新）；custom = 自定义 */
-  imageGenProvider: ImageProviderId | '';
-  /** 结构化生图 API Key（新）；优先于 env */
-  imageGenApiKey: string;
-  /** 结构化生图模型名（新）；优先于 env */
-  imageGenModel: string;
-};
-
-/** 默认表单数据（原 SettingsPanel.tsx 模块作用域常量） */
-export const defaultFormData: EditingFormData = {
-  name: '',
-  isChatModel: true,
-  imageKeySource: 'independent',
-  imageQuality: 'auto',
-  provider: 'openai',
-  apiUrl: 'https://api.openai.com/v1',
-  apiKey: '',
-  modelName: '',
-  chatApiMode: 'auto',
-  isLocal: false,
-  maxTokens: 4096,
-  isImageGenerator: false,
-  imageGenType: 'http',
-  imageGenCommand: '',
-  imageGenEndpoint: '',
-  imageGenEnv: '',
-  imageGenHttpFormat: 'auto',
-  imageGenCliArgLines: '',
-  imageGenProvider: '',
-  imageGenApiKey: '',
-  imageGenModel: '',
-};
-
-/** 解析 KEY=VALUE 多行为 env map */
-function parseEnvMap(text: string): Record<string, string> {
-  const envMap: Record<string, string> = {};
-  const envLines = text.trim().split('\n');
-  for (const line of envLines) {
-    const eq = line.indexOf('=');
-    if (eq > 0) {
-      const k = line.slice(0, eq).trim();
-      const v = line.slice(eq + 1).trim();
-      if (k) envMap[k] = v;
-    }
-  }
-  return envMap;
-}
-
-/** 校验生图工具配置（原 SettingsPanel.tsx 模块作用域函数，移入本组件） */
-function validateImageGeneratorForm(form: EditingFormData, envMap: Record<string, string>): string | null {
-  if (!form.isImageGenerator) return null;
-  if (form.imageGenType === 'cli') {
-    if (!form.imageGenCommand.trim()) return '启用生图工具后，CLI 命令不能为空。';
-    return null;
-  }
-  if (form.imageGenType === 'http') {
-    if (!form.imageGenEndpoint.trim()) return '启用 HTTP 生图后，接口地址不能为空。';
-    if (!/^https?:\/\//i.test(form.imageGenEndpoint.trim())) {
-      return '启用 HTTP 生图后，接口地址必须以 http:// 或 https:// 开头。';
-    }
-    if (
-      form.imageGenHttpFormat === 'ollama' &&
-      !form.imageGenModel.trim() &&
-      !envMap.OLLAMA_MODEL &&
-      !envMap.MODEL &&
-      !envMap.MODEL_ID
-    ) {
-      return 'Ollama HTTP 生图必须在环境变量里填写 OLLAMA_MODEL=你的模型标签。';
-    }
-    return null;
-  }
-  return '生图工具类型无效。';
-}
+import {
+  defaultFormData,
+  optionalNonNegative,
+  parseEnvMap,
+  validateImageGeneratorForm,
+  type EditingFormData,
+} from './modelFormUtils';
+export { defaultFormData, type EditingFormData };
 
 export interface ModelsSectionProps {
   /** 卡片外壳 CSS（父组件常量） */
@@ -163,31 +83,14 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
     removeModel,
     imageGenModelId,
     setImageGenModel,
-    routingRules,
-    setRoutingRules,
   } = useModelStore();
-
-  const effectiveRoutingRules = useMemo(() => {
-    if (routingRules.length > 0) return routingRules;
-    return BUILTIN_ROUTING_RULES;
-  }, [routingRules]);
-
-  const updateRoutingPrefer = useCallback(
-    (ruleId: string, preferModelId: string) => {
-      const base: RoutingRule[] =
-        routingRules.length > 0
-          ? routingRules
-          : BUILTIN_ROUTING_RULES.map((r) => ({ ...r }));
-      setRoutingRules(
-        base.map((r) => (r.id === ruleId ? { ...r, preferModelId } : r))
-      );
-    },
-    [routingRules, setRoutingRules]
-  );
 
   // 本组件内部状态：折叠态 + 编辑表单
   const [modelBlockExpanded, setModelBlockExpanded] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [quickRenameId, setQuickRenameId] = useState<string | null>(null);
+  const [quickRenameValue, setQuickRenameValue] = useState('');
+  const quickRenameCancelRef = useRef(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<EditingFormData>(defaultFormData);
   const [testingConnection, setTestingConnection] = useState(false);
@@ -232,13 +135,113 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
     setFormData(previous => previous.connectionId !== removed.id ? previous : { ...previous, connectionId: saved?.connectionId !== removed.id ? saved?.connectionId : undefined, provider: fallback.provider, apiUrl: fallback.apiUrl, apiKey: fallback.apiKey || '', chatApiMode: fallback.chatApiMode || 'auto' });
   }, [selectedConnection, formData.connectionId, editingId, models, showForm]);
 
+  /** 厂家预设/连接测试/模型列表（F1-F3） */
+  const [chatPresetId, setChatPresetId] = useState<ChatProviderId | ''>('');
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  /** 「获取模型列表」的结果提示（成功拉到则直接填充 datalist，不弹提示） */
+  const [fetchMsg, setFetchMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** S3: 发现模型勾选批量添加（挂靠当前选中连接；无连接时用表单独立字段） */
+  const [pickedModels, setPickedModels] = useState<Set<string>>(new Set());
+
+  const handleAddPickedModels = useCallback(() => {
+    if (pickedModels.size === 0) return;
+    const conn = connections.find((c) => c.id === formData.connectionId);
+    let added = 0;
+    for (const modelId of pickedModels) {
+      const dup = models.find((m) =>
+        m.connectionId === formData.connectionId &&
+        m.modelName.trim().toLowerCase() === modelId.toLowerCase()
+      );
+      if (dup) continue;
+      addModel({
+        id: modelId.trim().toLowerCase().replace(/[^a-z0-9.-]+/g, '-').slice(0, 48) || 'model-' + Date.now(),
+        name: modelId,
+        provider: formData.provider,
+        apiUrl: formData.apiUrl,
+        apiKey: formData.apiKey,
+        modelName: modelId,
+        chatApiMode: formData.chatApiMode,
+        isLocal: formData.isLocal,
+        maxTokens: formData.maxTokens || 4096,
+        isChatModel: true,
+        ...(formData.connectionId ? { connectionId: formData.connectionId } : {}),
+      } as ModelConfig);
+      added++;
+    }
+    void conn;
+    setPickedModels(new Set());
+    if (added > 0) showInfo('settings.form.modelsAdded', { count: added });
+    else showWarning('settings.form.duplicateModel', { name: [...pickedModels][0] ?? '' });
+  }, [pickedModels, connections, formData, models, addModel]);
+
+
+  const handleChatPresetPick = useCallback((id: ChatProviderId | '') => {
+    setChatPresetId(id);
+    setFetchMsg(null);
+    setFetchedModels([]);
+    const preset = getChatProviderPreset(id);
+    if (!preset) {
+      setFormData((prev) => ({ ...prev, apiUrl: '', chatApiMode: 'auto', provider: 'custom' }));
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      apiUrl: preset.defaultApiUrl,
+      chatApiMode: preset.chatApiMode === 'anthropic' ? 'anthropic' : 'auto',
+      provider: preset.id === 'ollama' ? 'ollama' : preset.id === 'anthropic' ? 'claude' : preset.id === 'openai' ? 'openai' : 'custom',
+      isLocal: preset.id === 'ollama',
+      modelName: prev.modelName || '',
+    }));
+  }, []);
+
+
+  const handleFetchModels = useCallback(async () => {
+    setFetchingModels(true);
+    setFetchMsg(null);
+    try {
+      const r = await window.electron.chatListModels({ apiUrl: formData.apiUrl, apiKey: formData.apiKey });
+      if (r.ok) {
+        setFetchedModels(r.models);
+        setPickedModels(new Set());
+        if (!r.models.length) setFetchMsg({ ok: false, text: label('服务未返回模型列表', 'Service returned no models') });
+      } else {
+        setFetchMsg({ ok: false, text: r.error });
+      }
+    } catch (e) {
+      setFetchMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setFetchingModels(false);
+    }
+  }, [formData.apiUrl, formData.apiKey, label]);
+
+  const inferredProvider = inferChatProviderFromUrl(formData.apiUrl);
+
   const startAdd = useCallback(() => {
+    setQuickRenameId(null);
     setEditingId(null);
     setFormData(defaultFormData);
     setShowForm(true);
   }, []);
 
+  const startQuickRename = useCallback((model: ModelConfig) => {
+    quickRenameCancelRef.current = false;
+    setQuickRenameId(model.id);
+    setQuickRenameValue(model.name);
+  }, []);
+
+  const commitQuickRename = useCallback((model: ModelConfig) => {
+    if (quickRenameCancelRef.current) {
+      quickRenameCancelRef.current = false;
+      return;
+    }
+    const nextName = quickRenameValue.trim() || model.modelName.trim() || model.imageGeneratorConfig?.model || 'Image tool';
+    if (nextName !== model.name) updateModel(model.id, { name: nextName });
+    setQuickRenameId(null);
+  }, [quickRenameValue, updateModel]);
+
   const startEdit = useCallback((raw: ModelConfig) => {
+    setQuickRenameId(null);
     const model = resolveModelConnection(raw);
     setEditingId(model.id);
     setFormData({
@@ -246,6 +249,7 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       connectionId: model.connectionId,
       isChatModel: model.isChatModel !== false,
       contextWindowTokens: model.contextWindowTokens,
+      contextWindowTokensText: model.contextWindowTokens !== undefined ? String(model.contextWindowTokens) : '',
       imageKeySource: model.imageGeneratorConfig?.apiKeySource ?? (model.imageGeneratorConfig?.apiKey || (model.isChatModel === false && !model.connectionId) ? 'independent' : 'connection'),
       imageQuality: model.imageGeneratorConfig?.quality || 'auto',
       promptLanguage: model.imageGeneratorConfig?.promptLanguage,
@@ -256,6 +260,15 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       chatApiMode: model.chatApiMode || 'auto',
       isLocal: model.isLocal,
       maxTokens: model.maxTokens,
+      maxTokensText: String(model.maxTokens || 4096),
+      pricingCurrency: model.pricing?.currency ?? model.budget?.currency ?? 'CNY',
+      inputPrice: model.pricing?.inputPerMillion?.toString() ?? '',
+      outputPrice: model.pricing?.outputPerMillion?.toString() ?? '',
+      perImagePrice: model.pricing?.perImage?.toString() ?? '',
+      perVideoPrice: model.pricing?.perVideo?.toString() ?? '',
+      monthlyBudget: model.budget?.monthly.toString() ?? '',
+      hardBudget: model.budget?.hard ?? false,
+      fallbackModelIds: model.fallbackModelIds ?? [],
       isImageGenerator: model.isImageGenerator || false,
       imageGenType: model.imageGeneratorConfig?.type || 'http',
       imageGenCommand: model.imageGeneratorConfig?.command || '',
@@ -279,6 +292,18 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       return;
     }
 
+    /** 重复配置检测：同地址+同模型名（编辑时排除自身） */
+    const dup = models.find(m =>
+      m.id !== editingId &&
+      m.apiUrl.trim().toLowerCase() === formData.apiUrl.trim().toLowerCase() &&
+      m.modelName.trim() === formData.modelName.trim() &&
+      formData.apiUrl.trim() && formData.modelName.trim()
+    );
+    if (dup) {
+      showWarning('settings.form.duplicateModel', { name: dup.name });
+      return;
+    }
+
     const envMap = parseEnvMap(formData.imageGenEnv);
     const imageGenError = validateImageGeneratorForm(formData, envMap);
     if (imageGenError) {
@@ -298,12 +323,24 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
             formData.imageGenHttpFormat
           );
 
+    const parsedMaxTokens = (() => {
+      const rawText = (formData.maxTokensText ?? String(formData.maxTokens || '')).trim();
+      const num = Number.parseInt(rawText, 10);
+      return Number.isFinite(num) && num >= 1 ? num : 4096;
+    })();
+    const parsedContextWindowTokens = (() => {
+      const rawText = (formData.contextWindowTokensText ?? (formData.contextWindowTokens !== undefined ? String(formData.contextWindowTokens) : '')).trim();
+      if (!rawText) return undefined;
+      const num = Number.parseInt(rawText, 10);
+      return Number.isFinite(num) && num > 0 ? Math.max(1024, num) : undefined;
+    })();
+
     const payload: ModelConfig = {
       ...(editingId ? models.find(m => m.id === editingId) : {}),
       id: editingId || crypto.randomUUID(),
       name: formData.name.trim() || formData.modelName.trim() || formData.imageGenModel.trim() || 'Image tool',
       isChatModel: formData.isChatModel !== false,
-      contextWindowTokens: formData.contextWindowTokens,
+      contextWindowTokens: parsedContextWindowTokens,
       connectionId: formData.connectionId,
       provider: formData.provider,
       apiUrl: formData.apiUrl,
@@ -311,7 +348,20 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       modelName: formData.modelName,
       chatApiMode: formData.chatApiMode,
       isLocal: imageOnlyCli || isLocalChatConfig,
-      maxTokens: formData.maxTokens,
+      maxTokens: parsedMaxTokens,
+      pricing: [formData.inputPrice, formData.outputPrice, formData.perImagePrice, formData.perVideoPrice].some(value => value.trim()) ? {
+        currency: formData.pricingCurrency,
+        inputPerMillion: optionalNonNegative(formData.inputPrice),
+        outputPerMillion: optionalNonNegative(formData.outputPrice),
+        perImage: optionalNonNegative(formData.perImagePrice),
+        perVideo: optionalNonNegative(formData.perVideoPrice),
+      } : undefined,
+      budget: optionalNonNegative(formData.monthlyBudget) ? {
+        monthly: optionalNonNegative(formData.monthlyBudget)!,
+        hard: formData.hardBudget,
+        currency: formData.pricingCurrency,
+      } : undefined,
+      fallbackModelIds: formData.fallbackModelIds.filter(id => id !== editingId),
       isImageGenerator: formData.isImageGenerator,
       imageGeneratorConfig: undefined,
       ...(formData.isImageGenerator
@@ -420,7 +470,7 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
           aria-label={modelBlockExpanded ? t('settings.aria.collapseModel') : t('settings.aria.expandModel')}
           title={modelBlockExpanded ? t('settings.action.collapse') : t('settings.action.expand')}
           onClick={() => setModelBlockExpanded((v) => !v)}
-          className="rounded-lg p-1.5 text-stone-500 transition-colors hover:bg-stone-200/65 hover:text-stone-800 dark:hover:bg-white/10 dark:hover:text-white"
+          className="rounded-lg p-1.5 text-stone-500 dark:text-slate-400 transition-colors hover:bg-stone-200/65 hover:text-stone-800 dark:text-slate-100 dark:hover:bg-white/10 dark:hover:text-white"
         >
           {modelBlockExpanded ? <FiChevronUp size={18} /> : <FiChevronDown size={18} />}
         </button>
@@ -430,11 +480,15 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       {(embedded || modelBlockExpanded) && (
         <div id="settings-models-panel" className="min-h-0">
           {showForm ? (
-            <div className={`${HUB_CARD} space-y-4 text-stone-700 dark:text-stone-200`}>
+            <div className={`${HUB_CARD} space-y-4 text-stone-700 dark:text-slate-200`}>
               {!embedded && <h3 className="text-sm font-bold text-stone-800 dark:text-white">
                 {editingId ? t('settings.form.editTitle') : t('settings.form.addTitle')}
               </h3>}
 
+              <label className={HUB_LABEL}>
+                <span>{label('显示名称（留空自动命名）', 'Display name (optional)')}</span>
+                <input aria-label={label('显示名称（留空自动命名）', 'Display name (optional)')} className={FORM_INPUT_LG} value={formData.name} placeholder="My GPT-4" onChange={e => setFormData({...formData, name:e.target.value})}/>
+              </label>
               <label className={HUB_LABEL}>
                 <span>{label('用途', 'Use for')}</span>
                 <select aria-label={label('用途', 'Use for')} className={FORM_INPUT_LG} value={formData.isChatModel === false ? 'image' : formData.isImageGenerator ? 'both' : 'chat'} onChange={e => setFormData({ ...formData, isChatModel: e.target.value !== 'image', isImageGenerator: e.target.value !== 'chat' })}>
@@ -448,6 +502,13 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
               </div>}
               {formData.isChatModel !== false && <div className="space-y-3">
                 {!selectedConnection && <>
+                <label className={HUB_LABEL}><span>{t('settings.form.chatPreset.pick')}</span>
+                  <select className={FORM_INPUT_LG} value={chatPresetId} onChange={e => handleChatPresetPick(e.target.value as ChatProviderId || '')}>
+                    <option value="">{t('settings.form.chatPreset.pickPh')}</option>
+                    {CHAT_PROVIDER_PRESETS.map(p => <option key={p.id} value={p.id}>{t(p.labelKey)}</option>)}
+                  </select>
+                </label>
+                {chatPresetId && <p role="status" className={HUB_HINT}>{t(getChatProviderPreset(chatPresetId)!.descKey)}</p>}
                 <label className={HUB_LABEL}><span>{t('settings.form.provider')}</span>
                   <select className={FORM_INPUT_LG} value={formData.provider} onChange={e => {
                     const provider = e.target.value as ModelConfig['provider'];
@@ -457,9 +518,48 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                   </select>
                 </label>
                 <label className={HUB_LABEL}><span>{t('settings.form.apiUrl')}</span><input className={FORM_INPUT_LG} value={formData.apiUrl} placeholder="https://api.openai.com/v1" onChange={e => setFormData({...formData, apiUrl:e.target.value})}/></label>
+                {inferredProvider && !selectedConnection && <p role="status" className={HUB_HINT}>{t('settings.form.chatPreset.inferred', { name: t(inferredProvider.labelKey) })}</p>}
                 <label className={HUB_LABEL}><span>{t('settings.form.apiKey')}</span><input type="password" autoComplete="off" className={FORM_INPUT_LG} value={formData.apiKey} onChange={e => setFormData({...formData, apiKey:e.target.value})}/></label>
                 </>}
-                <label className={HUB_LABEL}><span>{t('settings.form.modelName')}</span><input className={FORM_INPUT_LG} value={formData.modelName} placeholder={label('服务提供的模型名称', 'Model ID from your provider')} onChange={e => setFormData({...formData, modelName:e.target.value})}/></label>
+                <label className={HUB_LABEL}><span>{t('settings.form.modelName')}</span>
+                  <input className={FORM_INPUT_LG} value={formData.modelName} list="fetched-chat-models" placeholder={label('服务提供的模型名称', 'Model ID from your provider')} onChange={e => setFormData({...formData, modelName:e.target.value})}/>
+                  <datalist id="fetched-chat-models">
+                    {(fetchedModels.length ? fetchedModels : (chatPresetId && getChatProviderPreset(chatPresetId) && getChatProviderPreset(chatPresetId)!.suggestedModel ? [getChatProviderPreset(chatPresetId)!.suggestedModel] : [])).map(m => <option key={m} value={m} />)}
+                  </datalist>
+                </label>
+                {!selectedConnection && <div className="flex items-center gap-2">
+                  <button type="button" className={HUB_SECONDARY} disabled={fetchingModels || !formData.apiUrl.trim()} onClick={() => void handleFetchModels()}>
+                    {fetchingModels ? t('settings.form.chatTest.fetching') : t('settings.form.chatTest.fetchModels')}
+                  </button>
+                  {fetchMsg && <span role="status" className={"min-w-0 flex-1 truncate text-xs " + (fetchMsg.ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400")}>{fetchMsg.text}</span>}
+                </div>}
+                {fetchedModels.length > 0 && (
+                  <div className="space-y-1.5 rounded-lg border border-stone-300/40 p-2 dark:border-white/10">
+                    <p className={HUB_HINT}>{t('settings.form.pickModelsHint', { total: fetchedModels.length })}</p>
+                    <div className="max-h-40 overflow-y-auto space-y-0.5">
+                      {fetchedModels.map((mid) => (
+                        <label key={mid} className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-xs text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:text-slate-200 dark:hover:bg-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={pickedModels.has(mid)}
+                            onChange={(e) => setPickedModels((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(mid); else next.delete(mid);
+                              return next;
+                            })}
+                          />
+                          <span className="min-w-0 truncate">{mid}</span>
+                          {models.some((m) => m.connectionId === formData.connectionId && m.modelName === mid) && (
+                            <span className="ml-auto shrink-0 text-[9px] text-stone-400 dark:text-slate-500">{t('settings.form.alreadyAdded')}</span>
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                    <button type="button" className={HUB_PRIMARY} disabled={pickedModels.size === 0} onClick={handleAddPickedModels}>
+                      {t('settings.form.addPickedModels', { count: pickedModels.size })}
+                    </button>
+                  </div>
+                )}
               </div>}
               {formData.isImageGenerator && <div className="space-y-3 rounded-lg border border-stone-300/40 p-3 dark:border-white/10">
                 <label className={HUB_LABEL}><span>{label('图片服务', 'Image service')}</span>
@@ -482,9 +582,8 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                 </> : <label className={HUB_LABEL}><span>{t('settings.form.cliCommand')}</span><input className={FORM_INPUT_LG} value={formData.imageGenCommand} onChange={e => setFormData({...formData, imageGenCommand:e.target.value})}/></label>}
               </div>}
               <details className="rounded-lg border border-stone-300/40 p-3 dark:border-white/10">
-                <summary className="cursor-pointer text-xs font-medium">{label('高级设置（可选）', 'Advanced settings (optional)')}</summary>
+                <summary className="cursor-pointer text-xs font-medium text-stone-700 dark:text-slate-300">{label('高级设置（可选）', 'Advanced settings (optional)')}</summary>
                 <div className="mt-3 space-y-3">
-                  <label className={HUB_LABEL}><span>{label('显示名称（留空自动命名）', 'Display name (optional)')}</span><input className={FORM_INPUT_LG} value={formData.name} placeholder="My GPT-4" onChange={e => setFormData({...formData, name:e.target.value})}/></label>
                   {formData.isChatModel !== false && <>
                     {!selectedConnection && <label className={HUB_LABEL}>
                       <span>{t('settings.form.chatApiMode')}</span>
@@ -499,19 +598,93 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                           : t('settings.form.chatApiModeHint')}
                       </span>
                     </label>}
-                    <label className={HUB_LABEL}><span>{label('最大输出长度（token）', 'Maximum output tokens')}</span><input type="number" min="1" className={FORM_INPUT_LG} value={formData.maxTokens} onChange={e => setFormData({...formData, maxTokens:Math.max(1, Number(e.target.value) || 4096)})}/></label>
-                    <label className={HUB_LABEL}><span>{label('上下文容量（token，留空自动识别）', 'Context tokens (blank: auto detect)')}</span><input type="number" min="1024" className={FORM_INPUT_LG} value={formData.contextWindowTokens ?? ''} onChange={e => setFormData({...formData, contextWindowTokens:e.target.value ? Math.max(1024, Number(e.target.value)) : undefined})}/></label>
+                    <label className={HUB_LABEL}>
+                      <span>{label('最大输出长度（token）', 'Maximum output tokens')}</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className={FORM_INPUT_LG}
+                        value={formData.maxTokensText ?? String(formData.maxTokens)}
+                        onChange={e => {
+                          const digits = e.target.value.replace(/[^\d]/g, '');
+                          const parsed = Number.parseInt(digits, 10);
+                          setFormData({
+                            ...formData,
+                            maxTokensText: digits,
+                            maxTokens: Number.isFinite(parsed) && parsed >= 1 ? parsed : formData.maxTokens,
+                          });
+                        }}
+                        onBlur={() => {
+                          const parsed = Number.parseInt((formData.maxTokensText ?? '').trim(), 10);
+                          const normalized = Number.isFinite(parsed) && parsed >= 1 ? parsed : 4096;
+                          setFormData(prev => ({ ...prev, maxTokens: normalized, maxTokensText: String(normalized) }));
+                        }}
+                      />
+                    </label>
+                    <label className={HUB_LABEL}>
+                      <span>{label('上下文容量（token，留空自动识别）', 'Context tokens (blank: auto detect)')}</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder={label('例如 128000', 'e.g. 128000')}
+                        className={FORM_INPUT_LG}
+                        value={formData.contextWindowTokensText ?? (formData.contextWindowTokens !== undefined ? String(formData.contextWindowTokens) : '')}
+                        onChange={e => {
+                          const digits = e.target.value.replace(/[^\d]/g, '');
+                          const parsed = Number.parseInt(digits, 10);
+                          setFormData({
+                            ...formData,
+                            contextWindowTokensText: digits,
+                            contextWindowTokens: digits && Number.isFinite(parsed) ? parsed : undefined,
+                          });
+                        }}
+                        onBlur={() => {
+                          const raw = (formData.contextWindowTokensText ?? '').trim();
+                          if (!raw) {
+                            setFormData(prev => ({ ...prev, contextWindowTokens: undefined, contextWindowTokensText: '' }));
+                            return;
+                          }
+                          const parsed = Number.parseInt(raw, 10);
+                          const normalized = Number.isFinite(parsed) && parsed > 0 ? Math.max(1024, parsed) : undefined;
+                          setFormData(prev => ({
+                            ...prev,
+                            contextWindowTokens: normalized,
+                            contextWindowTokensText: normalized !== undefined ? String(normalized) : '',
+                          }));
+                        }}
+                      />
+                    </label>
+                    <details className="rounded-lg border border-stone-200 p-3 dark:border-slate-700">
+                      <summary className="cursor-pointer text-xs font-medium text-stone-700 dark:text-slate-300">{label('价格、预算与安全降级', 'Pricing, budget & safe fallback')}</summary>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        <label className={HUB_LABEL}><span>{label('币种', 'Currency')}</span><select className={FORM_INPUT_LG} value={formData.pricingCurrency} onChange={e => setFormData({...formData, pricingCurrency:e.target.value})}>{['CNY','USD','EUR','JPY'].map(currency => <option key={currency}>{currency}</option>)}</select></label>
+                        <label className={HUB_LABEL}><span>{label('月度预算（留空不限）', 'Monthly budget (blank: unlimited)')}</span><input aria-label={label('月度预算', 'Monthly budget')} type="number" min="0" step="0.01" className={FORM_INPUT_LG} value={formData.monthlyBudget} onChange={e => setFormData({...formData, monthlyBudget:e.target.value})}/></label>
+                        <label className={HUB_LABEL}><span>{label('输入价格 / 百万 token', 'Input price / million tokens')}</span><input type="number" min="0" step="any" className={FORM_INPUT_LG} value={formData.inputPrice} onChange={e => setFormData({...formData, inputPrice:e.target.value})}/></label>
+                        <label className={HUB_LABEL}><span>{label('输出价格 / 百万 token', 'Output price / million tokens')}</span><input type="number" min="0" step="any" className={FORM_INPUT_LG} value={formData.outputPrice} onChange={e => setFormData({...formData, outputPrice:e.target.value})}/></label>
+                        {formData.isImageGenerator ? <label className={HUB_LABEL}><span>{label('每张图片估算价格', 'Estimated price per image')}</span><input type="number" min="0" step="any" className={FORM_INPUT_LG} value={formData.perImagePrice} onChange={e => setFormData({...formData, perImagePrice:e.target.value})}/></label> : null}
+                      </div>
+                      <label className="mt-3 flex items-center gap-2 text-xs text-stone-600 dark:text-slate-300"><input type="checkbox" checked={formData.hardBudget} onChange={e => setFormData({...formData, hardBudget:e.target.checked})}/>{label('达到月度估算预算后停止提交（硬预算）', 'Stop submissions at the estimated monthly budget (hard limit)')}</label>
+                      <p className="mt-2 text-[11px] leading-relaxed text-stone-500 dark:text-slate-400">{label('费用仅为估算。硬预算下，未配置价格的远端模型不会按零成本放行。', 'Costs are estimates. Remote models without pricing are not treated as free under a hard budget.')}</p>
+                      <div className="mt-3">
+                        <p className="text-xs font-medium">{label('备用模型（按勾选顺序尝试）', 'Fallback models (try in selection order)')}</p>
+                        <div className="mt-2 max-h-36 space-y-1 overflow-auto rounded-lg border border-stone-200 p-2 dark:border-slate-700">
+                          {models.filter(model => model.id !== editingId && model.isChatModel !== false).map(model => <label key={model.id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={formData.fallbackModelIds.includes(model.id)} onChange={e => setFormData({...formData, fallbackModelIds:e.target.checked ? [...formData.fallbackModelIds, model.id] : formData.fallbackModelIds.filter(id => id !== model.id)})}/><span className="truncate">{model.name}</span></label>)}
+                        </div>
+                        {formData.fallbackModelIds.length ? <p className="mt-1 break-words text-[11px] text-stone-500 dark:text-slate-400">{formData.fallbackModelIds.map((id, index) => `${index + 1}. ${models.find(model => model.id === id)?.name ?? id}`).join(' → ')}</p> : null}
+                        <p className="mt-1 text-[11px] text-stone-500 dark:text-slate-400">{label('仅在尚未输出任何内容且遇到限流、明确网关故障或无法连接时切换；认证、参数、超时和已输出断流不自动重发。', 'Fallback only before any output for rate limits, explicit gateway failures or unreachable services; never for auth, parameters, timeouts or interrupted output.')}</p>
+                      </div>
+                    </details>
                   </>}
                   {formData.isImageGenerator && <>
                     {formData.imageGenType === 'cli' && <label className={HUB_LABEL}><span>{label('脚本提示词语言', 'Script prompt language')}</span><select className={FORM_INPUT_LG} value={formData.promptLanguage || ''} onChange={e => setFormData({...formData, promptLanguage:(e.target.value || undefined) as EditingFormData['promptLanguage']})}><option value="">{label('自动识别 SD 脚本', 'Detect SD scripts')}</option><option value="auto">{label('保留原始语言', 'Keep original language')}</option><option value="en">{label('转换为英文', 'Translate to English')}</option></select></label>}
-                    {formData.imageGenType === 'http' ? <label className={HUB_LABEL}><span>{t('settings.form.responseFormat')}</span><select className={FORM_INPUT_LG} value={formData.imageGenHttpFormat} onChange={e => setFormData({...formData, imageGenHttpFormat:e.target.value as EditingFormData['imageGenHttpFormat']})}>{['auto','sdwebui','ollama','openai_images','raw'].map(value => <option key={value} value={value}>{value}</option>)}</select></label> : <label className={HUB_LABEL}><span>{t('settings.form.cliArgs')}</span><textarea rows={4} className={FORM_INPUT_LG} value={formData.imageGenCliArgLines} onChange={e => setFormData({...formData, imageGenCliArgLines:e.target.value})}/><span className="text-stone-500">{label('每行一个参数；留空时脚本通过 MYAGENT_PROMPT 和 MYAGENT_OUTPUT_PATH 环境变量读写。', 'One argument per line; scripts may instead use MYAGENT_PROMPT and MYAGENT_OUTPUT_PATH.')}</span></label>}
+                    {formData.imageGenType === 'http' ? <label className={HUB_LABEL}><span>{t('settings.form.responseFormat')}</span><select className={FORM_INPUT_LG} value={formData.imageGenHttpFormat} onChange={e => setFormData({...formData, imageGenHttpFormat:e.target.value as EditingFormData['imageGenHttpFormat']})}>{['auto','sdwebui','ollama','openai_images','raw'].map(value => <option key={value} value={value}>{value}</option>)}</select></label> : <label className={HUB_LABEL}><span>{t('settings.form.cliArgs')}</span><textarea rows={4} className={FORM_INPUT_LG} value={formData.imageGenCliArgLines} onChange={e => setFormData({...formData, imageGenCliArgLines:e.target.value})}/><span className="text-stone-500 dark:text-slate-400">{label('每行一个参数；留空时脚本通过 MYAGENT_PROMPT 和 MYAGENT_OUTPUT_PATH 环境变量读写。', 'One argument per line; scripts may instead use MYAGENT_PROMPT and MYAGENT_OUTPUT_PATH.')}</span></label>}
                     {resolvedImageProvider === 'openai-images' && <label className={HUB_LABEL}><span>{label('画质', 'Quality')}</span><select className={FORM_INPUT_LG} value={formData.imageQuality} onChange={e => setFormData({...formData, imageQuality:e.target.value as EditingFormData['imageQuality']})}>{['auto','low','medium','high'].map(value => <option key={value}>{value}</option>)}</select></label>}
                     <label className={HUB_LABEL}><span>{label('自定义环境变量 / 请求头', 'Custom environment / headers')}</span><textarea rows={4} className={FORM_INPUT_LG} value={formData.imageGenEnv} onChange={e => setFormData({...formData, imageGenEnv:e.target.value})}/></label>
                   </>}
                 </div>
               </details>
 
-              {formData.isChatModel !== false && <div className="space-y-2 rounded-xl border border-stone-300 p-3 dark:border-slate-700"><p className="text-xs text-stone-500 dark:text-slate-400">{label('连接成功只代表一次简单请求。完整诊断会分别检查多轮历史、流式结束和原生工具；图片理解单独测试。','A simple request cannot verify the full chat path. Diagnose history, stream completion and native tools separately.')}</p><div className="flex gap-2"><button type="button" disabled={diagnosing||!formData.modelName} className="rounded-lg bg-primary-500/10 px-3 py-2 text-xs text-primary-600 disabled:opacity-40" onClick={()=>void handleDiagnostics()}>{diagnosing?label('诊断中…','Diagnosing…'):label('诊断对话链路','Diagnose chat')}</button><button type="button" disabled={diagnosing||!formData.modelName} className="rounded-lg px-3 py-2 text-xs disabled:opacity-40" onClick={()=>void handleDiagnostics(true)}>{label('测试图片理解','Test vision')}</button></div>{diagnostic&&diagnostic.checks.map(check=><div key={check.kind} className="text-xs"><span className={check.status==='verified'?'text-emerald-600':'text-amber-600'}>{check.kind}: {check.status==='verified'?label('通过','Passed'):label('未通过','Failed')}</span>{check.detail&&<p className="mt-1 break-words text-stone-500">{check.detail}</p>}</div>)}</div>}
+              {formData.isChatModel !== false && <div className="space-y-2 rounded-xl border border-stone-300 p-3 dark:border-slate-700"><p className="text-xs text-stone-500 dark:text-slate-400">{label('连接成功只代表一次简单请求。完整诊断会分别检查多轮历史、流式结束和原生工具；图片理解单独测试。','A simple request cannot verify the full chat path. Diagnose history, stream completion and native tools separately.')}</p><div className="flex gap-2"><button type="button" disabled={diagnosing||!formData.modelName} className="rounded-lg bg-primary-500/10 px-3 py-2 text-xs text-primary-600 disabled:opacity-40" onClick={()=>void handleDiagnostics()}>{diagnosing?label('诊断中…','Diagnosing…'):label('诊断对话链路','Diagnose chat')}</button><button type="button" disabled={diagnosing||!formData.modelName} className="rounded-lg px-3 py-2 text-xs disabled:opacity-40" onClick={()=>void handleDiagnostics(true)}>{label('测试图片理解','Test vision')}</button></div>{diagnostic&&diagnostic.checks.map(check=><div key={check.kind} className="text-xs"><span className={check.status==='verified'?'text-emerald-600':'text-amber-600'}>{check.kind}: {check.status==='verified'?label('通过','Passed'):label('未通过','Failed')}</span>{check.detail&&<p className="mt-1 break-words text-stone-500 dark:text-slate-400">{check.detail}</p>}</div>)}</div>}
               <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-stone-200 bg-stone-50 py-3 dark:border-slate-700 dark:bg-slate-900">
                 {canTestRemoteChat && (
                   <button
@@ -560,14 +733,47 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="max-w-full truncate text-xs font-semibold text-stone-800 dark:text-white">
-                            {model.name}
-                          </span>
+                          {quickRenameId === model.id ? (
+                            <div className="flex min-w-0 flex-1 items-center gap-1">
+                              <input
+                                autoFocus
+                                aria-label={`${label('快速重命名', 'Quick rename')} ${model.name}`}
+                                className="h-7 min-w-0 flex-1 rounded-md border border-primary-400 bg-white px-2 text-xs text-stone-800 outline-none focus:ring-2 focus:ring-primary-500/30 dark:bg-slate-950 dark:text-slate-100"
+                                value={quickRenameValue}
+                                onChange={(event) => setQuickRenameValue(event.target.value)}
+                                onBlur={() => commitQuickRename(model)}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    commitQuickRename(model);
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    quickRenameCancelRef.current = true;
+                                    setQuickRenameId(null);
+                                  }
+                                }}
+                              />
+                              <button type="button" className={`${HUB_ICON} !h-7 !w-7 text-emerald-600`} title={label('保存名称', 'Save name')} aria-label={label('保存名称', 'Save name')} onMouseDown={(event) => event.preventDefault()} onClick={() => commitQuickRename(model)}><FiCheck size={12} /></button>
+                              <button type="button" className={`${HUB_ICON} !h-7 !w-7`} title={label('取消重命名', 'Cancel rename')} aria-label={label('取消重命名', 'Cancel rename')} onMouseDown={(event) => event.preventDefault()} onClick={() => { quickRenameCancelRef.current = true; setQuickRenameId(null); }}><FiX size={12} /></button>
+                            </div>
+                          ) : (
+                            <>
+                              <button type="button" className="max-w-full truncate rounded px-0.5 text-left text-xs font-semibold text-stone-800 hover:text-primary-700 dark:text-white dark:hover:text-primary-300" title={label('点击名称快速重命名', 'Click name to rename')} onClick={() => startQuickRename(model)}>
+                                {model.name}
+                              </button>
+                              <button type="button" className={`${HUB_ICON} !h-6 !w-6 shrink-0`} title={label('快速重命名', 'Quick rename')} aria-label={label('快速重命名', 'Quick rename')} onClick={() => startQuickRename(model)}><FiType size={11} /></button>
+                            </>
+                          )}
                           {model.isChatModel !== false && <span className={HUB_BADGE}>{label('对话', 'Chat')}</span>}
                           {model.id === activeModelId && <span className="rounded-md bg-primary-500/10 px-1.5 py-0.5 text-[10px] text-primary-700 dark:text-primary-300">{label('当前', 'Current')}</span>}
                           {model.isImageGenerator && (
                             <span className={HUB_BADGE}>
                               {t('settings.badge.imageGen')}
+                            </span>
+                          )}
+                          {model.isVideoGenerator && (
+                            <span className={HUB_BADGE}>
+                              {t('settings.badge.video')}
                             </span>
                           )}
                           {model.isLocal && (
@@ -636,10 +842,14 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                         className={FORM_INPUT_LG}
                       >
                         <option value="">{t('settings.imageGenModelAuto')}</option>
-                        {imageGenCandidates.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}{m.modelName ? `（${m.modelName}）` : ''}
-                          </option>
+                        {buildVendorEntries(imageGenCandidates, connections, (k) => t(k)).map((v) => (
+                          <optgroup key={v.key} label={v.label}>
+                            {v.models.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name}{m.modelName ? `（${m.modelName}）` : ''}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
                       </select>
                       <p className={`${HUB_HINT} break-words`}>
@@ -649,37 +859,6 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                   </div>
                 );
               })()}
-              {models.some(m => m.isChatModel !== false) ? (
-                <details className="border-t border-stone-300/38 px-3 pb-3 pt-2.5 dark:border-white/10">
-                  <summary className="mb-2 cursor-pointer text-xs font-medium text-stone-600 dark:text-gray-400">
-                    {t('settings.routing.title')} · {label('高级', 'Advanced')}
-                  </summary>
-                  <p className="mb-2 text-[10px] leading-relaxed text-stone-500 dark:text-slate-500">
-                    {t('settings.routing.hint')}
-                  </p>
-                  <div className="space-y-2">
-                    {effectiveRoutingRules.map((rule) => (
-                      <div key={rule.id} className="space-y-1">
-                        <div className="text-[10px] text-stone-600 dark:text-slate-400">
-                          {rule.description}
-                        </div>
-                        <select
-                          value={rule.preferModelId || ''}
-                          onChange={(e) => updateRoutingPrefer(rule.id, e.target.value)}
-                          className={FORM_INPUT_LG}
-                        >
-                          <option value="">{t('settings.routing.none')}</option>
-                          {models.filter(m => m.isChatModel !== false).map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
             </>
           )}
         </div>

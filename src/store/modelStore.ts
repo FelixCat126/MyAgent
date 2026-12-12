@@ -5,6 +5,7 @@ import { ModelConfig, type ChatApiMode } from '../types';
 import { resolveChatApiMode } from '../utils/chatApiMode';
 import { PERSIST_KEYS } from '../utils/persistKeys';
 import { zustandPersistJson } from '../utils/zustandFileStorage';
+import { normalizeRoutingPrivacyMode } from '../features/routing/privacyPolicy';
 
 /**
  * 判断一个模型是否配置了可用的生图工具（HTTP endpoint 或 CLI command）。
@@ -35,12 +36,16 @@ interface ModelStore {
   activeModelId: string | null;
   /** 独立生图模型 ID；null = 自动选择第一个可用的生图模型（向后兼容） */
   imageGenModelId: string | null;
+  /** 默认本机模型是否已注入过（true 后用户删光不再自动回填） */
+  defaultModelsSeeded: boolean;
   /**
    * 路由规则（v3 持久化）：按数组顺序求值，首条命中即生效；落选回 activeModelId。
    * 内置三条：长上下文走便宜模型、含代码走代码模型、含图片走 vision 模型。
    * 用户可在 settings 编辑（v1 不做 UI，先用 defaultModels 占位）。
    */
   routingRules: import('../agent/modelRouting').RoutingRule[];
+  routingPrivacyMode: import('../features/routing/privacyPolicy').RoutingPrivacyMode;
+  evaluationMinPassRate: number;
 
   // Actions
   addModel: (config: ModelConfig) => void;
@@ -54,6 +59,8 @@ interface ModelStore {
   getEffectiveImageGenModel: () => ModelConfig | undefined;
   /** 设置路由规则（v1 仅支持整组覆盖；UI 接入后再加 add/remove/toggle） */
   setRoutingRules: (rules: import('../agent/modelRouting').RoutingRule[]) => void;
+  setRoutingPrivacyMode: (mode: import('../features/routing/privacyPolicy').RoutingPrivacyMode) => void;
+  setEvaluationMinPassRate: (value: number) => void;
 }
 
 // 默认 Ollama 模型配置
@@ -101,16 +108,22 @@ export const useModelStore = create<ModelStore>()(
       pendingConnectionMigrationIds: [],
       activeModelId: null,
       imageGenModelId: null,
+      defaultModelsSeeded: false,
       routingRules: [],
+      routingPrivacyMode: 'allow-cloud',
+      evaluationMinPassRate: 0,
 
       initializeDefaultModels: () => {
         const { models } = get();
-        /** 远端/桌面均需：只要列表为空就补默认本机候选，避免因「曾初始化后又删光」永远无法选模型 */
+        /** 仅首次启动（从未注入过）补默认本机候选；用户主动删光后保持空列表，
+         *  不再自动回填——避免「删除的选项反复自动出现」 */
         if (models.length > 0) return;
+        if (get().defaultModelsSeeded) return;
 
         set({
           models: defaultOllamaModels,
           activeModelId: defaultOllamaModels[0]?.id || null,
+          defaultModelsSeeded: true,
         });
       },
 
@@ -174,14 +187,16 @@ export const useModelStore = create<ModelStore>()(
       },
 
       setRoutingRules: (rules) => set({ routingRules: rules }),
+      setRoutingPrivacyMode: (routingPrivacyMode) => set({ routingPrivacyMode }),
+      setEvaluationMinPassRate: (value) => set({ evaluationMinPassRate: Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0 }),
     }),
     {
       name: PERSIST_KEYS.model,
       storage: zustandPersistJson,
-      version: 3,
+      version: 4,
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<ModelStore>;
-        return {...current,...saved,connectionMigrationVersion:saved.connectionMigrationVersion ?? 0,pendingConnectionMigrationIds:Array.isArray(saved.pendingConnectionMigrationIds)?saved.pendingConnectionMigrationIds:[]};
+        return {...current,...saved,connectionMigrationVersion:saved.connectionMigrationVersion ?? 0,pendingConnectionMigrationIds:Array.isArray(saved.pendingConnectionMigrationIds)?saved.pendingConnectionMigrationIds:[],routingPrivacyMode:normalizeRoutingPrivacyMode(saved.routingPrivacyMode),evaluationMinPassRate:typeof saved.evaluationMinPassRate==='number'&&Number.isFinite(saved.evaluationMinPassRate)?Math.min(1,Math.max(0,saved.evaluationMinPassRate)):0};
       },
       migrate: (persistedState, fromVersion) => {
         const state = persistedState as {
@@ -196,6 +211,10 @@ export const useModelStore = create<ModelStore>()(
         /** v2 → v3: 路由规则上线；老数据 routingRules=[]，由调用方在首次请求时按 BUILTIN_ROUTING_RULES 兜底 */
         if (fromVersion < 3) {
           (state as { routingRules?: unknown }).routingRules = [];
+        }
+        if (fromVersion < 4) {
+          (state as { routingPrivacyMode?: unknown }).routingPrivacyMode = 'allow-cloud';
+          (state as { evaluationMinPassRate?: unknown }).evaluationMinPassRate = 0;
         }
         return state;
       },

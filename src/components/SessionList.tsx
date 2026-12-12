@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useChatStore } from '../store/chatStore';
 import { ChatSession } from '../types';
 import { filterSessionsByQuery } from '../utils/sessionFilter';
+import { hasActiveVideoForSession } from '../chat/videoGenAssist';
 import { FiTrash2, FiEdit2, FiSearch, FiDownload, FiImage, FiLoader } from 'react-icons/fi';
 import { useI18n } from '../hooks/useI18n';
 import { useResolvedTheme } from '../hooks/useResolvedTheme';
@@ -29,6 +30,25 @@ const SessionList: React.FC = () => {
 
   const filtered = useMemo(() => filterSessionsByQuery(sessions, search), [sessions, search]);
 
+  /** B2: 统一忙碌徽章——视频任务 Map 非响应式，轮询 500ms 汇入（生图走消息的 imageGenProgress） */
+  const [videoBusyIds, setVideoBusyIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const tick = () => {
+      const ids = new Set(sessions.filter((s) => hasActiveVideoForSession(s.id)).map((s) => s.id));
+      setVideoBusyIds((prev) => (prev.size === ids.size && [...ids].every((x) => prev.has(x)) ? prev : ids));
+    };
+    tick();
+    const tid = window.setInterval(tick, 500);
+    return () => window.clearInterval(tid);
+  }, [sessions]);
+  const imageBusyIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of sessions) {
+      if (s.messages.some((m) => m.imageGenProgress)) ids.add(s.id);
+    }
+    return ids;
+  }, [sessions]);
+
   const exportAllJson = async () => {
     const raw = JSON.stringify(
       { exportedAt: new Date().toISOString(), sessions },
@@ -53,7 +73,17 @@ const SessionList: React.FC = () => {
       if (!ok) return;
       const latest = useChatStore.getState();
       if (latest.isLoadingSession(sessionId) || latest.isCompressingSession(sessionId)) showWarning('chat.anotherConversationBusy');
-      else deleteSession(sessionId);
+      else {
+        const snapshot = useChatStore.getState().sessions.find((s) => s.id === sessionId);
+        deleteSession(sessionId);
+        if (snapshot) {
+          /** 独立撤销横幅（不是二次确认）：上报快照给 App，顶部出现「撤销」按钮 */
+          (window as { electron?: { log?: (p: unknown) => void } }).electron?.log?.({ level: 'info', msg: 'undo.dispatch', fields: { snapshotId: snapshot.id } });
+          window.dispatchEvent(new CustomEvent('myagent-session-deleted', {
+            detail: { snapshotId: snapshot.id, title: snapshot.title, snapshot },
+          }));
+        }
+      }
     });
   };
 
@@ -142,7 +172,15 @@ const SessionList: React.FC = () => {
           key={session.id}
           data-testid={`conversation-row-${session.id}`}
           onClick={() => {
-            if (editingId !== session.id) switchSession(session.id);
+            if (editingId !== session.id) {
+              switchSession(session.id);
+              /** C1: 搜索态下点击——定位到首条命中消息（ChatWindow 监听滚动高亮） */
+              if (search.trim()) {
+                const q = search.trim().toLowerCase();
+                const hit = [...session.messages].reverse().find((m) => m.content?.toLowerCase().includes(q));
+                if (hit) window.dispatchEvent(new CustomEvent('myagent-locate-message', { detail: { messageId: hit.id, query: q } }));
+              }
+            }
           }}
           className={`px-4 py-3 rounded-xl cursor-pointer transition-all ${
             currentSessionId === session.id
@@ -177,6 +215,19 @@ const SessionList: React.FC = () => {
                   </h3>
                 </div>
               )}
+              {(() => {
+                /** C1: 搜索态显示命中条数与首条摘要 */
+                const q = search.trim().toLowerCase();
+                if (!q) return null;
+                const hits = session.messages.filter((m) => m.content?.toLowerCase().includes(q));
+                if (!hits.length) return null;
+                const first = (hits[0].content ?? '').slice(0, 42);
+                return (
+                  <p className="mt-1 truncate text-[10px] text-primary-600 dark:text-primary-400">
+                    {t('sessionList.hitCount', { count: hits.length })} · {first}…
+                  </p>
+                );
+              })()}
               <p
                 className="mt-1.5 truncate whitespace-nowrap text-xs font-medium text-stone-500 dark:text-slate-500"
                 title={formatDateTime(session.updatedAt, locale)}
@@ -191,7 +242,10 @@ const SessionList: React.FC = () => {
                 return <div className="flex flex-shrink-0" />;
               }
               const isCurrent = currentSessionId === session.id;
-              const isLoading = loadingSessionIds.has(session.id);
+              const isLoading =
+                loadingSessionIds.has(session.id) ||
+                videoBusyIds.has(session.id) ||
+                imageBusyIds.has(session.id);
               /** 完成亮点：非选中 + 未读才显示；选中不显示 */
               const showDot = !isCurrent && !isLoading && session.unreadAssistantReply;
               /** 统一槽位：固定 28px 方块，内含 13px 图标，间距统一 gap-0.5(2px) */

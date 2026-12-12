@@ -24,10 +24,11 @@ import { useMainWindowFocused } from '@/hooks/useMainWindowFocused';
 import { useSystemTtsAvailable } from '@/hooks/useSystemTtsAvailable';
 import { speakText } from '@/utils/speakText';
 import { StreamingSpeechReader } from '@/utils/streamingSpeech';
-import { sessionToHtml, sessionToMarkdown } from '../utils/exportChat';
+import { exportChatSessionFile } from './ChatWindow/hooks/useChatExport';
 import { effectiveWebEnabled } from '../utils/chatModelPolicy';
 import { getActiveMessages, getSiblingNav } from '../utils/branchTree';
 import { resolveSendModel } from '../agent/resolveSendModel';
+import { rolePackRouteKind } from '../chat/rolePackContext';
 import { newRequestId, rendererLogger } from '../utils/logger';
 import {
   agentBrowserClose,
@@ -72,6 +73,10 @@ import { registerRuntimeTaskExecutor } from '../features/personal/runtimeDispatc
 import { executeDispatchedRuntimeTask } from '../features/personal/runtimeExecution';
 import { createSessionTask, cancelSessionTask, sessionTask } from '../features/runtime/taskBridge';
 import { useSessionComposerDrafts } from '../features/personal/useSessionComposerDrafts';
+import { resolveModelConnection } from '../store/connectionStore';
+import { usePromptTemplateComposerStore, type PromptTemplateSendBinding } from '../features/templates/composer';
+
+const ComparisonPanel = React.lazy(() => import('../features/compare/ComparisonPanel').then((module) => ({ default: module.ComparisonPanel })));
 
 /** 单个附件上限：超大文件一次性读入渲染进程并跨 IPC 复制，会卡死或撑爆内存 */
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -102,10 +107,11 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
   const isCompressingCurrent =
     !!currentSessionId && compressingSessionIds.has(currentSessionId);
   const isSessionBusy = isCurrentSessionLoading || isCompressingCurrent;
-  const { getActiveModel, models, routingRules } = useModelStore();
+  const { getActiveModel, models, routingRules, routingPrivacyMode } = useModelStore();
 
   // ===== 局部 state（保持原顺序） =====
   const [input, setInput] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   /** 流式、生图进度、检索提示按会话各存一份；界面只展示当前会话 */
   const { runUi, patchRunUi, clearVectorRagStatuses, pruneRunUi } = useSessionRunUi();
@@ -161,9 +167,11 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         history,
         userText,
         hasImages,
+        privacyMode: routingPrivacyMode,
+        kind: rolePackRouteKind(currentSession?.rolePackIds, userText, false),
       });
     },
-    [getActiveModel, models, routingRules]
+    [getActiveModel, models, routingRules, routingPrivacyMode, currentSession?.rolePackIds]
   );
 
   // ===== 业务逻辑 =====
@@ -387,6 +395,22 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
     return () => window.clearTimeout(tid);
   }, [currentSessionId, vectorRagStatus, patchRunUi]);
 
+  /** C1: 会话列表搜索点击 → 滚动到命中消息并闪烁高亮 */
+  const [locateMessageId, setLocateMessageId] = useState<string | null>(null);
+  useEffect(() => {
+    const onLocate = (e: Event) => {
+      const detail = (e as CustomEvent<{ messageId: string }>).detail;
+      if (!detail?.messageId) return;
+      setLocateMessageId(detail.messageId);
+      requestAnimationFrame(() => {
+        document.querySelector(`[data-message-id="${detail.messageId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+      window.setTimeout(() => setLocateMessageId(null), 2400);
+    };
+    window.addEventListener('myagent-locate-message', onLocate);
+    return () => window.removeEventListener('myagent-locate-message', onLocate);
+  }, []);
+
   useEffect(() => {
     const api = typeof window !== 'undefined' ? window.electron : undefined;
     if (!api?.onMessage) return;
@@ -407,6 +431,9 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
   // ===== 编辑 / 选择 / 导出 / 拖拽 / 输入 / 发送 / 停止 =====
   const stopSessionWork = useCallback((sessionId: string) => {
     cancelReplyRun(sessionId);
+    const legalTasks = useChatStore.getState().sessions.find((session) => session.id === sessionId)?.messages
+      .filter((message) => message.meta?.legalIntake?.status === 'running' && message.meta.legalIntake.taskId !== 'pending') ?? [];
+    for (const message of legalTasks) void window.electron.runtimeCancelTask(message.meta!.legalIntake!.taskId).catch(() => undefined);
     cancelVideoForSession(sessionId);
     void cancelSessionTask(sessionId).catch((error) => console.error('[Cancel task]', error));
     const refs = streamRefs.refsFor(sessionId);
@@ -426,7 +453,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
     }
     if (ownsStream) {
       /** 订阅返回的函数只中止本会话的流；其他会话的并行流不受影响 */
-      refs.streamUnsubRef.current?.();
+      refs.streamUnsubRef.current?.('user-stop');
       refs.streamUnsubRef.current = null;
       patchRunUi(sessionId, { isStreaming: false });
       refs.streamingSessionIdRef.current = null;
@@ -471,43 +498,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
     });
   };
 
-  const handleExport = async (kind: 'md' | 'html' | 'zip') => {
-    if (!currentSession) return;
-    const safe = (currentSession.title || 'export').replace(/[\\/:"*?<>|]/g, '_');
-    if (kind === 'zip') {
-      const result = await window.electron.exportSession({
-        sessionId: currentSession.id,
-        defaultName: safe,
-        session: {
-          id: currentSession.id,
-          title: currentSession.title,
-          createdAt: currentSession.createdAt,
-          updatedAt: currentSession.updatedAt,
-          messages: currentSession.messages,
-          activeLeafId: currentSession.activeLeafId ?? null,
-        },
-      });
-      if (!result.ok) {
-        if (result.canceled) return;
-        showError('chat.export.zipFailed', { detail: result.error });
-        return;
-      }
-      if (result.warnings.length > 0) {
-        showWarning('chat.export.zipPartial', { count: result.warnings.length });
-      }
-      return;
-    }
-    const content = kind === 'md' ? sessionToMarkdown(currentSession) : sessionToHtml(currentSession);
-    const ext = kind === 'md' ? 'md' : 'html';
-    await window.electron.saveTextFile({
-      defaultName: `${safe}.${ext}`,
-      content,
-      filters:
-        kind === 'md'
-          ? [{ name: 'Markdown', extensions: ['md'] }]
-          : [{ name: 'HTML', extensions: ['html', 'htm'] }],
-    });
-  };
+  const handleExport = (kind: 'md' | 'html' | 'zip') => exportChatSessionFile(currentSession, kind);
 
   const handleRegenerate = async (assistantMessage: Message) => {
     if (!currentSessionId || !currentSession || isSessionBusy) return;
@@ -573,7 +564,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
     switchBranch(currentSessionId, next);
   };
 
-  const handleSend = async () => {
+  const handleSend = async (templateBinding?: PromptTemplateSendBinding) => {
     if ((!input.trim() && attachments.attachments.length === 0) || !currentSessionId) return;
 
     cancelVoiceReply();
@@ -630,7 +621,13 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
       const att = t('chat.attachment');
       const textContent = draftText || (uploadedFiles.length > 0 ? att : '');
       const hasImages = uploadedFiles.some((f) => f.type?.startsWith('image/'));
-      const activeModel = pickModelForTurn(messages, textContent, hasImages);
+      const boundModel = templateBinding?.modelId ? models.find((model) => model.id === templateBinding.modelId && model.isChatModel !== false) : undefined;
+      if (templateBinding?.modelId && !boundModel) {
+        showError('common.operationFailed', { detail: uiLocale === 'en' ? 'The template-bound model no longer exists.' : '模板绑定的模型已不存在，请重新选择。' });
+        clearLoadingForSession(sendSessionId);
+        return;
+      }
+      const activeModel = boundModel ? resolveModelConnection(boundModel) : pickModelForTurn(messages, textContent, hasImages);
       if (!activeModel) {
         showWarning('chat.configureModel');
         clearLoadingForSession(sendSessionId);
@@ -652,6 +649,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         : webSearchEnabled;
 
       composerDrafts.clearDraft(sendSessionId);
+      usePromptTemplateComposerStore.getState().setBinding(sendSessionId, null);
       if (useChatStore.getState().currentSessionId === sendSessionId) {
         setInput('');
         attachments.clearAttachments();
@@ -663,6 +661,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         textContent,
         files: uploadedFiles.length > 0 ? uploadedFiles : undefined,
         model: activeModel,
+        templateBinding,
         locale: uiLocale === 'en' ? 'en' : 'zh',
         summaryTitle: t('chat.contextSummaryTitle'),
         webEnabled: webOn,
@@ -816,6 +815,8 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         onCancelSelection={selection.cancelSelection}
         onStartSelection={() => selection.startSelection()}
         onExport={handleExport}
+        onCompare={() => setCompareOpen(true)}
+        compareLabel={uiLocale === 'en' ? 'Compare models' : '多模型对比'}
         selectedCountLabel={t('chat.selectedCount', { count: selection.selectedMessageIds.size })}
         deleteSelectedLabel={t('chat.deleteSelected')}
         cancelSelectLabel={t('chat.cancelSelect')}
@@ -854,6 +855,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
           }
         }}
         showTypingDots={showTypingDots}
+        locateMessageId={locateMessageId}
         isCompressingCurrent={isCompressingCurrent}
         footerH={footerH}
         attachmentStripH={attachmentStripH}
@@ -891,6 +893,13 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         onCompositionEnd={() => {
           imeComposingRef.current = false;
         }}
+        onPasteLongText={(text) => {
+          /** A3: 超长粘贴折叠为文本块——以引用块形式插入，带首行摘要，用户可手动展开编辑 */
+          const firstLine = text.split('\n').find((l) => l.trim()) ?? '';
+          const summary = firstLine.slice(0, 60) + (firstLine.length > 60 ? '…' : '');
+          const collapsed = `\n> [!文本块 ${text.length} 字] ${summary}\n` + text.split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
+          setInput((prev) => (prev ? prev + collapsed : collapsed));
+        }}
         isSessionBusy={isSessionBusy}
         inputPlaceholder={t('chat.inputPh')}
         speechInputEnabled={speechInputEnabled}
@@ -923,7 +932,8 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         truncateRisk={truncateRisk}
         contextUsageHintTemplate={t('chat.contextUsageHint')}
         contextSanitizeWarn={t('chat.contextSanitizeWarn')}
-        onSend={() => void handleSend()}
+        onSend={(binding) => void handleSend(binding)}
+        sessionId={currentSessionId}
         onStop={handleStop}
         showStop={isCurrentSessionLoading}
         sendLabel={t('chat.send')}
@@ -938,6 +948,19 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         onScrollToLatest={scrollToLatest}
         scrollToLatestLabel={t('chat.scrollToLatest')}
       />
+
+      {compareOpen && currentSessionId ? (
+        <React.Suspense fallback={null}>
+        <ComparisonPanel
+          key={currentSessionId}
+          sessionId={currentSessionId}
+          originMessages={messages}
+          originDraft={input}
+          activeModelId={activeModel?.id}
+          onClose={() => setCompareOpen(false)}
+        />
+        </React.Suspense>
+      ) : null}
 
       <GalleryModal
         slides={conversationGallery}

@@ -1,0 +1,41 @@
+{
+  "ruleSetId": "FINANCE-CLOSE-STRUCTURAL-2026-01",
+  "version": "structural-test-v1",
+  "jurisdiction": "STRUCTURAL-TEST-JURISDICTION",
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2099-12-31",
+  "issuer": "STRUCTURAL-TEST-NOT-OFFICIAL",
+  "source": "STRUCTURAL-TEST-NOT-OFFICIAL",
+  "retrievedAt": "2026-01-01T00:00:00Z",
+  "reviewStatus": "verified",
+  "synthetic": true,
+  "testOnly": true,
+  "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "closePolicy": {
+    "id": "standard-close",
+    "agingBuckets": [
+      { "minDays": -365, "maxDays": 0 },
+      { "minDays": 1, "maxDays": 30 },
+      { "minDays": 31, "maxDays": 60 },
+      { "minDays": 61, "maxDays": null }
+    ],
+    "cashAccountCodes": ["1001"],
+    "statementMappings": [
+      { "accountCode": "1001", "statement": "balance-sheet", "item": "货币资金", "group": "asset" },
+      { "accountCode": "1122", "statement": "balance-sheet", "item": "应收账款", "group": "asset" },
+      { "accountCode": "1601", "statement": "balance-sheet", "item": "固定资产原值", "group": "asset", "optional": true },
+      { "accountCode": "1602", "statement": "balance-sheet", "item": "累计折旧抵减", "group": "asset", "optional": true },
+      { "accountCode": "2202", "statement": "balance-sheet", "item": "应付账款", "group": "liability" },
+      { "accountCode": "4001", "statement": "balance-sheet", "item": "实收资本", "group": "equity" },
+      { "accountCode": "6001", "statement": "income-statement", "item": "营业收入", "group": "income" },
+      { "accountCode": "6601", "statement": "income-statement", "item": "营业费用", "group": "expense" }
+    ],
+    "cashFlowItems": [
+      { "code": "CF-RECEIPT", "label": "销售收款", "direction": "inflow" },
+      { "code": "CF-EXPENSE", "label": "费用付款", "direction": "outflow" },
+      { "code": "CF-SUPPLIER", "label": "供应商付款", "direction": "outflow" },
+      { "code": "CF-REFUND", "label": "付款退回", "direction": "inflow" }
+    ],
+    "currentEarningsItem": "未分配利润"
+  }
+}

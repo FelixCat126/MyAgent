@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+/** 本文件聚焦取消/恢复逻辑；成本确认框交互单独由 confirmStore 的行为覆盖 */
+vi.mock('../store/confirmStore', () => ({ confirmDestructive: vi.fn(async () => true) }));
 import { cancelVideoForSession, planAssistantVideoIntent, repairInterruptedVideoMessages, runVideoPostProcess } from './videoGenAssist';
 import { useChatStore } from '../store/chatStore';
 import type { Message, ModelConfig } from '../types';

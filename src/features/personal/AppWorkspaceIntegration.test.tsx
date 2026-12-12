@@ -16,7 +16,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('simplified App shell and retained task integration', () => {
-  it('shows one accessible task icon and keeps task controls, close and Escape working', async () => {
+  it('shows accessible matter and task icons and keeps task controls, close and Escape working', async () => {
     useChatStore.getState().createSession(null);
     render(<App />);
     const entry = screen.getByRole('button', { name: '任务中心' });
@@ -25,7 +25,11 @@ describe('simplified App shell and retained task integration', () => {
     expect(entry).toHaveAttribute('aria-expanded', 'false');
     expect(entry.textContent).toBe('');
     expect(entry.querySelector('svg')).not.toBeNull();
-    expect(within(screen.getByTestId('app-titlebar-actions')).getAllByRole('button')).toEqual([entry]);
+    const reviewEntry = screen.getByRole('button', { name: '复核中心' });
+    const matterEntry = screen.getByRole('button', { name: '案件与项目' });
+    expect(reviewEntry).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(matterEntry).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(within(screen.getByTestId('app-titlebar-actions')).getAllByRole('button')).toEqual([reviewEntry, matterEntry, entry]);
     expect(screen.queryByRole('button', { name: '工作空间' })).toBeNull();
     expect(screen.queryByRole('button', { name: '图片工作台' })).toBeNull();
     act(() => window.dispatchEvent(new CustomEvent('myagent:media-workbench-open', { detail: { path: '/fixture/old-image.png', name: 'old-image.png', type: 'image/png', size: 1 } })));
@@ -41,6 +45,53 @@ describe('simplified App shell and retained task integration', () => {
     fireEvent.click(entry);
     fireEvent.click(within(screen.getByRole('dialog', { name: '任务中心' })).getByRole('button', { name: '关闭' }));
     expect(entry).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps retired template and workspace configuration out of settings', async () => {
+    useChatStore.getState().createSession(null);
+    render(<App />);
+    act(() => window.dispatchEvent(new CustomEvent('myagent-open-settings')));
+    const settings = screen.getByRole('dialog', { name: '设置' });
+    expect(settings).toHaveAttribute('aria-hidden', 'false');
+    const modelSection = await within(settings).findByRole('button', { name: '模型与服务连接' });
+    expect(within(settings).queryByRole('button', { name: '提示词模板' })).toBeNull();
+    expect(within(settings).queryByRole('button', { name: 'Agent 工作区' })).toBeNull();
+    expect(within(settings).queryByTestId('agent-capabilities-panel')).toBeNull();
+    expect(modelSection).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(modelSection);
+    expect(modelSection).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens a professional workspace only for its explicit task context', async () => {
+    const sessionId = useChatStore.getState().createSession(null);
+    useChatStore.getState().setSessionRolePacks(sessionId, ['lawyer-cn']);
+    render(<App />);
+    act(() => window.dispatchEvent(new CustomEvent('myagent-open-agent-tab', { detail: { tab: 'signed-pack', packId: 'lawyer-cn' } })));
+    const workspace = await screen.findByRole('dialog', { name: '职业任务' });
+    expect(workspace).toHaveAttribute('aria-modal', 'true');
+    expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '任务中心' })).toBeNull();
+    fireEvent.click(within(workspace).getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog', { name: '职业任务' })).toBeNull();
+  });
+
+  it('rejects a professional workspace without a selected pack or actual task', async () => {
+    useChatStore.getState().createSession(null);
+    const getState = vi.spyOn(window.electron, 'runtimeGetState').mockResolvedValue({ tasks: [], schedules: [], connections: [] });
+    render(<App />);
+    act(() => window.dispatchEvent(new CustomEvent('myagent-open-agent-tab', { detail: { tab: 'signed-pack', packId: 'unselected-pack' } })));
+    await waitFor(() => expect(getState).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog', { name: '职业任务' })).toBeNull();
+  });
+
+  it('keeps model and service configuration collapsed when opening settings normally', async () => {
+    useChatStore.getState().createSession(null);
+    render(<App />);
+    act(() => window.dispatchEvent(new CustomEvent('myagent-open-settings')));
+    const settings = screen.getByRole('dialog', { name: '设置' });
+    const models = await within(settings).findByRole('button', { name: '模型与服务连接' });
+    expect(models).toHaveAttribute('aria-expanded', 'false');
+    expect(document.querySelector('#models-content')).toHaveProperty('hidden', true);
   });
 
   it('retains document preview through its global entry point', async () => {

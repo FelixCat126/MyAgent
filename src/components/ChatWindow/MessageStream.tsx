@@ -31,6 +31,8 @@ export interface MessageStreamProps {
   conversationGallery: ConversationImageGalleryItem[];
   onOpenConversationGallery: (messageId: string, fileIndex: number) => void;
   showTypingDots: boolean;
+  /** C1: 搜索定位高亮的消息 id（2.4s 后自动清除） */
+  locateMessageId?: string | null;
   isCompressingCurrent: boolean;
   footerH: number;
   attachmentStripH: number;
@@ -77,6 +79,7 @@ export const MessageStream: React.FC<MessageStreamProps> = (p) => {
 
         {p.messages.map((message, index) => {
           const reasoningTrim = (message.reasoning ?? '').trim();
+          const located = p.locateMessageId === message.id;
           const hideEmptyStreamBubble =
             p.isStreaming &&
             message.role === 'assistant' &&
@@ -99,6 +102,10 @@ export const MessageStream: React.FC<MessageStreamProps> = (p) => {
                   <div className="h-px flex-1 bg-stone-300/60 dark:bg-slate-600/50" />
                 </div>
               )}
+              <div
+                data-message-id={message.id}
+                className={located ? 'rounded-xl ring-2 ring-primary-400/70 ring-offset-2 ring-offset-transparent transition-shadow duration-500' : undefined}
+              >
               <MessageItem
                 key={message.id}
                 message={message}
@@ -143,6 +150,7 @@ export const MessageStream: React.FC<MessageStreamProps> = (p) => {
                     : message.imageGenProgress
                 }
               />
+              </div>
             </React.Fragment>
           );
         })}

@@ -19,12 +19,12 @@ export function useChatLifecycleCleanup(api: ChatLifecycleCleanupApi): void {
   useEffect(() => {
     return () => {
       for (const refs of streamRefs.all()) {
-        refs.streamUnsubRef.current?.();
+        refs.streamUnsubRef.current?.('chat-unmount');
         refs.streamUnsubRef.current = null;
       }
       cancelVoiceReply();
       try {
-        window.electron?.closeModelStream?.();
+        window.electron?.closeModelStream?.('chat-unmount');
       } catch {
         /* ignore */
       }

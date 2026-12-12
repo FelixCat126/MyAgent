@@ -5,6 +5,7 @@ import { useWebSearchStore } from '../../store/webSearchStore';
 import {commitUserMessageAndReply,tryClaimSessionSend,type RunModelReplyFn} from '../../chat/sendPipeline';
 import {effectiveWebEnabled} from '../../utils/chatModelPolicy';
 import {resolveSendModel} from '../../agent/resolveSendModel';
+import { rolePackRouteKind } from '../../chat/rolePackContext';
 import {getActiveMessages} from '../../utils/branchTree';
 import {waitForSessionTaskEnd} from '../personal/runtimeDispatcher';
 import type {VoiceQuickAPI,QuickRequest,QuickUpdate} from './api';
@@ -22,7 +23,7 @@ export function installQuickChatBridge(options:{runModelReply:RunModelReplyFn;st
   if(!session)return;
   const sessionId=session.id;if(!tryClaimSessionSend(sessionId)){update({id:request.id,status:'failed',sessionId,error:'这个对话仍在处理上一条消息'});return;}
   active={id:request.id,sessionId,afterTimestamp:Date.now()};publish();
-  const locale=useSettingStore.getState().locale;const history=getActiveMessages(session.messages,session.activeLeafId);const model=resolveSendModel({models:modelState.models,activeModel:fallback,routingRules:modelState.routingRules,history,userText:request.text,hasImages:false});
+  const locale=useSettingStore.getState().locale;const history=getActiveMessages(session.messages,session.activeLeafId);const model=resolveSendModel({models:modelState.models,activeModel:fallback,routingRules:modelState.routingRules,history,userText:request.text,hasImages:false,privacyMode:modelState.routingPrivacyMode,kind:rolePackRouteKind(session.rolePackIds,request.text,false)});
   try{
    await commitUserMessageAndReply({sessionId,textContent:request.text,model,locale:locale==='en'?'en':'zh',summaryTitle:locale==='en'?'Conversation summary':'对话摘要',webEnabled:effectiveWebEnabled(session,useWebSearchStore.getState().enabled),attachmentTitle:'附件',newSessionTitle:'快捷对话',runModelReply:options.runModelReply});
    await waitForSessionTaskEnd(sessionId);if(!mounted)return;

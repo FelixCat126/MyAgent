@@ -27,8 +27,8 @@ describe('unified model settings', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     expect(screen.getByText('2 个对话 / 图片模型 · 1 个视频模型 · 1 个服务')).toBeInTheDocument();
-    expect(panel().getByText('Local chat', { selector: 'span' })).toBeInTheDocument();
-    expect(panel().getByText('Local image', { selector: 'span' })).toBeInTheDocument();
+    expect(panel().getByText('Local chat', { selector: 'button' })).toBeInTheDocument();
+    expect(panel().getByText('Local image', { selector: 'button' })).toBeInTheDocument();
     expect(panel().queryByText('My video')).toBeNull();
     openTab('全局能力'); fireEvent.click(panel().getByRole('button', { name: '视频生成' }));
     expect(panel().getByText('My video')).toBeInTheDocument();
@@ -69,7 +69,8 @@ describe('unified model settings', () => {
     useModelStore.setState({ models: [{ ...chat, connectionId: 'removed' }], activeModelId: chat.id });
     mount(); fireEvent.click(panel().getByRole('button', { name: '编辑' }));
     expect(panel().getByLabelText('服务连接')).toHaveValue('removed');
-    expect(panel().getByRole('status')).toHaveTextContent('原服务连接已移除');
+    /** 厂家预设/识别提示也是 role=status——用 getAllByRole 精确匹配目标文案 */
+    expect(panel().getAllByRole('status').some(el => el.textContent?.includes('原服务连接已移除'))).toBe(true);
     expect(panel().getByRole('combobox', { name: '提供商 *' })).not.toBeDisabled();
     expect(panel().getByPlaceholderText('https://api.openai.com/v1')).not.toBeDisabled();
     expect(useModelStore.getState().models[0].connectionId).toBe('removed');
@@ -193,11 +194,11 @@ describe('unified model settings', () => {
     expect(panel().getByLabelText('唤醒词')).toHaveValue('小助手');
   });
 
-  it('supports keyboard tab navigation, English labels and migration status', () => {
+  it('supports keyboard tab navigation, English labels and no migration success notice', () => {
     useSettingStore.setState({ locale: 'en' });
     useConnectionStore.setState({ organizationSummary: { status: 'ready', services: 1, models: 1, organizedServices: 1, organizedModels: 1, skippedModels: 0 } });
     mount();
-    expect(screen.getByRole('status')).toHaveTextContent('Existing service settings organized');
+    expect(screen.queryByText(/Existing service settings organized/)).toBeNull();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Chat & images' }), { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Capabilities' })).toHaveFocus();
     expect(panel().getByLabelText('Spoken answer length')).toBeInTheDocument();

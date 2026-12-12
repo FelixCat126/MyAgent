@@ -18,7 +18,17 @@ import {
   ExternalHyperlink,
   BorderStyle,
   LineRuleType,
+  ImageRun,
 } from "docx";
+
+export interface MarkdownSourceImage {
+  data: Uint8Array;
+  type: 'png' | 'jpg';
+  width: number;
+  height: number;
+  label: string;
+  sha256?: string;
+}
 
 type Node = {
   type: string;
@@ -312,7 +322,7 @@ function inline(
     }),
   );
 }
-export async function plainMarkdownToDocxBuffer(md: string): Promise<Buffer> {
+export async function plainMarkdownToDocxBuffer(md: string, options: { images?: readonly MarkdownSourceImage[]; footerText?: string } = {}): Promise<Buffer> {
   const blocks = (nodes: Node[], level = 0): (Paragraph | Table)[] =>
     nodes.flatMap((n): (Paragraph | Table)[] => {
       if (n.type === "table")
@@ -493,7 +503,7 @@ export async function plainMarkdownToDocxBuffer(md: string): Promise<Buffer> {
                 alignment: AlignmentType.CENTER,
                 children: [
                   new TextRun({
-                    children: ["第 ", PageNumber.CURRENT, " 页"],
+                    children: [options.footerText ? `${options.footerText} · 第 ` : "第 ", PageNumber.CURRENT, " 页"],
                     size: 18,
                     color: "64748B",
                   }),
@@ -502,7 +512,26 @@ export async function plainMarkdownToDocxBuffer(md: string): Promise<Buffer> {
             ],
           }),
         },
-        children: blocks(children(parse(md))),
+        children: [
+          ...blocks(children(parse(md))),
+          ...(options.images?.length ? [
+            new Paragraph({ children: [new TextRun({ text: '来源图样', bold: true })], heading: HeadingLevel.HEADING_1, keepNext: true }),
+            ...options.images.flatMap((image) => {
+              const scale = Math.min(560 / image.width, 420 / image.height, 1);
+              return [
+                new Paragraph({ children: [new TextRun({ text: image.label, bold: true })], keepNext: true }),
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [new ImageRun({
+                    data: image.data,
+                    type: image.type,
+                    transformation: { width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) },
+                  })],
+                }),
+              ];
+            }),
+          ] : []),
+        ],
       },
     ],
   });

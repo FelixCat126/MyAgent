@@ -1,0 +1,35 @@
+export type CapabilityErrorCode =
+  | 'UNTRUSTED_ORIGIN'
+  | 'ORIGIN_OVERRIDE'
+  | 'INVALID_CALL'
+  | 'UNKNOWN_CAPABILITY'
+  | 'API_VERSION_MISMATCH'
+  | 'INVALID_INPUT'
+  | 'ENTITLEMENT_REQUIRED'
+  | 'ENTITLEMENT_CHECK_FAILED'
+  | 'ACTIVE_RELEASE_MISMATCH'
+  | 'ACTIVE_RELEASE_UNAVAILABLE'
+  | 'ROLE_PACK_PERMISSION_DENIED'
+  | 'ROLE_PACK_PERMISSION_UNDECLARED'
+  | 'GRANT_NOT_FOUND'
+  | 'GRANT_MISMATCH'
+  | 'GRANT_STORE_FAILED'
+  | 'INVALID_ACCESS'
+  | 'PATH_REQUIRED'
+  | 'PATH_TRAVERSAL_DENIED'
+  | 'PATH_NOT_FOUND'
+  | 'PATH_SYMLINK_DENIED'
+  | 'PATH_NOT_GRANTED'
+  | 'SENSITIVE_PATH_DENIED'
+  | 'OUTPUT_ROOT_REQUIRED'
+  | 'OUTPUT_PATH_DENIED'
+  | 'HOST_NOT_GRANTED'
+  | 'NETWORK_URL_DENIED'
+  | 'CAPABILITY_EXECUTION_FAILED';
+
+export class CapabilityBrokerError extends Error {
+  constructor(readonly code: CapabilityErrorCode, message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = 'CapabilityBrokerError';
+  }
+}

@@ -8,13 +8,49 @@ import {
 } from '../../constants';
 
 /** Local GPU jobs serialize together; independent cloud services do not block them. */
-const queueTails = new Map<string, Promise<void>>();
-export function enqueueSerializedImageGeneration<T>(job: () => Promise<T>, key = 'local'): Promise<T> {
-  const run = (queueTails.get(key) ?? Promise.resolve()).then(job);
-  const tail = run.then(() => undefined, () => undefined);
-  queueTails.set(key, tail);
-  void tail.then(() => { if (queueTails.get(key) === tail) queueTails.delete(key); });
-  return run;
+type QueuedImageJob = {
+  id: number;
+  priority: number;
+  run: () => Promise<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+};
+type ImageQueueState = { jobs: QueuedImageJob[]; active: boolean };
+const imageQueues = new Map<string, ImageQueueState>();
+let imageJobSequence = 0;
+
+function pumpImageQueue(key: string, state: ImageQueueState): void {
+  if (state.active) return;
+  const next = state.jobs.shift();
+  if (!next) {
+    if (imageQueues.get(key) === state) imageQueues.delete(key);
+    return;
+  }
+  state.active = true;
+  Promise.resolve().then(next.run).then(next.resolve, next.reject).finally(() => {
+    state.active = false;
+    pumpImageQueue(key, state);
+  });
+}
+
+export function enqueueSerializedImageGeneration<T>(
+  job: () => Promise<T>,
+  key = 'local',
+  options?: { priority?: number }
+): Promise<T> {
+  const state = imageQueues.get(key) ?? { jobs: [], active: false };
+  imageQueues.set(key, state);
+  return new Promise<T>((resolve, reject) => {
+    state.jobs.push({
+      id: ++imageJobSequence,
+      priority: typeof options?.priority === 'number' && Number.isFinite(options.priority) ? options.priority : 0,
+      run: job,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+    });
+    state.jobs.sort((a, b) => b.priority - a.priority || a.id - b.id);
+    pumpImageQueue(key, state);
+  });
 }
 
 /** env 毫秒配置统一解析：读 env → parseInt → isFinite → clamp(min, max)；非法/缺省回 fallback */

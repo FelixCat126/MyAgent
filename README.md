@@ -2,7 +2,7 @@
 
 跨平台 **Electron** 桌面 AI 对话应用。支持多模型、本地/云端推理、会话持久化、联网检索、工作区与向量知识库、常见办公文档与表格、图像生成与图片库，以及中英界面与亮/暗/跟随系统主题。
 
-**1.3.0** 提供文档版本与离线 OCR、真实表格计算、持久视频任务、快捷窗口、定时监控、MCP 和加密备份。对话使用统一历史列表，任务中心收为顶栏右侧图标；工作空间和图片工作台已移除。模型发现会清晰标记已添加项，流式回复按稳定节拍逐字呈现，并换用新的应用图标。安装与支持范围见 [使用说明](docs/myagent-1.3.0-guide.md)，验证方法见 [验收记录](docs/workbench-acceptance.md)。
+**1.4.5** 在 1.3.0 能力基础上聚焦并收敛为四大专业领域职业包：**财税一体（`finance-cn`，已合并财务与税务计算）**、**知识产权（`ip-cn`）**、**法律（`lawyer-cn`）**与**医学研究（`medical-research-cn`）**，通过 QuickJS 沙箱与最小权限宿主代理隔离运行；同时优化职业包目录与许可证管理界面（高频操作前置、低频版本固定/回滚与许可证管理折叠），并提供 `npm run test:core` / `npm run check:all` 一键核心回归。安装与支持范围见 [使用说明](docs/myagent-1.3.0-guide.md)，架构说明见 [架构设计](docs/架构设计.md)，验收方法见 [验收记录](docs/workbench-acceptance.md)。
 
 **远程仓库**：<https://github.com/FelixCat126/MyAgent>
 
@@ -56,7 +56,9 @@ export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
 npm install
 npm run dev          # 开发
 npm run build        # 类型检查 + 渲染与主进程构建
-npm run test         # Vitest（见下文「自动化测试」）
+npm run test         # 全量 Vitest（已自动屏蔽本地代理干扰）
+npm run test:core    # 核心业务、四域职业包契约与端到端回归
+npm run check:all    # 构建 + 核心回归一键验收
 
 npm run package      # 当前平台安装包
 npm run package:mac / package:win / package:linux

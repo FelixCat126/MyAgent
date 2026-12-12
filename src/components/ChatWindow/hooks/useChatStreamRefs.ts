@@ -11,9 +11,10 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import type { ModelStreamAbortSource } from '../../../types/electron-api';
 
 export interface ChatStreamRefs {
-  streamUnsubRef: React.MutableRefObject<(() => void) | null>;
+  streamUnsubRef: React.MutableRefObject<((reason?: ModelStreamAbortSource) => void) | null>;
   streamHadErrorRef: React.MutableRefObject<boolean>;
   streamCancelledByUserRef: React.MutableRefObject<boolean>;
   cancelAnimRef: React.MutableRefObject<(() => void) | null>;
@@ -60,7 +61,7 @@ export function useSessionStreamRefs(): SessionStreamRefs {
       prune: (liveSessionIds: Set<string>) => {
         for (const [id, refs] of registry.current) {
           if (liveSessionIds.has(id)) continue;
-          refs.streamUnsubRef.current?.();
+          refs.streamUnsubRef.current?.('session-pruned');
           refs.cancelAnimRef.current?.();
           registry.current.delete(id);
         }

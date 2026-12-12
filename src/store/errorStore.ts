@@ -11,12 +11,14 @@ export interface ErrorItem {
   params?: Record<string, string | number>;
   /** Auto-dismiss in ms (0 = sticky) */
   durationMs: number;
+  /** 可选动作按钮（如「撤销删除」）；点击后 toast 自行关闭 */
+  action?: { label: string; run: () => void };
 }
 
 interface ErrorStoreState {
   items: ErrorItem[];
   /** Push a new toast; auto-assigns id and default duration */
-  show: (level: ErrorLevel, key: string, params?: Record<string, string | number>, durationMs?: number) => number;
+  show: (level: ErrorLevel, key: string, params?: Record<string, string | number>, durationMs?: number, action?: ErrorItem['action']) => number;
   dismiss: (id: number) => void;
   clear: () => void;
 }
@@ -33,7 +35,7 @@ const DEFAULT_DURATION: Record<ErrorLevel, number> = {
 
 export const useErrorStore = create<ErrorStoreState>((set) => ({
   items: [],
-  show: (level, key, params, durationMs) => {
+  show: (level, key, params, durationMs, action) => {
     const id = nextId();
     const item: ErrorItem = {
       id,
@@ -41,6 +43,7 @@ export const useErrorStore = create<ErrorStoreState>((set) => ({
       key,
       params,
       durationMs: durationMs ?? DEFAULT_DURATION[level],
+      action,
     };
     set((s) => ({ items: [...s.items, item] }));
     return id;
@@ -52,6 +55,14 @@ export const useErrorStore = create<ErrorStoreState>((set) => ({
 /** Convenience helpers for the most common cases. */
 export const showError = (key: string, params?: Record<string, string | number>) =>
   useErrorStore.getState().show('error', key, params);
+/** 带动作按钮的 toast（如「撤销」）：一次性创建，durationMs 与 action 同时到位 */
+export const showWithAction = (
+  level: ErrorLevel,
+  key: string,
+  params: Record<string, string | number> | undefined,
+  action: { label: string; run: () => void },
+  durationMs = 6000
+) => useErrorStore.getState().show(level, key, params, durationMs, action);
 export const showWarning = (key: string, params?: Record<string, string | number>) =>
   useErrorStore.getState().show('warning', key, params);
 export const showSuccess = (key: string, params?: Record<string, string | number>) =>

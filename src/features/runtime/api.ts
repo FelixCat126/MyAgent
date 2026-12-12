@@ -1,17 +1,19 @@
+import type { ProfessionalPackOrigin } from '../packs/types';
+
 export type TaskStatus = 'queued' | 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
-export type TaskKind = 'agent' | 'reminder' | 'web-monitor' | 'directory-monitor' | 'image-generation' | 'video-generation' | 'document';
+export type TaskKind = 'agent' | 'reminder' | 'web-monitor' | 'directory-monitor' | 'image-generation' | 'video-generation' | 'document' | 'session-export' | 'workflow' | 'team' | 'evaluation' | 'event-action' | 'research' | 'runbook' | 'legal-intake' | 'legal-intake-revision' | 'legal-delivery' | 'legal-hearing' | 'finance-reconciliation' | 'finance-reconciliation-revision' | 'finance-delivery' | 'ip-review' | 'ip-delivery' | 'professional-pack';
 export type JsonObject = Record<string, unknown>;
 export interface RuntimeStep { key: string; title: string; status: 'running' | 'completed' | 'failed' | 'interrupted'; result?: unknown; error?: string; updatedAt: number }
-export interface RuntimeTask { id: string; title: string; kind: TaskKind; status: TaskStatus; prompt?: string; projectId?: string; checkpoint?: JsonObject; idempotencyKey?: string; steps: RuntimeStep[]; result?: unknown; error?: string; createdAt: number; updatedAt: number }
-export interface RuntimeSchedule { id: string; title: string; kind: TaskKind; prompt?: string; projectId?: string; nextRunAt: number; intervalMinutes?: number; enabled: boolean; missedAt?: number; url?: string; directory?: string; fingerprint?: string; lastCheckedAt?: number; lastError?: string }
+export interface RuntimeTask { id: string; title: string; kind: TaskKind; status: TaskStatus; prompt?: string; projectId?: string; workspaceId?: string; parentTaskId?: string; origin?: ProfessionalPackOrigin; /** Sealed at rest by the host; never self-declared by renderer input. */ sensitive?: boolean; checkpoint?: JsonObject; idempotencyKey?: string; steps: RuntimeStep[]; result?: unknown; error?: string; createdAt: number; updatedAt: number }
+export interface RuntimeSchedule { id: string; title: string; kind: TaskKind; prompt?: string; projectId?: string; workspaceId?: string; nextRunAt: number; intervalMinutes?: number; enabled: boolean; missedAt?: number; url?: string; directory?: string; fingerprint?: string; lastCheckedAt?: number; lastError?: string }
 export interface McpConnection { id: string; name: string; transport: 'stdio' | 'http'; command?: string; args?: string[]; url?: string; env?: Record<string, string>; token?: string; enabled: boolean; status?: 'connected' | 'disconnected'; error?: string }
 export interface McpTool { name: string; description?: string; inputSchema: JsonObject; readOnly: boolean; destructive: boolean }
 export interface McpCallResult { result?: unknown; authorizationRequired?: { id: string; connectionId: string; tool: string; args: JsonObject; expiresAt: number }; error?: string; /** 用户拒绝或批准过期，工具确定未执行 */ rejected?: boolean }
-export interface RuntimeSnapshot { tasks: RuntimeTask[]; schedules: RuntimeSchedule[]; connections: McpConnection[]; recoveryError?: string; pendingMcpCalls?: NonNullable<McpCallResult['authorizationRequired']>[]; executingMcpCalls?: string[] }
+export interface RuntimeSnapshot { tasks: RuntimeTask[]; schedules: RuntimeSchedule[]; connections: McpConnection[]; recoveryError?: string; pendingMcpCalls?: NonNullable<McpCallResult['authorizationRequired']>[]; executingMcpCalls?: string[]; eventRules?: import('./events').EventRule[]; eventLogs?: import('./events').EventLog[] }
 export interface BackupPreview { id: string; createdAt: number; files: number; bytes: number; conflicts: string[]; warnings: string[]; repositories: string[] }
 export interface RuntimeAPI {
   runtimeGetState(): Promise<RuntimeSnapshot>;
-  runtimeCreateTask(input: { title: string; kind: TaskKind; prompt?: string; projectId?: string; checkpoint?: JsonObject; idempotencyKey?: string }): Promise<RuntimeTask>;
+  runtimeCreateTask(input: { title: string; kind: TaskKind; prompt?: string; projectId?: string; workspaceId?: string; parentTaskId?: string; origin?: ProfessionalPackOrigin; checkpoint?: JsonObject; idempotencyKey?: string }): Promise<RuntimeTask>;
   runtimeClaimTask(id: string): Promise<RuntimeTask>;
   runtimeStartTask(id: string): Promise<RuntimeTask>;
   runtimeRetryTask(id: string): Promise<RuntimeTask>;
@@ -22,6 +24,9 @@ export interface RuntimeAPI {
   runtimeSaveSchedule(input: Omit<RuntimeSchedule, 'id'> & { id?: string }): Promise<RuntimeSchedule>;
   runtimeDeleteSchedule(id: string): Promise<void>;
   runtimeRunSchedule(id: string): Promise<RuntimeTask>;
+  runtimeSaveEventRule(input: import('./events').EventRule): Promise<import('./events').EventRule>;
+  runtimeDeleteEventRule(id: string): Promise<void>;
+  runtimeEmitEvent(event: import('./events').AgentEvent): Promise<void>;
   runtimeChooseDirectory(): Promise<string | null>;
   runtimeSaveConnection(input: Omit<McpConnection, 'status' | 'error'>): Promise<McpConnection>;
   runtimeConnect(id: string): Promise<McpTool[]>;

@@ -15,6 +15,8 @@ import {
 } from "../../src/types/document";
 import { randomUUID } from "node:crypto";
 import { registerDocumentWorkbenchIPC } from "../document-workbench/ipc";
+import type { RuntimeTask } from "../../src/features/runtime/api";
+import { getRuntimeLedger, notifyRuntimeChanged, registerRuntimeTaskCanceller, registerRuntimeTaskExecutor } from "../workbench-runtime";
 
 /** 单次提取注入模型的正文上限；须与前端 enrichMessages 提示一致（约几十万字级别） */
 const ATTACH_DOCUMENT_MAX_STATS_BYTES = 80 * 1024 * 1024;
@@ -110,8 +112,13 @@ function validate(arg: ExportRequest): void {
   if (Buffer.byteLength(arg.content, "utf8") > 12 * 1024 * 1024)
     throw new Error("正文过大，请分成多个文件生成。");
 }
-export async function documentBuffer(arg: ExportRequest): Promise<Buffer> {
+function throwIfExportAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('导出已取消');
+}
+
+export async function documentBuffer(arg: ExportRequest, signal?: AbortSignal, options?: { pdfFooter?: boolean }): Promise<Buffer> {
   validate(arg);
+  throwIfExportAborted(signal);
   switch (arg.format) {
     case "md":
       return Buffer.from(arg.content, "utf8");
@@ -139,6 +146,8 @@ export async function documentBuffer(arg: ExportRequest): Promise<Buffer> {
         `myagent-pdf-${randomUUID()}.html`,
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const onAbort = () => { if (!win.isDestroyed()) win.destroy(); };
+      signal?.addEventListener('abort', onAbort, { once: true });
       try {
         await fs.writeFile(temp, markdownToHtml(arg.content), { mode: 0o600 });
         return await Promise.race([
@@ -148,7 +157,7 @@ export async function documentBuffer(arg: ExportRequest): Promise<Buffer> {
               pageSize: "A4",
               printBackground: true,
               preferCSSPageSize: true,
-              displayHeaderFooter: true,
+              displayHeaderFooter: options?.pdfFooter !== false,
               headerTemplate: "<span></span>",
               footerTemplate:
                 '<div style="font-size:9px;color:#64748b;text-align:center;width:100%"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
@@ -160,9 +169,13 @@ export async function documentBuffer(arg: ExportRequest): Promise<Buffer> {
               45000,
             );
           }),
+          new Promise<never>((_, reject) => {
+            signal?.addEventListener('abort', () => reject(signal.reason instanceof Error ? signal.reason : new Error('导出已取消')), { once: true });
+          }),
         ]);
       } finally {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         if (!win.isDestroyed()) win.destroy();
         await fs.unlink(temp).catch(() => {});
       }
@@ -172,8 +185,11 @@ export async function documentBuffer(arg: ExportRequest): Promise<Buffer> {
 async function writeDocument(
   arg: ExportRequest,
   target: string,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const buffer = await documentBuffer(arg);
+  throwIfExportAborted(signal);
+  const buffer = await documentBuffer(arg, signal);
+  throwIfExportAborted(signal);
   if (!buffer.length) throw new Error("生成结果为空。");
   const temporary = target + "." + randomUUID() + ".tmp";
   try {
@@ -184,11 +200,69 @@ async function writeDocument(
       .then((s) => s.mode & 0o777)
       .catch(() => 0o644);
     await fs.chmod(temporary, mode).catch(() => {});
+    throwIfExportAborted(signal);
     await fs.rename(temporary, target);
   } finally {
     await fs.unlink(temporary).catch(() => {});
   }
 }
+interface DocumentTaskCheckpoint {
+  version: 1;
+  arg: ExportRequest;
+  target: string;
+  completedPath?: string;
+}
+const documentControllers = new Map<string, AbortController>();
+
+async function executeDocumentTask(task: RuntimeTask): Promise<{ path: string; file: { name: string; path: string; type: string; size: number } }> {
+  const ledger = await getRuntimeLedger();
+  const checkpoint = task.checkpoint as unknown as DocumentTaskCheckpoint;
+  if (!checkpoint || checkpoint.version !== 1 || !checkpoint.arg || !checkpoint.target) throw new Error('导出任务检查点不完整');
+  if (documentControllers.has(task.id)) throw new Error('导出任务正在运行');
+  const controller = new AbortController();
+  documentControllers.set(task.id, controller);
+  const checkRunning = () => {
+    if (controller.signal.aborted || ledger.task(task.id).status === 'cancelled') {
+      controller.abort(new Error('导出已取消'));
+      throwIfExportAborted(controller.signal);
+    }
+  };
+  try {
+    checkRunning();
+    if (!checkpoint.completedPath) await writeDocument(checkpoint.arg, checkpoint.target, controller.signal);
+    checkRunning();
+    const stat = await fs.stat(checkpoint.target);
+    if (!stat.isFile() || !stat.size) throw new Error('导出文件不存在或为空');
+    checkpoint.completedPath = checkpoint.target;
+    await ledger.checkpoint(task.id, { ...checkpoint });
+    const file = { name: path.basename(checkpoint.target), path: checkpoint.target, type: mime[checkpoint.arg.format], size: stat.size };
+    const result = { path: checkpoint.target, file };
+    await ledger.finish(task.id, { localPath: checkpoint.target, files: [file] });
+    notifyRuntimeChanged();
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted) await ledger.cancel(task.id);
+    else await ledger.finish(task.id, undefined, error instanceof Error ? error.message : String(error));
+    notifyRuntimeChanged();
+    throw error;
+  } finally {
+    documentControllers.delete(task.id);
+  }
+}
+
+registerRuntimeTaskExecutor('document', async (task) => { await executeDocumentTask(task); });
+registerRuntimeTaskCanceller('document', (task) => { documentControllers.get(task.id)?.abort(new Error('导出已取消')); });
+
+async function createAndRunDocumentTask(arg: ExportRequest, target: string) {
+  const ledger = await getRuntimeLedger();
+  const checkpoint: DocumentTaskCheckpoint = { version: 1, arg: { ...arg }, target };
+  const task = await ledger.create({ title: `导出 ${arg.format.toUpperCase()}：${safeBaseName(arg.defaultBaseName)}`, kind: 'document', checkpoint: { ...checkpoint } });
+  await ledger.start(task.id);
+  notifyRuntimeChanged();
+  const result = await executeDocumentTask(task);
+  return { task, result };
+}
+
 ipcMain.handle("save-assistant-export", async (_e, arg: ExportRequest) => {
   try {
     validate(arg);
@@ -210,8 +284,8 @@ ipcMain.handle("save-assistant-export", async (_e, arg: ExportRequest) => {
       });
       if (response !== 0) return { ok: false as const };
     }
-    await writeDocument(arg, target);
-    return { ok: true as const, path: target };
+    const { task, result } = await createAndRunDocumentTask(arg, target);
+    return { ok: true as const, path: result.path, taskId: task.id };
   } catch (e) {
     return {
       ok: false as const,
@@ -232,16 +306,11 @@ ipcMain.handle("create-document-artifact", async (_e, arg: ExportRequest) => {
       dir,
       `${safeBaseName(arg.defaultBaseName)}-${randomUUID().slice(0, 8)}.${arg.format}`,
     );
-    await writeDocument(arg, filePath);
-    const st = await fs.stat(filePath);
+    const { task, result } = await createAndRunDocumentTask(arg, filePath);
     return {
       ok: true as const,
-      file: {
-        name: path.basename(filePath),
-        path: filePath,
-        type: mime[arg.format],
-        size: st.size,
-      },
+      taskId: task.id,
+      file: result.file,
     };
   } catch (e) {
     return {

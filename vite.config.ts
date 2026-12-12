@@ -10,6 +10,8 @@ import { resolve } from 'path';
 const _dirname = dirname(fileURLToPath(import.meta.url));
 const PRELOAD_SRC = join(_dirname, 'electron/preload.cjs');
 const PRELOAD_OUT = join(_dirname, 'dist-electron/preload.cjs');
+const PACK_WORKER_SRC = join(_dirname, 'electron/pack-runtime/worker.cjs');
+const PACK_WORKER_OUT = join(_dirname, 'dist-electron/pack-runtime/worker.cjs');
 const REMOTE_SHELL_SRC = join(_dirname, 'electron/remote-shell.html');
 const REMOTE_SHELL_OUT = join(_dirname, 'dist-electron/remote-shell.html');
 /** 与 electron-builder 桌面图标同源：优先 resources，其次 public（与 generate-app-icon 输出一致） */
@@ -37,6 +39,11 @@ function copyPreloadCjs() {
   for (const file of ['preload-runtime.cjs', 'preload-documents.cjs', 'preload-quick-window.cjs', 'preload-voice-quick.cjs', 'preload-media.cjs']) {
     copyFileSync(join(_dirname, 'electron', file), join(_dirname, 'dist-electron', file));
   }
+}
+
+function copyPackRuntimeWorker() {
+  mkdirSync(dirname(PACK_WORKER_OUT), { recursive: true });
+  copyFileSync(PACK_WORKER_SRC, PACK_WORKER_OUT);
 }
 
 /** 把 MediaPipe Tasks Vision 的 wasm/JS 资源复制到 `dist/mediapipe-wasm/`，
@@ -74,6 +81,7 @@ function electronPreloadCopyPlugin(): Plugin {
     name: 'electron-preload-cjs-copy',
     buildStart() {
       copyPreloadCjs();
+      copyPackRuntimeWorker();
       copyRemoteShellHtml();
       copyMediapipeWasm();
     },
@@ -82,10 +90,12 @@ function electronPreloadCopyPlugin(): Plugin {
      * mediapipe-wasm 需要进入最终 dist/，必须在产物写出后再复制一次。
      */
     writeBundle() {
+      copyPackRuntimeWorker();
       copyMediapipeWasm();
     },
     configureServer(server) {
       copyPreloadCjs();
+      copyPackRuntimeWorker();
       copyRemoteShellHtml();
       copyMediapipeWasm();
       /**
@@ -132,6 +142,10 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
+              input: {
+                main: 'electron/main.ts',
+                documentAnalysisWorker: 'electron/workers/documentAnalysisWorker.ts',
+              },
               /** ws 会通过 try/catch 加载可选原生模块；若不 external，打包会变成无法解析的静态 import */
               external: ['ws', 'bufferutil', 'utf-8-validate', 'pdfjs-dist', 'pdfjs-dist/legacy/build/pdf.mjs', '@napi-rs/canvas', 'tesseract.js', '@modelcontextprotocol/sdk', /^@modelcontextprotocol\/sdk\//],
               output: {
@@ -157,6 +171,27 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+            return 'vendor-react';
+          }
+          if (id.includes('node_modules/react-markdown') || id.includes('node_modules/remark-') || id.includes('node_modules/mdast-') || id.includes('node_modules/micromark') || id.includes('node_modules/unified') || id.includes('node_modules/hast-')) {
+            return 'vendor-markdown';
+          }
+          if (id.includes('node_modules/react-icons')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('node_modules/zustand') || id.includes('node_modules/decimal.js')) {
+            return 'vendor-state';
+          }
+          return undefined;
+        },
+      },
     },
   },
   css: {

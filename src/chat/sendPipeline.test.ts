@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '../store/chatStore';
 import type { Message, ModelConfig } from '../types';
 import {
@@ -8,6 +8,8 @@ import {
   commitUserMessageAndReply,
 } from './sendPipeline';
 import { resubmitEditedUserMessage } from './resubmitEditedUserMessage';
+import { useEntitlementStore } from '../features/entitlement/store';
+import type { ProfessionalPackActiveDetails } from '../features/packs/api';
 
 vi.mock('../features/runtime/taskBridge', () => ({
   createSessionTask: vi.fn(async () => {}),
@@ -86,6 +88,8 @@ describe('sendPipeline', () => {
     expect(extras.workspaceLikely).toBe(false);
   });
 
+  afterEach(() => { vi.restoreAllMocks(); });
+
   it.each(['记住：我喜欢简洁回答', '忘掉全部记忆', '/remember I prefer concise replies'])('sends %s to the model without bypass', async textContent => {
     const runModelReply = vi.fn(async () => { useChatStore.getState().clearLoadingForSession('s1'); });
     expect(tryClaimSessionSend('s1')).toBe(true);
@@ -96,6 +100,50 @@ describe('sendPipeline', () => {
     expect(result.bypassed).toBe(false);
     expect(runModelReply).toHaveBeenCalledWith('s1', [], expect.objectContaining({ role: 'user', content: textContent }), fakeModel);
     expect(useChatStore.getState().sessions[0].messages).toEqual([expect.objectContaining(result.userMessage)]);
+  });
+
+  it('keeps attachment intake ahead of pleading generation in the send pipeline', async () => {
+    useChatStore.getState().setSessionRolePacks('s1', ['lawyer-cn']);
+    await useEntitlementStore.getState().refresh();
+    const file = { name: '合同.pdf', path: '/fixture/contract.pdf', type: 'application/pdf', size: 10 };
+    vi.spyOn(window.electron, 'professionalPackActive').mockResolvedValue({
+      origin: { packId: 'lawyer-cn', version: '1.0.0', releaseDigest: 'a'.repeat(64), checkpointVersion: 1 },
+      manifest: { rolePack: { name: '中国律师工作助手' }, workspace: { chat: { executionId: 'intake.synthesize', actionId: 'intake.synthesize', attachments: true, urls: true } } },
+    } as unknown as ProfessionalPackActiveDetails);
+    vi.spyOn(window.electron, 'professionalPackGrantSources').mockResolvedValue({ files: [file], grantIds: ['grant-1'] });
+    vi.spyOn(window.electron, 'professionalPackRun').mockResolvedValue({ ok: true, taskId: 'intake-task' });
+    vi.spyOn(window.electron, 'runtimeGetState').mockResolvedValue({ tasks: [], schedules: [], connections: [] });
+    const runModelReply = vi.fn();
+    expect(tryClaimSessionSend('s1')).toBe(true);
+
+    const result = await commitUserMessageAndReply({
+      sessionId: 's1', textContent: '请生成起诉状并处理附件', files: [file], model: fakeModel, locale: 'zh', summaryTitle: '【上下文摘要】',
+      webEnabled: false, attachmentTitle: '附件', newSessionTitle: '新对话', runModelReply,
+    });
+
+    expect(result.bypassed).toBe(true);
+    expect(window.electron.professionalPackRun).toHaveBeenCalledTimes(1);
+    expect(window.electron.professionalPackRun).toHaveBeenCalledWith(expect.objectContaining({ executionId: 'intake.synthesize' }));
+    expect(runModelReply).not.toHaveBeenCalled();
+  });
+
+  it('intercepts a no-attachment pleading request before the model path', async () => {
+    useChatStore.getState().setSessionRolePacks('s1', ['lawyer-cn']);
+    await useEntitlementStore.getState().refresh();
+    const professionalPackRun = vi.spyOn(window.electron, 'professionalPackRun');
+    vi.spyOn(window.electron, 'runtimeGetState').mockResolvedValue({ tasks: [], schedules: [], connections: [] });
+    const runModelReply = vi.fn();
+    expect(tryClaimSessionSend('s1')).toBe(true);
+
+    const result = await commitUserMessageAndReply({
+      sessionId: 's1', textContent: '请生成起诉状', model: fakeModel, locale: 'zh', summaryTitle: '【上下文摘要】',
+      webEnabled: false, attachmentTitle: '附件', newSessionTitle: '新对话', runModelReply,
+    });
+
+    expect(result.bypassed).toBe(true);
+    expect(runModelReply).not.toHaveBeenCalled();
+    expect(professionalPackRun).not.toHaveBeenCalled();
+    expect(useChatStore.getState().sessions[0].messages.at(-1)?.content).toContain('先完成案件受理/结构化信息');
   });
 });
 

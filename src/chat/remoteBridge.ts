@@ -13,6 +13,7 @@ import {
 import { resubmitEditedUserMessage } from './resubmitEditedUserMessage';
 import { getActiveMessages } from '../utils/branchTree';
 import { resolveSendModel } from '../agent/resolveSendModel';
+import { rolePackRouteKind } from './rolePackContext';
 
 async function ensureModelsReady(): Promise<void> {
   await useModelStore.persist?.rehydrate?.();
@@ -220,6 +221,8 @@ export function installRemoteChatBridge(opts: {
           history,
           userText: textContent,
           hasImages: attachments.some((f) => f.type?.startsWith('image/')),
+          privacyMode: modelState.routingPrivacyMode,
+          kind: rolePackRouteKind(sess.rolePackIds, textContent, false),
         });
         const webOn = effectiveWebEnabled(sess, useWebSearchStore.getState().enabled);
         await commitUserMessageAndReply({

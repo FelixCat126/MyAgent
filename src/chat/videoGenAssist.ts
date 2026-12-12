@@ -13,6 +13,14 @@ import type { RunModelReplyUi } from './runModelReplyTypes';
 import { resolveModelConnection } from '../store/connectionStore';
 import { useChatStore } from '../store/chatStore';
 import { replyRunWasCancelled } from './imageTaskState';
+import { tStatic } from '../hooks/useI18n';
+import { useSettingStore } from '../store/settingStore';
+import { confirmDestructive } from '../store/confirmStore';
+
+/** 后台流程取当前 locale 的翻译（无 React 上下文时用） */
+function tt(key: string, params?: Record<string, string | number>): string {
+  return tStatic(useSettingStore.getState().locale, key, params);
+}
 
 /** 动词须直接作用于「视频」：「来/出」必须带量词；中间不得跨标点，避免「我录的视频」「出差时看到视频」误触发付费任务 */
 const VIDEO_ACTION_RE = /(?:生成|制作|合成|创作|做(?:成|出)?|(?:来|出)(?=一?[个段条部支]))(?:[一个段条部支]|\s)*[^，。,.!?！？；;\n]{0,12}?(?:短?视频|短片|动图)|\b(?:generate|create|make|produce)\b.{0,40}\b(?:video|clip|mp4)\b/i;
@@ -47,10 +55,18 @@ export interface VideoGenResult {
 const dispatched = new Set<string>();
 /** 本进程内正在等待的视频：assistantId → 会话与取消状态 */
 const activeVideoRuns = new Map<string, { sessionId: string; requestId: string; cancelled: boolean }>();
-const GENERATING_MARK_RE = /\n*_🎬 视频生成中[^\n]*_\s*$/;
-const INTERRUPTED_NOTE = '\n\n_⚠️ 视频生成已中断（应用已重启或等待被停止）。若已提交，可在任务列表继续；否则请重新发送。_';
+const GENERATING_MARK_RE = /\n*_🎬 [^\n]*_\s*$/;
+const interruptedNote = (): string => tt('chat.videoInterrupted');
 
 /** 停止某会话正在等待的视频：中止本机等待，并让后处理不再写回消息 */
+/** B2: 该会话是否有视频任务在跑（会话列表忙碌徽章汇入用） */
+export function hasActiveVideoForSession(sessionId: string): boolean {
+  for (const run of activeVideoRuns.values()) {
+    if (run.sessionId === sessionId) return true;
+  }
+  return false;
+}
+
 export function cancelVideoForSession(sessionId: string): void {
   for (const run of activeVideoRuns.values()) {
     if (run.sessionId !== sessionId || run.cancelled) continue;
@@ -66,7 +82,7 @@ export function repairInterruptedVideoMessages(): number {
   for (const session of state.sessions) {
     for (const message of session.messages) {
       if (message.role !== 'assistant' || activeVideoRuns.has(message.id) || !GENERATING_MARK_RE.test(message.content || '')) continue;
-      state.updateMessage(session.id, message.id, { content: message.content.replace(GENERATING_MARK_RE, INTERRUPTED_NOTE) });
+      state.updateMessage(session.id, message.id, { content: message.content.replace(GENERATING_MARK_RE, '\n\n_' + interruptedNote() + '_') });
       repaired++;
     }
   }
@@ -124,7 +140,7 @@ export async function runVideoPostProcess(opts: {
   activeVideoRuns.set(assistantId, run);
   const stopped = () => run.cancelled || replyRunWasCancelled(sendSessionId, userMessage.id);
   const stoppedResult = (): VideoGenResult => {
-    const content = `${rawText}\n\n_⏹ 已停止视频生成等待（远端任务可能仍在继续，可在任务列表查看）_`;
+    const content = `${rawText}\n\n_${tt('chat.videoGenerateStopped')}_`;
     ui.updateMessage(sendSessionId, assistantId, { content });
     return { content, files: undefined, plannedIntent: intent };
   };
@@ -133,9 +149,14 @@ export async function runVideoPostProcess(opts: {
     if (!electron?.generateVideo) {
       return { content: rawText, files: undefined, plannedIntent: intent };
     }
+    /** 成本保护：视频生成按条计费，每次触发前明确确认 */
+    const confirmed = await confirmDestructive(
+      tt('chat.videoGenerateConfirm', { model: videoModel.name || videoModel.modelName })
+    );
+    if (!confirmed || stopped()) return stoppedResult();
     /** 先在消息末尾追加「生成中」提示（不覆盖正文） */
     ui.updateMessage(sendSessionId, assistantId, {
-      content: `${rawText}\n\n_🎬 视频生成中…_`,
+      content: `${rawText}\n\n_${tt('chat.videoGenerating')}_`,
     });
     if (stopped()) return stoppedResult();
     const result = (await electron.generateVideo(
@@ -143,6 +164,7 @@ export async function runVideoPostProcess(opts: {
         modelId: videoModel.id,
         prompt: intent.prompt,
         videoGeneratorConfig: videoModel.videoGeneratorConfig,
+        pricing: videoModel.pricing,
         streamRequestId: run.requestId,
       },
       {
@@ -150,7 +172,7 @@ export async function runVideoPostProcess(opts: {
           if (stopped()) return;
           if (p.status === 'polling' || p.status === 'started') {
             ui.updateMessage(sendSessionId, assistantId, {
-              content: `${rawText}\n\n_🎬 视频生成中：${p.message || '排队中'}_`,
+              content: `${rawText}\n\n_${tt('chat.videoGeneratingStatus', { status: p.message || tt('chat.videoQueueing') })}_`,
             });
           }
         },
@@ -161,10 +183,17 @@ export async function runVideoPostProcess(opts: {
     if (!result.ok || !result.localPath) {
       /** 失败：去掉「生成中」提示，追加失败说明 */
       ui.updateMessage(sendSessionId, assistantId, {
-        content: `${rawText}\n\n_⚠️ 视频生成失败：${result.error || '未知'}_`,
+        content: `${rawText}\n\n_${tt('chat.videoGenerateFailed', { detail: result.error || tt('chat.videoUnknownError') })}_`,
       });
+      try {
+        void window.electron?.appNotify?.({
+          title: tt('notify.videoFailed.title'),
+          body: tt('notify.videoFailed.body'),
+          sessionId: sendSessionId,
+        });
+      } catch { /* ignore */ }
       return {
-        content: `${rawText}\n\n_⚠️ 视频生成失败：${result.error || '未知'}_`,
+        content: `${rawText}\n\n_${tt('chat.videoGenerateFailed', { detail: result.error || tt('chat.videoUnknownError') })}_`,
         files: undefined,
         plannedIntent: intent,
       };
@@ -182,6 +211,14 @@ export async function runVideoPostProcess(opts: {
       content: rawText,
       files: Array.from(new Map([...(useChatStore.getState().sessions.find(s => s.id === sendSessionId)?.messages.find(m => m.id === assistantId)?.files ?? currentMsg?.files ?? []), file].map(f => [f.path, f])).values()),
     });
+    /** B1: 后台任务完成——发系统通知（用户可能在别的会话/最小化窗口）；点击跳回本会话 */
+    try {
+      void window.electron?.appNotify?.({
+        title: tt('notify.videoDone.title'),
+        body: tt('notify.videoDone.body'),
+        sessionId: sendSessionId,
+      });
+    } catch { /* 通知失败不影响结果 */ }
     return {
       content: rawText,
       files: [file],
@@ -191,10 +228,10 @@ export async function runVideoPostProcess(opts: {
     if (stopped()) return stoppedResult();
     const msg = e instanceof Error ? e.message : String(e);
     ui.updateMessage(sendSessionId, assistantId, {
-      content: `${rawText}\n\n_⚠️ 视频生成异常：${msg}_`,
+      content: `${rawText}\n\n_${tt('chat.videoGenerateError', { detail: msg })}_`,
     });
     return {
-      content: `${rawText}\n\n_⚠️ 视频生成异常：${msg}_`,
+      content: `${rawText}\n\n_${tt('chat.videoGenerateError', { detail: msg })}_`,
       files: undefined,
       plannedIntent: intent,
     };

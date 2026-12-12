@@ -4,6 +4,8 @@ import type { Message } from '../types';
 export function isGeneratedRuntimeContext(message: Message): boolean {
   if (message.role !== 'system') return false;
   return (message.model === 'myagent-personal-context' && message.id.startsWith('personal-ctx-'))
+    || (message.model === 'myagent-global-memory' && message.id.startsWith('global-memory-'))
+    || (message.model === 'myagent-memory' && message.id.startsWith('memory-'))
     || (message.model === 'workspace' && message.id.startsWith('wsctx-'))
     || (message.model === 'vector-rag' && message.id.startsWith('vecctx-'))
     || (message.model === 'agent-capability' && (message.id.startsWith('agent-sys-') || message.id === 'mcp-tools'));
@@ -11,7 +13,7 @@ export function isGeneratedRuntimeContext(message: Message): boolean {
 
 /** Remove only excerpts tagged by our anchor generator; ordinary historical text stays intact. */
 export function removeGeneratedContextExcerpts(content: string): string {
-  return content.split('\n').filter((line) => !/^\[system (?:personal-ctx-|wsctx-|vecctx-|agent-sys-)[^\]\s]*\]\s/.test(line)).join('\n');
+  return content.split('\n').filter((line) => !/^\[system (?:personal-ctx-|global-memory-|memory-|wsctx-|vecctx-|agent-sys-)[^\]\s]*\]\s/.test(line)).join('\n');
 }
 
 export function withoutGeneratedRuntimeContext(messages: Message[]): Message[] {

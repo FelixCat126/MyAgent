@@ -12,6 +12,8 @@ import {
 } from './runModelReplyShared';
 import type { RunModelReplyUi } from './runModelReplyTypes';
 import { runVideoPostProcess } from './videoGenAssist';
+import type { KnowledgeSendContext } from './outgoingChain';
+import { buildMessageKnowledge } from '../features/knowledge/messageKnowledge';
 
 export type RunSyncReplyPathArgs = {
   ui: RunModelReplyUi;
@@ -21,6 +23,8 @@ export type RunSyncReplyPathArgs = {
   activeModel: ModelConfig;
   plainMessages: Message[];
   plainModel: ModelConfig;
+  fallbackModels?: ModelConfig[];
+  knowledge?: KnowledgeSendContext;
   exportHint: Message['exportHint'];
   /** beginReplyRun 返回的本轮令牌；缺省时退回用户消息 id */
   runId?: string;
@@ -35,6 +39,8 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
     activeModel,
     plainMessages,
     plainModel,
+    fallbackModels,
+    knowledge,
     exportHint,
   } = args;
 
@@ -53,7 +59,14 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
         }
       );
     }
-    const response = await window.electron.callModel(plainMessages, plainModel, { locale: ui.locale });
+    const response = await window.electron.callModel(plainMessages, plainModel, {
+      locale: ui.locale,
+      requestId: runId,
+      kind: 'chat',
+      fallbackModels,
+    });
+    const actualModelName = response.modelName ?? activeModel.name;
+    if (documentArtifactAssistantId) ui.updateMessage(sendSessionId, documentArtifactAssistantId, { model: actualModelName });
     if (replyRunWasCancelled(sendSessionId, runId)) {
       /** 结果直接丢弃；文档气泡不能停留在 generating */
       if (documentArtifactAssistantId) {
@@ -83,10 +96,13 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
         exportHint,
         extraUpdate: reasoningIn ? { reasoning: reasoningIn } : undefined,
       });
+      ui.updateMessage(sendSessionId, documentArtifactAssistantId, {
+        knowledge: buildMessageKnowledge(knowledge, content0),
+      });
       return;
     }
     const assistantId = resolveOrCreateAssistantBubble(ui, sendSessionId, `${Date.now() + 1}-a`, {
-      modelName: activeModel.name,
+      modelName: actualModelName,
       content: content0,
       ...(reasoningIn ? { reasoning: reasoningIn } : {}),
       ...(exportHint ? { exportHint } : {}),
@@ -112,6 +128,7 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
       content: c,
       ...(reasoningIn ? { reasoning: reasoningIn } : {}),
       ...(effectiveExportHint ? { exportHint: effectiveExportHint } : {}),
+      knowledge: buildMessageKnowledge(knowledge, c),
       files: mergedFiles,
       imageGenProgress: undefined,
     });

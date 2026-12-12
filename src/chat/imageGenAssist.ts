@@ -302,6 +302,7 @@ export async function postProcessAssistantContent(
             count: requestedCount,
             referenceImages: opts?.referenceImages,
             modelId: m.id,
+            pricing: m.pricing,
             imageGeneratorConfig,
             isolatedPrompt,
           },

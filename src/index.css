@@ -26,7 +26,7 @@
     color: #44403c;
   }
 
-  .dark body {
+  body:has(.dark) {
     color: #f1f5f9;
   }
 }
@@ -185,4 +185,10 @@
 }
 .dark .myagent-md blockquote {
   color: rgba(226, 232, 240, 0.88);
+}
+
+/* E4: 主题切换时背景/边框平滑过渡，消除整页闪白 */
+body,
+#root {
+  transition: background-color 240ms ease, color 240ms ease;
 }

@@ -30,4 +30,24 @@ describe('persistent task ledger',()=>{
   it('saves late media submit receipts after cancellation without reopening work',()=>withLedger(async ledger=>{const task=await ledger.create({title:'视频',kind:'video-generation'});await ledger.start(task.id);await ledger.cancel(task.id);await ledger.recoveryCheckpoint(task.id,{remoteJobId:'accepted-job',submissionStarted:true});expect(task.status).toBe('cancelled');expect(task.checkpoint?.remoteJobId).toBe('accepted-job');const restored=new TaskLedger(ledger.file);await restored.load();expect(restored.task(task.id).checkpoint?.remoteJobId).toBe('accepted-job');}));
   it('does not silently reset a corrupt repository',()=>withLedger(async ledger=>{await import('node:fs/promises').then(fs=>fs.writeFile(ledger.file,'{broken'));await expect(new TaskLedger(ledger.file).load()).rejects.toThrow();}));
   it('rejects directory monitoring without selection and invalid interval',()=>withLedger(async ledger=>{await expect(ledger.schedule({title:'目录',kind:'directory-monitor',directory:'/tmp',enabled:true,nextRunAt:Date.now()})).rejects.toThrow('授权');await expect(ledger.schedule({title:'提醒',kind:'reminder',intervalMinutes:0,enabled:true,nextRunAt:Date.now()})).rejects.toThrow('间隔');}));
+  it('persists the exact professional pack release required for recovery',()=>withLedger(async ledger=>{
+    const origin={packId:'finance-cn',version:'1.0.0',releaseDigest:'a'.repeat(64),checkpointVersion:1};
+    const task=await ledger.create({title:'独立职业包任务',kind:'professional-pack',origin,checkpoint:{step:'source'}});
+    const restored=new TaskLedger(ledger.file);await restored.load();
+    expect(restored.task(task.id).origin).toEqual(origin);
+    expect(restored.task(task.id).checkpoint).toEqual({step:'source'});
+    await expect(ledger.create({title:'错误来源',kind:'professional-pack',origin:{...origin,releaseDigest:'bad'}})).rejects.toThrow('来源');
+  }));
+  it('preserves a professional review gate and its exact review ID across shutdown and restart',()=>withLedger(async ledger=>{
+    const origin={packId:'finance-cn',version:'1.0.0',releaseDigest:'a'.repeat(64),checkpointVersion:1};
+    const pendingReview={reviewId:'review-stable',stepId:'confirm-delivery',fingerprint:'b'.repeat(64),stepOutput:{output:{approved:true}}};
+    const task=await ledger.create({title:'等待交付复核',kind:'professional-pack',origin,checkpoint:{schemaVersion:1,pendingReview}});
+    await ledger.start(task.id);await ledger.step({taskId:task.id,key:'confirm-delivery',title:'确认交付',status:'running',result:{reviewId:'review-stable'}});await ledger.awaitAction(task.id);
+    await ledger.interruptActive();
+    expect(ledger.task(task.id).status).toBe('awaiting_action');
+    const restored=new TaskLedger(ledger.file);await restored.load();
+    expect(restored.task(task.id).status).toBe('awaiting_action');
+    expect(restored.task(task.id).checkpoint?.pendingReview).toEqual(pendingReview);
+    expect(restored.task(task.id).steps[0].status).toBe('running');
+  }));
 });

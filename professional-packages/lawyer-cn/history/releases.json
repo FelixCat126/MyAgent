@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "packId": "lawyer-cn",
+  "version": "2.0.0",
+  "currentSnapshot": "role-pack.json",
+  "snapshotKind": "role-pack-only-history-not-independent-bundle-releases",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "path": "history/role-packs/1.0.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "来源约束提示词",
+        "事实证据模式",
+        "合同审查",
+        "诉前分析",
+        "损失测算"
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "path": "history/role-packs/1.3.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "要件证据分析",
+        "合同 Playbook",
+        "金额期限",
+        "文书工作包"
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "path": "history/role-packs/1.4.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "材料受理",
+        "要素式起诉状"
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "path": "history/role-packs/1.5.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "最高院类案检索"
+      ]
+    },
+    {
+      "version": "1.6.0",
+      "path": "history/role-packs/1.6.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "诉辩对照矩阵"
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "path": "history/role-packs/1.7.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "集中复核",
+        "不可变修订",
+        "一键交付"
+      ]
+    },
+    {
+      "version": "1.8.0",
+      "path": "history/role-packs/1.8.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "开庭策略",
+        "双方代理工作稿",
+        "来源 QA"
+      ]
+    },
+    {
+      "version": "1.8.1",
+      "path": "history/role-packs/1.8.1.json",
+      "bundleBuilt": false,
+      "added": [
+        "混合材料",
+        "精确法条核验",
+        "当前 revision 复核",
+        "真实交付历史"
+      ]
+    },
+    {
+      "version": "1.8.2",
+      "path": "history/role-packs/1.8.2.json",
+      "bundleBuilt": false,
+      "added": [
+        "草稿与正式交付分离",
+        "法条快照指纹门禁",
+        "发布边界业务复核"
+      ]
+    },
+    {
+      "version": "1.8.3",
+      "path": "history/role-packs/1.8.3.json",
+      "bundleBuilt": false,
+      "added": [
+        "发布前 final 预检",
+        "真实发布历史标识",
+        "完整交付 UI 基线"
+      ]
+    },
+    {
+      "version": "1.8.4",
+      "path": "history/role-packs/1.8.4.json",
+      "bundleBuilt": false,
+      "added": [
+        "复核与修订独立视图",
+        "动作级必填校验",
+        "连续 UI 生命周期"
+      ]
+    },
+    {
+      "version": "1.8.5",
+      "path": "history/role-packs/1.8.5.json",
+      "bundleBuilt": false,
+      "added": [
+        "修订从空清单开始",
+        "避免默认空行进入引擎",
+        "新结果刷新自动决定"
+      ]
+    },
+    {
+      "version": "1.8.6",
+      "path": "history/role-packs/1.8.6.json",
+      "bundleBuilt": false,
+      "added": [
+        "独立交付预检",
+        "正式清单与 readiness 分离",
+        "可选页码元数据严格序列化"
+      ]
+    },
+    {
+      "version": "1.8.7",
+      "path": "history/role-packs/1.8.7.json",
+      "bundleBuilt": false,
+      "added": [
+        "交付驳回副作用门禁",
+        "精确任务授权与历史 origin",
+        "严格发布成果投影"
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "path": "history/role-packs/1.9.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "受理预检",
+        "材料缺失与冲突前置",
+        "官方核验边界提示"
+      ]
+    },
+    {
+      "version": "1.10.0",
+      "path": "history/role-packs/1.10.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "判后义务—救济—履行回收",
+        "多币种义务守恒",
+        "独立授权敏感明细"
+      ]
+    },
+    {
+      "version": "1.11.0",
+      "path": "history/role-packs/1.11.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "显式损失清单与 loss-only 修订",
+        "统一起诉状/XLSX/开庭/交付情景",
+        "当前清单指纹复核与 final 重算门禁"
+      ]
+    },
+    {
+      "version": "1.12.0",
+      "path": "history/role-packs/1.12.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "当前结构化合同条款逐项处置",
+        "接受/修改/删除/补充/暂缓不可变历史",
+        "当前 revision 指纹复核与真实 DOCX/PDF/XLSX/ZIP"
+      ]
+    },
+    {
+      "version": "1.12.1",
+      "path": "history/role-packs/1.12.1.json",
+      "bundleBuilt": false,
+      "added": [
+        "合同处置与判后普通/敏感发布回执精确覆盖计划成果",
+        "缺失、重复、计划外或无效实际文件清单失败关闭"
+      ]
+    },
+    {
+      "version": "1.13.0",
+      "path": "history/role-packs/1.13.0.json",
+      "bundleBuilt": false,
+      "added": [
+        "当前案件或结构化案件信息直接生成官方要素式起诉状",
+        "60 栏显式补充、来源指纹、真实 DOCX/ZIP 草稿发布与对话下载"
+      ]
+    },
+    {
+      "version": "2.0.0",
+      "path": "role-pack.json",
+      "bundleBuilt": true,
+      "added": [
+        "诉讼时效中断/中止、除斥期间与民诉法定程序期限精算引擎",
+        "分段 LPR 逾期利息、民间借贷 4xLPR 上限、违约金 130% 调减与迟延履行加倍利息引擎",
+        "劳动仲裁 N/N+1/2N、高薪三倍+12年双封顶、未签合同二倍工资、年假与加班费精算引擎",
+        "合同红线审查与可直接替换的风险条款修订建议引擎",
+        "《诉讼费用交纳办法》阶梯受理费/保全费/执行费测算与证据三性体检引擎"
+      ]
+    }
+  ],
+  "note": "源仓库实际保留 1.0.0、1.3.0 至 1.13.0 共二十个 RolePack 快照；未虚构 1.1.0 或 1.2.0。历史文件只用于回滚元数据和兼容参考，不作为二十个独立 QuickJS 包构建。"
+}

@@ -27,6 +27,7 @@ import {
   withOpenAiCompatibleFallbacks,
 } from './openai-chat-retry';
 import { DEFAULT_MAX_TOKENS } from '../constants/limits';
+import { executeModelRequest, type ModelRequestExecutionOptions } from './modelExecution';
 import {
   GEMINI_HTTP_TIMEOUT_MS,
   MODEL_CONNECTION_TEST_TIMEOUT_MS,
@@ -85,7 +86,7 @@ async function callAnthropicMessages(opts: {
         }
       ),
   });
-  return { ...parseAnthropicContentBlocks(response.data), truncated: completionWasTruncated(response.data) };
+  return { ...parseAnthropicContentBlocks(response.data), usage: (response.data as { usage?: unknown }).usage, truncated: completionWasTruncated(response.data) };
 }
 
 function parseOpenAIMessageBlock(msg?: {
@@ -184,7 +185,7 @@ function parseOpenAIChatResponse(responseData: {
 export async function callModelRequest(
     messages: Message[],
     config: ModelConfig,
-    options?: { locale?: 'zh' | 'en'; temperature?: number; connectionTest?: boolean }
+    options?: ModelRequestExecutionOptions & { preserveError?: boolean }
   ): Promise<{content:string;reasoning?:string;truncated?:boolean;usage?:unknown}> {
   const locale = options?.locale === 'en' ? 'en' : 'zh';
   const connectionTest = options?.connectionTest === true;
@@ -337,6 +338,7 @@ export async function callModelRequest(
       return {
         content: content || '',
         truncated: completionWasTruncated(response.data),
+        usage: (response.data as { usageMetadata?: unknown }).usageMetadata,
         ...(reasoning.trim() ? { reasoning } : {}),
       };
     }
@@ -352,10 +354,14 @@ export async function callModelRequest(
       code: ax?.code,
       message: typeof ax?.message === 'string' ? ax.message.slice(0, 200) : undefined,
     });
+    if (options?.preserveError) throw error;
     const msg = mapModelCallError(error, locale);
     throw new Error(msg);
   }
 }
-ipcMain.handle('call-model',(_event,messages:Message[],config:ModelConfig,options?:{locale?:'zh'|'en';temperature?:number;connectionTest?:boolean})=>callModelRequest(messages,config,options));
+ipcMain.handle('call-model',(_event,messages:Message[],config:ModelConfig,options?:ModelRequestExecutionOptions)=>executeModelRequest(callModelRequest,messages,config,options));
+
+ipcMain.handle('model-execution-list', async () => (await import('../utils/modelExecutionLedger')).listModelExecutions());
+ipcMain.handle('model-execution-clear', async () => (await import('../utils/modelExecutionLedger')).clearModelExecutions());
 
 console.log('✅ 模型调用 IPC 处理器已注册');

@@ -78,7 +78,7 @@ function transformStrings(node: unknown, callback: (value: string) => string): u
   if (node && typeof node === 'object') return Object.fromEntries(Object.entries(node).map(([key,value]) => [key,transformStrings(value,callback)]));
   return node;
 }
-export function isRepositoryPath(name:string):boolean{return /^persist\/[a-z0-9._-]+\.json$/i.test(name)||['runtime/state.json','document-workbench/versions.json','media-workbench/versions.json'].includes(name);}
+export function isRepositoryPath(name:string):boolean{return /^persist\/[a-z0-9._-]+\.json$/i.test(name)||['runtime/state.json','document-workbench/versions.json','media-workbench/versions.json','role-packs.json','packs/registry.json'].includes(name);}
 interface BackupManifest { version: 2; createdAt: number; repositories: string[]; attachments: Array<{ archive: string; original: string; root: string; relative: string; hash: string }>; checksums: Record<string,string> }
 interface PreparedBackup { preview: BackupPreview; manifest: BackupManifest; files: Record<string,Uint8Array>; fingerprint: string }
 export interface BackupOptions { userData: string; managedRoots: Record<string,string>; reveal: (value: unknown) => unknown; protect: (value: unknown) => unknown; revealRuntime: (value: unknown) => unknown; protectRuntime: (value: unknown) => unknown }
@@ -89,7 +89,7 @@ export class BackupService {
     const output: Record<string,Uint8Array> = {};
     for (const name of (await fs.readdir(path.join(this.options.userData,'persist')).catch(()=>[])).filter(n=>/^[a-z0-9._-]+\.json$/i.test(n))) output[`persist/${name}`] = await fs.readFile(path.join(this.options.userData,'persist',name));
     const runtime = await fs.readFile(path.join(this.options.userData,'runtime','state.json')).catch(()=>null); if (runtime) output['runtime/state.json'] = runtime;
-    for(const name of ['document-workbench/versions.json','media-workbench/versions.json']){const data=await fs.readFile(path.join(this.options.userData,name)).catch(()=>null);if(data)output[name]=data;}
+    for(const name of ['document-workbench/versions.json','media-workbench/versions.json','role-packs.json','packs/registry.json']){const data=await fs.readFile(path.join(this.options.userData,name)).catch(()=>null);if(data)output[name]=data;}
     return output;
   }
   private reveal(name: string, bytes: Uint8Array): unknown { const json = JSON.parse(Buffer.from(bytes).toString('utf8')); return name.startsWith('runtime/') ? this.options.revealRuntime(json) : this.options.reveal(json); }

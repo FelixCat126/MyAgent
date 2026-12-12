@@ -1,0 +1,19 @@
+[
+  { "id": "documents.parse", "apiVersion": "1.0.0", "permission": "files.read" },
+  { "id": "network.capture", "apiVersion": "1.0.0", "permission": "network.read", "hosts": ["flk.npc.gov.cn", "www.gov.cn", "www.court.gov.cn", "court.gov.cn"] },
+  { "id": "authority.fetch", "apiVersion": "1.0.0", "permission": "network.read", "hosts": ["flk.npc.gov.cn", "www.gov.cn", "www.court.gov.cn"] },
+  { "id": "case-library.read", "apiVersion": "1.0.0", "permission": "tools.invoke" },
+  { "id": "case-library.write", "apiVersion": "1.0.0", "permission": "tools.invoke" },
+  { "id": "case-library.refresh", "apiVersion": "1.0.0", "permission": "network.read", "hosts": ["www.court.gov.cn", "court.gov.cn"] },
+  { "id": "documents.render", "apiVersion": "1.0.0", "permission": "documents.write" },
+  { "id": "delivery.prepare", "apiVersion": "1.0.0", "permission": "documents.write" },
+  { "id": "delivery.publish", "apiVersion": "1.0.0", "permission": "documents.write" },
+  { "id": "evidence.register", "apiVersion": "1.0.0", "permission": "tools.invoke" },
+  { "id": "runtime.tasks", "apiVersion": "1.0.0", "permission": "tools.invoke" },
+  { "id": "entitlement.check", "apiVersion": "1.0.0", "permission": "tools.invoke" },
+  { "id": "semantic.diff", "apiVersion": "1.0.0", "permission": "files.read" },
+  { "id": "document.create", "apiVersion": "1.0.0", "permission": "documents.write" },
+  { "id": "workbook.create", "apiVersion": "1.0.0", "permission": "documents.write" },
+  { "id": "archive.create", "apiVersion": "1.0.0", "permission": "files.write" },
+  { "id": "publish.artifacts", "apiVersion": "1.0.0", "permission": "files.write" }
+]

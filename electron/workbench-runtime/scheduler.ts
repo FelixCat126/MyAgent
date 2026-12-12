@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import axios from 'axios';
 import type { RuntimeSchedule, RuntimeTask } from '../../src/features/runtime/api';
 import { TaskLedger, nextIntervalRun } from './taskStore';
+import { emitAgentEvent } from './eventBus';
+import { webPageFingerprint } from './webFingerprint';
 export async function directoryFingerprint(directory:string, limit=5000, signal?:AbortSignal):Promise<string> {
   const rows:string[]=[];
   const walk=async(dir:string):Promise<void>=>{if(signal?.aborted)throw new Error('监控已取消');for(const entry of (await fs.readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){if(entry.isSymbolicLink())continue;if(signal?.aborted)throw new Error('监控已取消');const full=path.join(dir,entry.name);const stat=await fs.stat(full);rows.push(`${path.relative(directory,full)}:${stat.size}:${stat.mtimeMs}`);if(rows.length>limit)throw new Error('目录超过 5000 个条目，请选择更小范围');if(entry.isDirectory())await walk(full);}};
@@ -35,7 +37,7 @@ export class RuntimeScheduler {
   }
   async runNow(id:string):Promise<RuntimeTask>{const schedule=this.ledger.state.schedules.find(s=>s.id===id);if(!schedule)throw new Error('计划不存在');return this.run(schedule,`manual:${id}:${Date.now()}`);}
   private async run(schedule:RuntimeSchedule,idempotencyKey:string):Promise<RuntimeTask>{
-    const task=await this.ledger.create({title:schedule.title,kind:schedule.kind,prompt:schedule.prompt,idempotencyKey,checkpoint:{scheduleId:schedule.id}});
+    const task=await this.ledger.create({title:schedule.title,kind:schedule.kind,prompt:schedule.prompt,workspaceId:schedule.workspaceId,idempotencyKey,checkpoint:{scheduleId:schedule.id}});
     if(task.status!=='queued')return task;
     await this.ledger.start(task.id);
     return this.execute(task,schedule);
@@ -50,14 +52,17 @@ export class RuntimeScheduler {
         let fingerprint:string;
         if(schedule.kind==='web-monitor'){
           const controller=new AbortController();this.controllers.set(task.id,controller);
-          try {const response=await axios.get<string>(schedule.url!,{timeout:15_000,signal:controller.signal,responseType:'text',maxContentLength:2*1024*1024,maxBodyLength:2*1024*1024,maxRedirects:3,headers:{'User-Agent':'MyAgent-Monitor/1.2'}});fingerprint=createHash('sha256').update(String(response.data)).digest('hex');}
+          try {const response=await axios.get<string>(schedule.url!,{timeout:15_000,signal:controller.signal,responseType:'text',maxContentLength:2*1024*1024,maxBodyLength:2*1024*1024,maxRedirects:3,headers:{'User-Agent':'MyAgent-Monitor/1.2'}});fingerprint=webPageFingerprint(String(response.data));}
           finally {this.controllers.delete(task.id);}
         }else {if(!this.ledger.state.allowedDirectories.includes(schedule.directory!))throw new Error('目录授权已失效，请重新选择');const controller=new AbortController();this.controllers.set(task.id,controller);try{fingerprint=await directoryFingerprint(schedule.directory!,5000,controller.signal);}finally{this.controllers.delete(task.id);}}
         if(task.status==='cancelled')return task;
         const changed=Boolean(schedule.fingerprint&&schedule.fingerprint!==fingerprint);schedule.fingerprint=fingerprint;schedule.lastCheckedAt=Date.now();schedule.lastError=undefined;
         await this.ledger.step({taskId:task.id,key:'monitor-check',title:'检查变化',status:'completed',result:{changed,checkedAt:schedule.lastCheckedAt}});
         await this.ledger.finish(task.id,{changed,baseline:!changed});
-        if(changed)this.notify('发现变化',schedule.title);
+        if(changed){
+          this.notify('发现变化',schedule.title);
+          emitAgentEvent({type:'web-changed',path:schedule.url,text:`${schedule.title}\n${schedule.url ?? ''}`,fingerprint:`${schedule.id}:${fingerprint}`});
+        }
         await this.ledger.save();
       }
     }catch(error){if(task.status==='cancelled')return task;await this.ledger.step({taskId:task.id,key:'monitor-check',title:'检查变化',status:'failed',error:error instanceof Error?error.message:String(error)});await this.ledger.finish(task.id,undefined,error instanceof Error?error.message:String(error));throw error;}

@@ -49,6 +49,20 @@ describe('per-directory vector persistence and automatic freshness', () => {
     expect(await fs.readFile(vectorIndexFilePath(a), 'utf8')).toBe(storedBefore);
   });
 
+  it('returns ordered source hits identical to the injected citation blocks', async () => {
+    await performFullKnowledgeIndex(a, embed);
+    const result = await search(a);
+    expect(result.root).toBe(await fs.realpath(a));
+    expect(result.hits).toHaveLength(1);
+    expect(result.hits?.[0]).toMatchObject({ ref: 'K1', path: 'report.md' });
+    expect(result.text).toContain(`[K1] 《report.md》\n${result.hits?.[0].text}`);
+    expect(result.meta).toMatchObject({ usedChunks: 1, retrievedChunks: 1, droppedChunks: 0 });
+
+    const truncated = await searchIndex({ root: a, query: 'report', topK: 1, maxChars: 20, embed });
+    expect(truncated.hits).toEqual([]);
+    expect(truncated.meta).toMatchObject({ usedChunks: 0, retrievedChunks: 1, droppedChunks: 1 });
+  });
+
   it('refreshes changed files before search and removes deleted content from retrieval', async () => {
     await performFullKnowledgeIndex(a, embed);
     await fs.writeFile(path.join(a, 'report.md'), 'Project A revised report with new numbers 987654');

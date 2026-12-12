@@ -1,0 +1,264 @@
+[
+  {
+    "id": "intake-preflight",
+    "operation": "run", "purpose": "preflight",
+    "steps": [
+      { "id": "entitlement", "title": "检查律师材料受理授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "task-begin", "title": "创建可恢复材料预检任务", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "task" },
+      { "id": "documents-parse", "title": "读取、哈希、解析文件并记录失败", "kind": "capability", "capabilityId": "documents.parse", "input": { "kind": "step", "stepId": "task-begin", "path": "$" }, "outputKey": "documents" },
+      { "id": "web-capture", "title": "固化网页正文、快照和最终地址", "kind": "capability", "capabilityId": "network.capture", "input": { "kind": "step", "stepId": "documents-parse", "path": "$" }, "outputKey": "captured" },
+      { "id": "intake.classify-many", "title": "按律师包规则分类已固化材料", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "web-capture", "path": "$" }, "outputKey": "classified" },
+      { "id": "intake-preflight", "title": "仅合成材料预检结果并保留缺失与冲突", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "intake.classify-many", "path": "$" }, "outputKey": "preflight" }
+    ]
+  },
+  {
+    "id": "intake.synthesize",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查律师材料受理授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "task-begin", "title": "创建可恢复材料受理任务", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "task" },
+      { "id": "documents-parse", "title": "读取、哈希、解析文件并记录失败", "kind": "capability", "capabilityId": "documents.parse", "input": { "kind": "step", "stepId": "task-begin", "path": "$" }, "outputKey": "documents" },
+      { "id": "web-capture", "title": "固化网页正文、快照和最终地址", "kind": "capability", "capabilityId": "network.capture", "input": { "kind": "step", "stepId": "documents-parse", "path": "$" }, "outputKey": "captured" },
+      { "id": "intake.classify-many", "title": "按律师包规则分类已固化材料", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "web-capture", "path": "$" }, "outputKey": "classified" },
+      { "id": "case-index-read", "title": "读取当前案例索引及只读种子回退", "kind": "capability", "capabilityId": "case-library.read", "input": { "kind": "step", "stepId": "intake.classify-many", "path": "$" }, "outputKey": "case-index" },
+      { "id": "intake.synthesize", "title": "合成案件并识别待核验法条", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "case-index-read", "path": "$" }, "outputKey": "draft-computation" },
+      { "id": "authority-fetch", "title": "联网核验待核查法条并保留快照", "kind": "capability", "capabilityId": "authority.fetch", "input": { "kind": "step", "stepId": "intake.synthesize", "path": "$" }, "outputKey": "verified-authorities" },
+      { "id": "intake.synthesize-verified", "title": "按法条核验结果重算案件和全部报告", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "authority-fetch", "path": "$" }, "outputKey": "computation", "requiresReview": true },
+      { "id": "lawyer-review", "title": "律师复核矛盾、缺失和起诉状 QA", "kind": "review", "input": { "kind": "step", "stepId": "intake.synthesize-verified", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "documents-render", "title": "按导出请求生成真实 DOCX 和 XLSX", "kind": "capability", "capabilityId": "documents.render", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "artifacts" },
+      { "id": "evidence-register", "title": "登记来源材料和真实导出成果", "kind": "capability", "capabilityId": "evidence.register", "input": { "kind": "step", "stepId": "documents-render", "path": "$" }, "outputKey": "evidence" },
+      { "id": "task-complete", "title": "原子保存检查点和真实任务成果", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "evidence-register", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "intake.revise",
+    "operation": "revise", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查修订授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "base-checkpoint", "title": "读取冻结材料、历史修订和有效法条", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "base" },
+      { "id": "intake.revise", "title": "创建带原值和理由的独立修订", "kind": "engine", "operation": "revise", "input": { "kind": "step", "stepId": "base-checkpoint", "path": "$" }, "outputKey": "computation", "requiresReview": true },
+      { "id": "lawyer-review", "title": "复核修订值及重新生成的全部数据", "kind": "review", "input": { "kind": "step", "stepId": "intake.revise", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "documents-render", "title": "在新目录生成修订成果", "kind": "capability", "capabilityId": "documents.render", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "artifacts" },
+      { "id": "task-complete", "title": "保存新版本且不覆盖历史任务", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "documents-render", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "review.apply",
+    "operation": "review", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查复核授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "source-checkpoint", "title": "读取父结果并绑定当前来源指纹", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "source" },
+      { "id": "review.apply", "title": "应用复核决定并重算来源指纹", "kind": "engine", "operation": "review", "input": { "kind": "step", "stepId": "source-checkpoint", "path": "$" }, "outputKey": "computation" },
+      { "id": "review-commit", "title": "在完成任务上原子提交复核决定", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "review.apply", "path": "$" }, "outputKey": "committed" }
+    ]
+  },
+  {
+    "id": "pro.analyze",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.analyze", "title": "生成要件、证明责任和证据缺口", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "analysis" }
+    ]
+  },
+  {
+    "id": "pro.calculate-loss",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.calculate-loss", "title": "精确计算损失情景和公式", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "loss" }
+    ]
+  },
+  {
+    "id": "pro.deadline",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.deadline", "title": "按历法和工作日规则计算期限", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "deadline" }
+    ]
+  },
+  {
+    "id": "pro.playbook",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "semantic-diff", "title": "由宿主生成有锚点的合同语义差异", "kind": "capability", "capabilityId": "semantic.diff", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "diff" },
+      { "id": "pro.playbook", "title": "映射合同类型检查项和证据要求", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "semantic-diff", "path": "$" }, "outputKey": "assessment", "requiresReview": true }
+    ]
+  },
+  {
+    "id": "pro.verify-authority",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "authority-fetch", "title": "获取官方法规元数据和正文快照", "kind": "capability", "capabilityId": "authority.fetch", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "snapshot" },
+      { "id": "pro.verify-authority", "title": "精确核对法名、条号、原文和效力", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "authority-fetch", "path": "$" }, "outputKey": "authority" }
+    ]
+  },
+  {
+    "id": "pro.draft",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.draft", "title": "生成文书底稿、JSON 和 QA", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "work", "requiresReview": true },
+      { "id": "lawyer-review", "title": "复核主体、管辖、金额、法条和证据", "kind": "review", "input": { "kind": "step", "stepId": "pro.draft", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "documents-render", "title": "生成真实 DOCX 工作包", "kind": "capability", "capabilityId": "documents.render", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "artifact" }
+    ]
+  },
+  {
+    "id": "case-law.search",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "case-index-read", "title": "读取并校验案例索引", "kind": "capability", "capabilityId": "case-library.read", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "case-index" },
+      { "id": "case-law.search", "title": "分层排序类案并生成报告数据", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "case-index-read", "path": "$" }, "outputKey": "case-law" }
+    ]
+  },
+  {
+    "id": "case-law.refresh",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查案例库更新授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "case-index-read", "title": "读取当前有效案例版本", "kind": "capability", "capabilityId": "case-library.read", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "case-index" },
+      { "id": "case-capture", "title": "从官方来源固化案例正文和快照", "kind": "capability", "capabilityId": "case-library.refresh", "input": { "kind": "step", "stepId": "case-index-read", "path": "$" }, "outputKey": "captures" },
+      { "id": "case-law.refresh-merge", "title": "校验新正文并保留更新失败时的旧版本", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "case-capture", "path": "$" }, "outputKey": "merged" },
+      { "id": "case-index-write", "title": "原子保存新案例索引", "kind": "capability", "capabilityId": "case-library.write", "input": { "kind": "step", "stepId": "case-law.refresh-merge", "path": "$" }, "outputKey": "saved" }
+    ]
+  },
+  {
+    "id": "pleading.fill",
+    "operation": "deliver", "purpose": "delivery", "deliveryScope": "ordinary",
+    "steps": [
+      { "id": "entitlement", "title": "检查要素式起诉状出稿授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "source-checkpoint", "title": "读取当前案件或结构化输入并核对来源指纹", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "source" },
+      { "id": "pleading.fill", "title": "生成官方要素式起诉状草稿和单项发布计划", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "source-checkpoint", "path": "$" }, "outputKey": "computation", "requiresReview": true },
+      { "id": "lawyer-review", "title": "复核当事人、管辖、诉讼请求、事实、缺项和签署边界", "kind": "review", "input": { "kind": "step", "stepId": "pleading.fill", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "documents-render", "title": "按官方模板生成真实要素式起诉状 DOCX", "kind": "capability", "capabilityId": "documents.render", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "rendered" },
+      { "id": "archive.create", "title": "创建含 DOCX、字段来源 QA 和 manifest 的草稿 ZIP", "kind": "capability", "capabilityId": "archive.create", "input": { "kind": "step", "stepId": "documents-render", "path": "delivery.archive" }, "outputKey": "archived" },
+      { "id": "publish-artifacts", "title": "不可变发布本地草稿，不自动签署、递交或外发", "kind": "capability", "capabilityId": "publish.artifacts", "input": { "kind": "step", "stepId": "archive.create", "path": "$" }, "outputKey": "published" },
+      { "id": "pleading.record-publication", "title": "按真实发布回执登记当前来源成果", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "publish-artifacts", "path": "$" }, "outputKey": "recorded" },
+      { "id": "task-complete", "title": "原子保存出稿检查点和真实下载成果", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "pleading.record-publication", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "hearing.build",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查开庭准备授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "source-checkpoint", "title": "核验来源任务和来源指纹", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "source" },
+      { "id": "hearing.build", "title": "生成中性开庭计划和双方工作稿", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "source-checkpoint", "path": "$" }, "outputKey": "computation", "requiresReview": true },
+      { "id": "lawyer-review", "title": "复核开庭 QA、未决矛盾和备位意见", "kind": "review", "input": { "kind": "step", "stepId": "hearing.build", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "documents-render", "title": "生成开庭 DOCX、阅读版 PDF 和来源 JSON", "kind": "capability", "capabilityId": "documents.render", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "artifacts" },
+      { "id": "task-complete", "title": "发布同来源指纹的开庭任务成果", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "documents-render", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "delivery.run",
+    "operation": "deliver", "purpose": "delivery", "deliveryScope": "ordinary",
+    "steps": [
+      { "id": "entitlement", "title": "检查交付授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "source-checkpoint", "title": "冻结来源任务、修订和开庭成果版本", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "source" },
+      { "id": "delivery-preflight", "title": "在新建 staging 前重算当前交付门禁", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "source-checkpoint", "path": "$" }, "outputKey": "preflight", "requiresReview": true },
+      { "id": "delivery-prepare", "title": "独占复制、渲染、汇编并哈希真实文件", "kind": "capability", "capabilityId": "delivery.prepare", "input": { "kind": "step", "stepId": "delivery-preflight", "path": "$" }, "outputKey": "prepared" },
+      { "id": "delivery.plan", "title": "生成同版本交付 manifest 数据", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "delivery-prepare", "path": "$" }, "outputKey": "manifest", "requiresReview": true },
+      { "id": "lawyer-review", "title": "确认交付清单和未决复核边界", "kind": "review", "input": { "kind": "step", "stepId": "delivery.plan", "path": "$" }, "outputKey": "review", "requiresReview": true },
+      { "id": "delivery-publish", "title": "独占写入 manifest、ZIP 并登记交付记录", "kind": "capability", "capabilityId": "delivery.publish", "input": { "kind": "step", "stepId": "lawyer-review", "path": "$" }, "outputKey": "published" },
+      { "id": "task-complete", "title": "原子完成任务且保留历史交付", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "delivery-publish", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "matters.summary",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "runtime-read", "title": "读取案件任务和历史交付", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "tasks" },
+      { "id": "matters.summary", "title": "生成案件首页、复核和成果新鲜度数据", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "runtime-read", "path": "$" }, "outputKey": "summary" }
+    ]
+  },
+  {
+    "id": "role.eval",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "role.eval", "title": "运行当前 RolePack 的确定性检查案例", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "evaluation" }
+    ]
+  },
+  {
+    "id": "post-decision.reconcile",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "post-decision.reconcile", "title": "重算判后义务、救济期限与履行回收守恒", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "computation", "requiresReview": true }
+    ]
+  },
+  {
+    "id": "post-decision.review",
+    "operation": "review", "purpose": "business",
+    "steps": [
+      { "id": "authorize-post-decision-review", "title": "确认当前判后 revision 的律师复核决定", "kind": "review", "input": { "kind": "reference", "source": "input", "path": "decisions" }, "outputKey": "approval", "requiresReview": true },
+      { "id": "post-decision.review", "title": "追加指纹化复核决定并保留普通安全投影", "kind": "engine", "operation": "review", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "computation" }
+    ]
+  },
+  {
+    "id": "post-decision.revise",
+    "operation": "revise", "purpose": "business",
+    "steps": [
+      { "id": "authorize-post-decision-revision", "title": "确认判后结构化修订和旧复核失效", "kind": "review", "input": { "kind": "reference", "source": "input", "path": "changes" }, "outputKey": "approval", "requiresReview": true },
+      { "id": "post-decision.revise", "title": "追加独立判后 revision 并重算全部守恒", "kind": "engine", "operation": "revise", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "computation" }
+    ]
+  },
+  {
+    "id": "post-decision.delivery",
+    "operation": "deliver", "purpose": "delivery", "deliveryScope": "ordinary",
+    "steps": [
+      { "id": "post-decision.delivery", "title": "生成普通判后交付计划和当前复核门禁", "kind": "engine", "operation": "deliver", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "prepared", "requiresReview": true },
+      { "id": "render-document", "title": "真实生成判后 DOCX 工作底稿", "kind": "capability", "capabilityId": "document.create", "input": { "kind": "step", "stepId": "post-decision.delivery", "path": "delivery.document" }, "outputKey": "document" },
+      { "id": "render-pdf", "title": "真实生成判后 PDF 阅读稿", "kind": "capability", "capabilityId": "document.create", "input": { "kind": "step", "stepId": "post-decision.delivery", "path": "delivery.pdf" }, "outputKey": "pdf" },
+      { "id": "render-workbook", "title": "真实生成判后 Decimal 聚合工作簿", "kind": "capability", "capabilityId": "workbook.create", "input": { "kind": "step", "stepId": "post-decision.delivery", "path": "delivery.workbook" }, "outputKey": "workbook" },
+      { "id": "create-archive", "title": "创建只含普通安全投影的判后 ZIP", "kind": "capability", "capabilityId": "archive.create", "input": { "kind": "step", "stepId": "post-decision.delivery", "path": "delivery.archive" }, "outputKey": "archive" },
+      { "id": "publish-artifacts", "title": "不可变发布本地 generation，不上诉、不申请执行、不外发", "kind": "capability", "capabilityId": "publish.artifacts", "input": { "kind": "step", "stepId": "create-archive", "path": "$" }, "outputKey": "published" },
+      { "id": "post-decision.record-publication", "title": "仅按真实宿主回执追加判后历史成果", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "publish-artifacts", "path": "$" }, "outputKey": "recorded" }
+    ]
+  },
+  {
+    "id": "post-decision.sensitive-detail",
+    "operation": "deliver", "purpose": "delivery", "deliveryScope": "sensitive",
+    "steps": [
+      { "id": "authorize-sensitive-detail", "title": "独立确认当前 revision 和来源指纹的敏感明细授权", "kind": "review", "input": { "kind": "reference", "source": "input", "path": "sensitiveDetailAuthorization" }, "outputKey": "authorization", "requiresReview": true },
+      { "id": "post-decision.sensitive-detail", "title": "生成独立授权敏感明细 ZIP 计划", "kind": "engine", "operation": "deliver", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "prepared-sensitive" },
+      { "id": "create-sensitive-archive", "title": "单独创建敏感明细 ZIP，不混入普通成果", "kind": "capability", "capabilityId": "archive.create", "input": { "kind": "step", "stepId": "post-decision.sensitive-detail", "path": "delivery.archive" }, "outputKey": "sensitive-archive" },
+      { "id": "publish-sensitive-artifacts", "title": "独立保存敏感 generation，不执行外部提交", "kind": "capability", "capabilityId": "publish.artifacts", "input": { "kind": "step", "stepId": "create-sensitive-archive", "path": "$" }, "outputKey": "published-sensitive" },
+      { "id": "post-decision.record-sensitive-publication", "title": "按真实回执登记独立敏感成果", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "publish-sensitive-artifacts", "path": "$" }, "outputKey": "recorded-sensitive" }
+    ]
+  },
+  {
+    "id": "contract-disposition.run",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "entitlement", "title": "检查合同逐项处置授权", "kind": "capability", "capabilityId": "entitlement.check", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "entitled" },
+      { "id": "task-begin", "title": "创建独立合同处置任务", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "entitlement", "path": "$" }, "outputKey": "task" },
+      { "id": "documents-parse", "title": "冻结、哈希并解析左右合同来源", "kind": "capability", "capabilityId": "documents.parse", "input": { "kind": "step", "stepId": "task-begin", "path": "$" }, "outputKey": "documents" },
+      { "id": "semantic-diff", "title": "生成有来源锚点的合同语义差异", "kind": "capability", "capabilityId": "semantic.diff", "input": { "kind": "step", "stepId": "documents-parse", "path": "$" }, "outputKey": "diff" },
+      { "id": "contract-disposition.run", "title": "生成当前结构化条款和 Playbook 处置清单", "kind": "engine", "operation": "run", "input": { "kind": "step", "stepId": "semantic-diff", "path": "$" }, "outputKey": "computation", "requiresReview": true },
+      { "id": "task-complete", "title": "持久化独立合同处置 checkpoint", "kind": "capability", "capabilityId": "runtime.tasks", "input": { "kind": "step", "stepId": "contract-disposition.run", "path": "$" }, "outputKey": "completed" }
+    ]
+  },
+  {
+    "id": "contract-disposition.review",
+    "operation": "review", "purpose": "business",
+    "steps": [
+      { "id": "authorize-contract-disposition-review", "title": "确认当前合同处置 revision 的律师复核", "kind": "review", "input": { "kind": "reference", "source": "input", "path": "decisions" }, "outputKey": "approval", "requiresReview": true },
+      { "id": "contract-disposition.review", "title": "追加当前条款指纹复核决定", "kind": "engine", "operation": "review", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "computation" }
+    ]
+  },
+  {
+    "id": "contract-disposition.revise",
+    "operation": "revise", "purpose": "business",
+    "steps": [
+      { "id": "authorize-contract-disposition-revision", "title": "确认逐项处置和旧复核失效", "kind": "review", "input": { "kind": "reference", "source": "input", "path": "changes" }, "outputKey": "approval", "requiresReview": true },
+      { "id": "contract-disposition.revise", "title": "追加不可变合同处置 revision", "kind": "engine", "operation": "revise", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "computation" }
+    ]
+  },
+  {
+    "id": "contract-disposition.deliver",
+    "operation": "deliver", "purpose": "delivery", "deliveryScope": "ordinary",
+    "steps": [
+      { "id": "contract-disposition.deliver", "title": "在文件 staging 前核验当前处置与 final 门禁", "kind": "engine", "operation": "deliver", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "prepared", "requiresReview": true },
+      { "id": "render-contract-disposition-document", "title": "真实生成逐项处置 DOCX", "kind": "capability", "capabilityId": "document.create", "input": { "kind": "step", "stepId": "contract-disposition.deliver", "path": "delivery.document" }, "outputKey": "document" },
+      { "id": "render-contract-disposition-pdf", "title": "真实生成逐项处置 PDF", "kind": "capability", "capabilityId": "document.create", "input": { "kind": "step", "stepId": "contract-disposition.deliver", "path": "delivery.pdf" }, "outputKey": "pdf" },
+      { "id": "render-contract-disposition-workbook", "title": "真实生成逐项处置 XLSX", "kind": "capability", "capabilityId": "workbook.create", "input": { "kind": "step", "stepId": "contract-disposition.deliver", "path": "delivery.workbook" }, "outputKey": "workbook" },
+      { "id": "create-contract-disposition-archive", "title": "创建含最小化 run.json 的真实 ZIP", "kind": "capability", "capabilityId": "archive.create", "input": { "kind": "step", "stepId": "contract-disposition.deliver", "path": "delivery.archive" }, "outputKey": "archive" },
+      { "id": "publish-contract-disposition-artifacts", "title": "不可变发布本地合同处置 generation", "kind": "capability", "capabilityId": "publish.artifacts", "input": { "kind": "step", "stepId": "create-contract-disposition-archive", "path": "$" }, "outputKey": "published" },
+      { "id": "contract-disposition.record-publication", "title": "仅按真实宿主回执追加历史成果", "kind": "engine", "operation": "deliver", "input": { "kind": "step", "stepId": "publish-contract-disposition-artifacts", "path": "$" }, "outputKey": "recorded" }
+    ]
+  }
+]

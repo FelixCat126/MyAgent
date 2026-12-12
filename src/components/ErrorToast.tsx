@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   useErrorStore,
   dismissError,
@@ -31,28 +32,38 @@ const ErrorToast: React.FC = () => {
   const { t } = useI18n();
 
   return (
-    <div
-      className="pointer-events-none fixed inset-x-0 top-3 z-[1000] flex flex-col items-center gap-2 px-3"
-      role="region"
-      aria-live="polite"
-      aria-label={t('common.notifications')}
-    >
-      {items.map((item) => (
-        <ErrorToastItem
-          key={item.id}
-          id={item.id}
-          level={item.level}
-          message={t(item.key, item.params)}
-        />
-      ))}
-    </div>
+    createPortal(
+      <div
+        className="pointer-events-none fixed inset-x-0 top-3 z-[99999] flex flex-col items-center gap-2 px-3"
+        role="region"
+        aria-live="polite"
+        aria-label={t('common.notifications')}
+      >
+        {items.map((item) => (
+          <ErrorToastItem
+            key={item.id}
+            id={item.id}
+            level={item.level}
+            message={t(item.key, item.params)}
+            action={item.action}
+          />
+        ))}
+      </div>,
+      document.body
+    )
   );
 };
 
-const ErrorToastItem: React.FC<{ id: number; level: ErrorLevel; message: string }> = ({
+const ErrorToastItem: React.FC<{
+  id: number;
+  level: ErrorLevel;
+  message: string;
+  action?: { label: string; run: () => void };
+}> = ({
   id,
   level,
   message,
+  action,
 }) => {
   const style = LEVEL_STYLE[level];
 
@@ -71,6 +82,24 @@ const ErrorToastItem: React.FC<{ id: number; level: ErrorLevel; message: string 
     >
       {style.icon}
       <span className="min-w-0 flex-1 break-words">{message}</span>
+      {action && (
+        <button
+          type="button"
+          onMouseDown={(ev) => {
+            ev.stopPropagation();
+            (window as { electron?: { log?: (p: unknown) => void } }).electron?.log?.({ level: 'info', msg: 'undo.mousedown', fields: { id } });
+          }}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            (window as { electron?: { log?: (p: unknown) => void } }).electron?.log?.({ level: 'info', msg: 'undo.click', fields: { id } });
+            action.run();
+            dismissError(id);
+          }}
+          className="shrink-0 cursor-pointer rounded-lg bg-primary-500 px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-primary-600 active:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-400"
+        >
+          {action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={() => dismissError(id)}

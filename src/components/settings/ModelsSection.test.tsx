@@ -68,6 +68,29 @@ describe('ModelsSection', () => {
     expect(screen.getAllByText('Mock-GPT').length).toBeGreaterThan(0);
   });
 
+  it('支持行内快捷重命名，Esc 取消且不改接口配置', () => {
+    useModelStore.setState({
+      models: [{ id: 'm1', name: '旧名称', provider: 'openai', apiUrl: 'https://x', apiKey: 'secret', modelName: 'vendor-model', isLocal: false, maxTokens: 4096, isImageGenerator: false }],
+      activeModelId: 'm1',
+    }, false);
+    renderModels();
+    fireEvent.click(screen.getByRole('button', { name: /展开/ }));
+    fireEvent.click(screen.getByRole('button', { name: '快速重命名' }));
+    fireEvent.change(screen.getByLabelText('快速重命名 旧名称'), { target: { value: '快捷名称' } });
+    fireEvent.keyDown(screen.getByLabelText('快速重命名 旧名称'), { key: 'Enter' });
+    expect(useModelStore.getState().models[0]).toMatchObject({ name: '快捷名称', modelName: 'vendor-model', apiUrl: 'https://x', apiKey: 'secret' });
+
+    fireEvent.click(screen.getByRole('button', { name: '快速重命名' }));
+    fireEvent.change(screen.getByLabelText('快速重命名 快捷名称'), { target: { value: '不应保存' } });
+    fireEvent.keyDown(screen.getByLabelText('快速重命名 快捷名称'), { key: 'Escape' });
+    expect(useModelStore.getState().models[0].name).toBe('快捷名称');
+
+    fireEvent.click(screen.getByRole('button', { name: '快速重命名' }));
+    fireEvent.change(screen.getByLabelText('快速重命名 快捷名称'), { target: { value: '   ' } });
+    fireEvent.keyDown(screen.getByLabelText('快速重命名 快捷名称'), { key: 'Enter' });
+    expect(useModelStore.getState().models[0]).toMatchObject({ name: 'vendor-model', modelName: 'vendor-model' });
+  });
+
   it('在基础配置中直接提供 A / O 协议选择并保存', async () => {
     renderModels();
     fireEvent.click(screen.getByRole('button', { name: /展开/ }));
@@ -110,6 +133,16 @@ describe('ModelsSection', () => {
     });
   });
 
+  it('显示名称位于表单顶部且无需展开高级设置', () => {
+    renderModels();
+    fireEvent.click(screen.getByRole('button', { name: /展开/ }));
+    fireEvent.click(screen.getByRole('button', { name: /添加模型/ }));
+    const nameInput = screen.getByLabelText('显示名称（留空自动命名）');
+    const purpose = screen.getByLabelText('用途');
+    expect(nameInput.compareDocumentPosition(purpose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nameInput.closest('details')).toBeNull();
+  });
+
   it('本地 Ollama 配置不显示远程连接测试按钮', () => {
     renderModels();
     fireEvent.click(screen.getByRole('button', { name: /展开/ }));
@@ -147,4 +180,33 @@ it('clears an independent image key while preserving unrelated video settings', 
  fireEvent.click(screen.getByRole('button',{name:'保存'}));
  await waitFor(()=>expect(useModelStore.getState().models[0].imageGeneratorConfig?.apiKey).toBeUndefined());
  expect(useModelStore.getState().models[0].videoGeneratorConfig?.model).toBe('video-test');
+});
+
+it('allows typing multi-digit context and max output token values freely without mid-typing clamping', async () => {
+  useModelStore.setState({
+    models: [{ id: 'm-ctx', name: 'Chat', provider: 'openai', apiUrl: 'https://api.example.com/v1', apiKey: 'k', modelName: 'gpt-x', isLocal: false, maxTokens: 4096, isImageGenerator: false }],
+    activeModelId: 'm-ctx',
+  });
+  renderModels();
+  fireEvent.click(screen.getByRole('button', { name: /展开模型配置/ }));
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+
+  const ctxInput = screen.getByLabelText(/上下文容量/) as HTMLInputElement;
+  fireEvent.change(ctxInput, { target: { value: '1' } });
+  expect(ctxInput.value).toBe('1');
+  fireEvent.change(ctxInput, { target: { value: '128000' } });
+  expect(ctxInput.value).toBe('128000');
+
+  const maxOutInput = screen.getByLabelText(/最大输出长度/) as HTMLInputElement;
+  fireEvent.change(maxOutInput, { target: { value: '' } });
+  expect(maxOutInput.value).toBe('');
+  fireEvent.change(maxOutInput, { target: { value: '8192' } });
+  expect(maxOutInput.value).toBe('8192');
+
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => {
+    const saved = useModelStore.getState().models.find((m) => m.id === 'm-ctx');
+    expect(saved?.contextWindowTokens).toBe(128000);
+    expect(saved?.maxTokens).toBe(8192);
+  });
 });

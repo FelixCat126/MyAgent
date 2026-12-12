@@ -9,6 +9,10 @@ import { useSettingStore } from './settingStore';
 import { finishSessionTask } from '../features/runtime/taskBridge';
 import { forgetReplyRun } from '../chat/imageTaskState';
 import { getActiveMessages } from '../utils/branchTree';
+import { getRetainedConversationMessages } from '../utils/conversationHistory';
+import { saveComparisonAsBranches } from '../features/compare/branchPersistence';
+import { recoverComparisonRun } from '../features/compare/recovery';
+import type { ComparisonRun } from '../features/compare/types';
 
 /**
  * 内部 helper：定位单个 session 并对其应用 fn，未命中时保持原引用。
@@ -26,6 +30,36 @@ function mapSession(
 }
 
 const persistedSessions = new WeakMap<ChatSession, ChatSession>();
+const persistedMessageArrays = new WeakMap<Message[], Message[]>();
+const archivedMessageIndexes = new WeakMap<Message[], Map<string, number>>();
+
+function persistedMessages(messages: Message[]): Message[] {
+  const cached = persistedMessageArrays.get(messages);
+  if (cached) return cached;
+  const next = messages.map(({ imageGenProgress: _skip, ...rest }) => rest);
+  persistedMessageArrays.set(messages, next);
+  return next;
+}
+
+/** Streaming a new reply must not repeatedly scan/copy a potentially large archive. */
+function updateArchivedMessage(
+  archived: Message[] | undefined,
+  messageId: string,
+  update: (message: Message) => Message
+): Message[] | undefined {
+  if (!archived) return undefined;
+  let indices = archivedMessageIndexes.get(archived);
+  if (!indices) {
+    indices = new Map(archived.map((message, index) => [message.id, index]));
+    archivedMessageIndexes.set(archived, indices);
+  }
+  const index = indices.get(messageId);
+  if (index === undefined) return archived;
+  const next = archived.slice();
+  next[index] = update(archived[index]);
+  archivedMessageIndexes.set(next, indices);
+  return next;
+}
 
 /** 去掉运行时生图进度；同一会话对象复用结果，持久化层据引用判断哪些会话需要重写 */
 function persistedSession(session: ChatSession): ChatSession {
@@ -33,7 +67,10 @@ function persistedSession(session: ChatSession): ChatSession {
   if (cached) return cached;
   const next = {
     ...session,
-    messages: session.messages.map(({ imageGenProgress: _skip, ...rest }) => rest),
+    messages: persistedMessages(session.messages),
+    ...(session.archivedMessages ? {
+      archivedMessages: persistedMessages(session.archivedMessages),
+    } : {}),
   };
   persistedSessions.set(session, next);
   return next;
@@ -113,6 +150,49 @@ function replaceMessagesPrefixCore(
   return [summaryMessage, ...recentPrior, ...tail];
 }
 
+/** Retain removed originals and the boundary's original parent before rewriting the visible tree. */
+function archiveCompressedMessages(session: ChatSession, messages: Message[]): Message[] | undefined {
+  const nextById = new Map(messages.map(message => [message.id, message]));
+  const changedIds = new Set(session.messages.filter(message => {
+    const next = nextById.get(message.id);
+    return !next || next.parentId !== message.parentId;
+  }).map(message => message.id));
+  if (!changedIds.size) return session.archivedMessages;
+  const retained = getRetainedConversationMessages(session);
+  const retainedById = new Map(retained.map(message => [message.id, message]));
+  const archived = new Map((session.archivedMessages ?? []).flatMap(message => {
+    const latest = retainedById.get(message.id);
+    return latest ? [[latest.id, latest] as const] : [];
+  }));
+  for (const message of retained) {
+    if (changedIds.has(message.id)) archived.set(message.id, message);
+  }
+  return archived.size ? [...archived.values()] : session.archivedMessages ? [] : undefined;
+}
+
+/** Explicit removals affect both storage views; clearing visible chat also clears its archive. */
+function removeArchivedMessageIds(session: ChatSession, ids: Set<string>): Message[] | undefined {
+  if (!session.archivedMessages) return undefined;
+  if (session.messages.length && session.messages.every(message => ids.has(message.id))) return [];
+  const archiveIds = new Set(session.archivedMessages.map(message => message.id));
+  const history = getRetainedConversationMessages(session);
+  const byId = new Map(history.map(message => [message.id, message]));
+  const remaining = history.filter(message => !ids.has(message.id)).map(message => {
+    let parentId = message.parentId;
+    if (parentId && ids.has(parentId)) archiveIds.add(message.id);
+    const seen = new Set([message.id]);
+    while (parentId && ids.has(parentId) && !seen.has(parentId)) {
+      seen.add(parentId);
+      parentId = byId.get(parentId)?.parentId;
+    }
+    const next = { ...message, parentId };
+    if (!parentId || seen.has(parentId)) delete next.parentId;
+    return next;
+  });
+  return getRetainedConversationMessages({ messages: remaining })
+    .filter(message => archiveIds.has(message.id));
+}
+
 /**
  * 分支树上的压缩：下标相对于当前激活路径；被替换前缀及从中分叉的旧分支一并删除，
  * 摘要接为首条保留消息的父节点，保证摘要留在激活路径上。无 parentId 的线性数据沿用下标替换。
@@ -123,8 +203,11 @@ function compressSessionPrefix(
   summaryMessage: Message,
   beforeIndex?: number
 ): ChatSession {
+  const summary: Message = { ...summaryMessage, meta: { ...summaryMessage.meta, kind: 'context-summary' } };
   if (!session.messages.some((m) => m.parentId)) {
-    return { ...session, messages: replaceMessagesPrefixCore(session.messages, keepFromIndex, summaryMessage, beforeIndex) };
+    const messages = replaceMessagesPrefixCore(session.messages, keepFromIndex, summary, beforeIndex);
+    const archivedMessages = archiveCompressedMessages(session, messages);
+    return { ...session, messages, ...(archivedMessages ? { archivedMessages } : {}) };
   }
   const path = getActiveMessages(session.messages, session.activeLeafId);
   const end = beforeIndex === undefined ? path.length : Math.max(0, Math.min(beforeIndex, path.length));
@@ -146,16 +229,19 @@ function compressSessionPrefix(
   const kept = session.messages.filter((m) => !dropped(m));
   const keptIds = new Set(kept.map((m) => m.id));
   const messages = kept.map((m) => {
-    if (firstKept && m.id === firstKept.id) return { ...m, parentId: summaryMessage.id };
+    if (firstKept && m.id === firstKept.id) return { ...m, parentId: summary.id };
     if (m.children?.some((c) => !keptIds.has(c))) return { ...m, children: m.children.filter((c) => keptIds.has(c)) };
     return m;
   });
-  const { parentId: _summaryParent, ...summaryRest } = summaryMessage;
+  const { parentId: _summaryParent, ...summaryRest } = summary;
   const summaryNode: Message = { ...summaryRest, children: firstKept ? [firstKept.id] : [] };
+  const nextMessages = [summaryNode, ...messages];
+  const archivedMessages = archiveCompressedMessages(session, nextMessages);
   const leaf = session.activeLeafId;
   return {
     ...session,
-    messages: [summaryNode, ...messages],
+    messages: nextMessages,
+    ...(archivedMessages ? { archivedMessages } : {}),
     activeLeafId: leaf && keptIds.has(leaf) ? leaf : firstKept ? path[path.length - 1]!.id : summaryNode.id,
   };
 }
@@ -197,7 +283,8 @@ function removeMessagesFromTree(session: ChatSession, ids: Set<string>): ChatSes
   const leaf = session.activeLeafId;
   const activeLeafId =
     leaf && ids.has(leaf) ? liveAncestor(leaf) ?? messages[messages.length - 1]?.id ?? null : leaf;
-  return { ...session, updatedAt: Date.now(), messages, activeLeafId };
+  const archivedMessages = removeArchivedMessageIds(session, ids);
+  return { ...session, updatedAt: Date.now(), messages, activeLeafId, ...(archivedMessages ? { archivedMessages } : {}) };
 }
 
 interface ChatStore {
@@ -214,13 +301,23 @@ interface ChatStore {
   activeLeafId: string | null;
 
   // Actions
-  createSession: (projectId?: string | null) => string;
+  createSession: (projectId?: string | null, workspaceId?: string | null) => string;
   assignSessionProject: (sessionId: string, projectId: string | null) => void;
   toggleMessageBookmark: (sessionId: string, messageId: string) => void;
   renameBranch: (sessionId: string, messageId: string, name: string) => void;
   switchSession: (sessionId: string) => void;
   deleteSession: (sessionId: string) => void;
   addMessage: (sessionId: string, message: Message) => void;
+  /** 新增或替换一轮对比；running 也会持久化，恢复时统一转为 interrupted。 */
+  upsertComparison: (sessionId: string, run: ComparisonRun) => void;
+  /** 基于 store 中最新记录打补丁，避免异步 judge/保存互相覆盖元数据。 */
+  updateComparison: (
+    sessionId: string,
+    runId: string,
+    patch: Partial<ComparisonRun>
+  ) => void;
+  /** 将成功候选原子保存为同一 user 节点下的 assistant 分支；重复调用不重复插入。 */
+  saveComparisonBranches: (sessionId: string, runId: string) => void;
   /**
    * 在某条消息处分叉出新的子消息：拷贝父消息的 `parentId` → 新 message parentId，
    * 把新 message id 加入父的 children 列表，并把 activeLeafId 切到新 id。
@@ -246,6 +343,7 @@ interface ChatStore {
   appendToMessage: (sessionId: string, messageId: string, chunk: string) => void;
   appendReasoningToMessage: (sessionId: string, messageId: string, chunk: string) => void;
   setSessionWebOverride: (sessionId: string, mode: 'default' | 'on' | 'off') => void;
+  setSessionRolePacks: (sessionId: string, rolePackIds: string[]) => void;
   patchSessionAgentFileScope: (
     sessionId: string,
     patch: { extraRoots?: string[] }
@@ -293,7 +391,7 @@ export const useChatStore = create<ChatStore>()(
       compressingSessionIds: new Set<string>(),
       activeLeafId: null,
 
-      createSession: (_legacyProjectId) => {
+      createSession: (_legacyProjectId, workspaceId) => {
         const locale = useSettingStore.getState().locale;
         const newSession: ChatSession = {
           id: newId(),
@@ -302,6 +400,7 @@ export const useChatStore = create<ChatStore>()(
           createdAt: Date.now(),
           updatedAt: Date.now(),
           activeLeafId: null,
+          ...(workspaceId ? { workspaceId } : {}),
         };
         
         set((state: ChatStore) => ({
@@ -389,6 +488,45 @@ export const useChatStore = create<ChatStore>()(
         });
       },
 
+      upsertComparison: (sessionId, run) => {
+        set((state) => ({
+          sessions: mapSession(state.sessions, sessionId, (session) => ({
+            ...session,
+            comparisons: [run, ...(session.comparisons ?? []).filter(item => item.id !== run.id)],
+            updatedAt: Date.now(),
+          })),
+        }));
+      },
+
+      updateComparison: (sessionId, runId, patch) => {
+        set((state) => ({
+          sessions: mapSession(state.sessions, sessionId, (session) => {
+            if (!session.comparisons?.some(run => run.id === runId)) return session;
+            return {
+              ...session,
+              comparisons: session.comparisons.map(run =>
+                run.id === runId ? { ...run, ...patch } : run
+              ),
+              updatedAt: Date.now(),
+            };
+          }),
+        }));
+      },
+
+      saveComparisonBranches: (sessionId, runId) => {
+        set((state) => {
+          let nextStoreLeaf = state.activeLeafId;
+          const sessions = mapSession(state.sessions, sessionId, (session) => {
+            const run = session.comparisons?.find(item => item.id === runId);
+            if (!run) return session;
+            const next = saveComparisonAsBranches(session, run);
+            if (sessionId === state.currentSessionId) nextStoreLeaf = next.activeLeafId ?? null;
+            return next;
+          });
+          return { sessions, activeLeafId: nextStoreLeaf };
+        });
+      },
+
       addMessage: (sessionId: string, message: Message) => {
         /** 默认主线续接：parent 取该会话自己的 activeLeafId（非全局），父 children 推入新 id。 */
         set((state: ChatStore) => {
@@ -462,11 +600,15 @@ export const useChatStore = create<ChatStore>()(
                 return m;
               })
               .filter((m) => !stale.has(m.id));
+            const archivedMessages = removeArchivedMessageIds(session, stale)?.map(message =>
+              message.id === messageId ? { ...message, ...patch } : message
+            );
             if (sessionId === state.currentSessionId) nextStoreLeaf = messageId;
             return {
               ...session,
               updatedAt: Date.now(),
               messages,
+              ...(archivedMessages ? { archivedMessages } : {}),
               activeLeafId: messageId,
             };
           });
@@ -500,6 +642,9 @@ export const useChatStore = create<ChatStore>()(
             messages: session.messages.map((m) =>
               m.id === messageId ? { ...m, ...patch } : m
             ),
+            ...(session.archivedMessages ? {
+              archivedMessages: updateArchivedMessage(session.archivedMessages, messageId, message => ({ ...message, ...patch })),
+            } : {}),
           })),
         }));
       },
@@ -512,6 +657,9 @@ export const useChatStore = create<ChatStore>()(
             messages: session.messages.map((m) =>
               m.id === messageId ? { ...m, content: m.content + chunk } : m
             ),
+            ...(session.archivedMessages ? {
+              archivedMessages: updateArchivedMessage(session.archivedMessages, messageId, message => ({ ...message, content: message.content + chunk })),
+            } : {}),
           })),
         }));
       },
@@ -527,7 +675,17 @@ export const useChatStore = create<ChatStore>()(
                 ? { ...m, reasoning: `${m.reasoning ?? ''}${chunk}` }
                 : m
             ),
+            ...(session.archivedMessages ? {
+              archivedMessages: updateArchivedMessage(session.archivedMessages, messageId, message => ({ ...message, reasoning: `${message.reasoning ?? ''}${chunk}` })),
+            } : {}),
           })),
+        }));
+      },
+
+      setSessionRolePacks: (sessionId, rolePackIds) => {
+        if (get().isLoadingSession(sessionId) || get().isCompressingSession(sessionId)) throw new Error('conversation-busy');
+        set((state) => ({
+          sessions: mapSession(state.sessions, sessionId, (session) => ({ ...session, rolePackIds: [...new Set(rolePackIds)], updatedAt: Date.now() })),
         }));
       },
 
@@ -689,9 +847,16 @@ export const useChatStore = create<ChatStore>()(
       merge: (persistedState, currentState) => {
         const p = (persistedState ?? {}) as Record<string, unknown>;
         const { loadingSessionIds: _l, compressingSessionIds: _c, loadingSessionId: _ls, compressingSessionId: _cs, ...rest } = p;
+        const sessions = Array.isArray(rest.sessions)
+          ? (rest.sessions as ChatSession[]).map(session => ({
+              ...session,
+              comparisons: session.comparisons?.map(run => recoverComparisonRun(run)),
+            }))
+          : currentState.sessions;
         return {
           ...currentState,
           ...rest,
+          sessions,
           loadingSessionIds: new Set<string>(),
           compressingSessionIds: new Set<string>(),
         };

@@ -10,6 +10,7 @@ import { applyCliPlaceholders, assertSafeShellArgLines, quoteCmdArg } from './cl
 const state = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => any>() }));
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' }, ipcMain: { on: vi.fn(), handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler) } }));
 vi.mock('../media-workbench', () => ({ getMediaVersionRepository: () => ({ record: vi.fn() }) }));
+vi.mock('../../workbench-runtime', async () => (await import('../../../src/test/runtimeLedgerMock')).createRuntimeLedgerMock().runtimeModule);
 await import('../image-gen');
 const directories: string[] = []; const servers: http.Server[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map(s => new Promise<void>(resolve => s.close(() => resolve())))); await Promise.all(directories.splice(0).map(d => fs.rm(d, { recursive: true, force: true }))); });

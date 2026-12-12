@@ -12,7 +12,8 @@ export async function createSessionTask(sessionId: string, userMessage: Message,
   if(pending.has(sessionId))return pending.get(sessionId);
   cancelled.delete(sessionId);
   const creating=(async()=>{
-    const task=await window.electron.runtimeCreateTask({title:userMessage.content.slice(0,80)||userMessage.files?.[0]?.name||'对话任务',kind:'agent',prompt:userMessage.content,idempotencyKey:`message:${sessionId}:${userMessage.id}:${userMessage.timestamp}${options?.occurrenceId?`:${options.occurrenceId}`:''}`,checkpoint:{sessionId,userMessageId:userMessage.id,modelId:userMessage.model,foreground:true}});
+    const workspaceId = useChatStore.getState().sessions.find((session) => session.id === sessionId)?.workspaceId ?? undefined;
+    const task=await window.electron.runtimeCreateTask({title:userMessage.content.slice(0,80)||userMessage.files?.[0]?.name||'对话任务',kind:'agent',prompt:userMessage.content,...(workspaceId?{workspaceId}:{}),idempotencyKey:`message:${sessionId}:${userMessage.id}:${userMessage.timestamp}${options?.occurrenceId?`:${options.occurrenceId}`:''}`,checkpoint:{sessionId,userMessageId:userMessage.id,modelId:userMessage.model,...(workspaceId?{workspaceId}:{}),foreground:true}});
     if(cancelled.has(sessionId)){await window.electron.runtimeCancelTask(task.id);return;}
     const running=task.status==='queued'?await window.electron.runtimeClaimTask(task.id):task;
     if(cancelled.has(sessionId)){await window.electron.runtimeCancelTask(task.id);return;}

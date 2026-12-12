@@ -1,0 +1,21 @@
+{
+  "name": "@myagent-professional/lawyer-cn",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Source migration of the lawyer-cn deterministic core and declarative professional-pack bundle. Host adapters are still required for I/O.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "npm run build && vitest run --config vitest.config.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "esbuild": "0.21.5",
+    "fflate": "^0.8.3",
+    "quickjs-emscripten": "^0.32.0",
+    "typescript": "^5.3.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -10,6 +10,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { zipSync, strToU8 } from 'fflate';
+import { randomUUID } from 'node:crypto';
 import type { ChatSession, Message, FileInfo } from '../../src/types';
 
 /** 单条导出条目，便于 IPC 返回给 renderer 反馈 */
@@ -85,6 +86,14 @@ function buildMarkdown(session: ChatSession, messages: Message[]): string {
     }
     lines.push('');
     lines.push(m.content || '*(空)*');
+    if (m.knowledge?.sources.length) {
+      lines.push('');
+      lines.push('**资料来源（检索快照）**:');
+      for (const source of m.knowledge.sources) {
+        const cited = m.knowledge.citedRefs.includes(source.ref) ? '已引用' : '未引用';
+        lines.push(`- [${source.ref}] \`${source.path}\` — ${cited}`);
+      }
+    }
     if (m.files && m.files.length) {
       lines.push('');
       lines.push('**附件**:');
@@ -119,73 +128,76 @@ function buildImagePath(messageId: string, index: number, name: string, mime: st
   return `images/${messageId}/${index + 1}_${base}${ext}`;
 }
 
-/** 读取所有 messages 的附件/生图原图；不存在则跳过并记 warning */
+/** 顺序读取附件，限制大文件并发造成的内存峰值；每个文件前后都可取消。 */
 async function collectBinaryAssets(
-  messages: Message[]
+  messages: Message[],
+  signal?: AbortSignal
 ): Promise<{ files: Map<string, Uint8Array>; warnings: string[]; entries: ExportEntry[] }> {
   const files = new Map<string, Uint8Array>();
   const warnings: string[] = [];
   const entries: ExportEntry[] = [];
+  const checkAborted = () => {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('会话导出已取消');
+  };
 
-  /** 一次性把消息 → 文件 → 路径/读取 promise 全展开，再 await all */
-  const tasks: Array<Promise<void>> = [];
   for (const m of messages) {
     if (!m.files) continue;
-    m.files.forEach((f, i) => {
-      tasks.push(
-        (async () => {
-          const isImage =
-            (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name);
-          const zipPath = isImage
-            ? buildImagePath(m.id, i, f.name, f.type || '')
-            : buildAttachmentPath(m.id, i, f.name);
-          if (!f.path) {
-            warnings.push(`${m.id}: ${f.name} 无 path，跳过`);
-            entries.push({ path: zipPath, kind: isImage ? 'image' : 'attachment', size: 0, missing: true });
-            return;
-          }
-          try {
-            const buf = await fs.readFile(f.path);
-            files.set(zipPath, new Uint8Array(buf));
-            entries.push({
-              path: zipPath,
-              kind: isImage ? 'image' : 'attachment',
-              size: buf.byteLength,
-            });
-          } catch {
-            warnings.push(`${m.id}: 附件 ${f.name} 源文件丢失 (${f.path})`);
-            entries.push({
-              path: zipPath,
-              kind: isImage ? 'image' : 'attachment',
-              size: 0,
-              missing: true,
-            });
-          }
-        })()
-      );
-    });
+    for (const [i, f] of m.files.entries()) {
+      checkAborted();
+      const isImage = (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name);
+      const zipPath = isImage ? buildImagePath(m.id, i, f.name, f.type || '') : buildAttachmentPath(m.id, i, f.name);
+      if (!f.path) {
+        warnings.push(`${m.id}: ${f.name} 无 path，跳过`);
+        entries.push({ path: zipPath, kind: isImage ? 'image' : 'attachment', size: 0, missing: true });
+        continue;
+      }
+      try {
+        const buf = await fs.readFile(f.path);
+        checkAborted();
+        files.set(zipPath, new Uint8Array(buf));
+        entries.push({ path: zipPath, kind: isImage ? 'image' : 'attachment', size: buf.byteLength });
+      } catch (error) {
+        checkAborted();
+        warnings.push(`${m.id}: 附件 ${f.name} 源文件丢失 (${f.path})`);
+        entries.push({ path: zipPath, kind: isImage ? 'image' : 'attachment', size: 0, missing: true });
+      }
+    }
   }
-  await Promise.all(tasks);
   return { files, warnings, entries };
 }
 
 export async function buildSessionExportZip(
   session: ChatSession,
-  outputPath: string
+  outputPath: string,
+  signal?: AbortSignal
 ): Promise<ExportResult | ExportFailure> {
+  const checkAborted = () => {
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('会话导出已取消');
+  };
+  const temporary = `${outputPath}.${randomUUID()}.tmp`;
   try {
+    checkAborted();
     await fs.mkdir(path.dirname(outputPath), { recursive: true });
     const json = buildSessionJson(session);
     const md = buildMarkdown(session, session.messages);
-    const { files, warnings, entries } = await collectBinaryAssets(session.messages);
+    const { files, warnings, entries } = await collectBinaryAssets(session.messages, signal);
 
     const zipMap: Record<string, Uint8Array> = {
       'session.json': strToU8(json),
       'messages.md': strToU8(md),
       ...Object.fromEntries(files),
     };
+    checkAborted();
     const zipped = zipSync(zipMap, { level: 6 });
-    await fs.writeFile(outputPath, zipped);
+    checkAborted();
+    try {
+      await fs.writeFile(temporary, zipped, { mode: 0o600 });
+      await fs.chmod(temporary, 0o644).catch(() => {});
+      checkAborted();
+      await fs.rename(temporary, outputPath);
+    } finally {
+      await fs.unlink(temporary).catch(() => {});
+    }
 
     const allEntries: ExportEntry[] = [
       { path: 'session.json', kind: 'json', size: json.length },

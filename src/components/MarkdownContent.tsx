@@ -1,7 +1,8 @@
-import React, { type ReactNode, useState } from 'react';
+import React, { type ReactNode, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
+import { copyTextSafely } from '../utils/safeClipboard';
 
 interface MarkdownContentProps {
   text: string;
@@ -39,26 +40,19 @@ function FencedCodeBlock(props: {
 }) {
   const [copied, setCopied] = useState(false);
   const lang = /\blanguage-([^\s]+)\b/i.exec(String(props.className || ''))?.[1] ?? '';
+  const lineCount = props.rawText ? props.rawText.split('\n').length : 0;
   return (
     <div className="group/code relative my-2 overflow-hidden rounded-lg border border-stone-300/65 bg-codeLight shadow-sm dark:border-slate-600/60 dark:bg-slate-900/95">
       <div className="flex items-center justify-between gap-2 border-b border-stone-300/55 bg-stone-200/85 px-2 py-1 text-[11px] text-stone-600 dark:border-slate-600/50 dark:bg-slate-800/90 dark:text-slate-400">
-        <span className="font-mono tabular-nums opacity-85">{lang || 'text'}</span>
+        <span className="font-mono tabular-nums opacity-85">
+          {lang || 'text'}{lineCount > 0 ? ` · ${lineCount} 行` : ''}
+        </span>
         <button
           type="button"
           onClick={async () => {
-            try {
-              await window.electron.setClipboardText(props.rawText);
+            if (await copyTextSafely(props.rawText)) {
               setCopied(true);
               setTimeout(() => setCopied(false), 1600);
-              return;
-            } catch {
-              try {
-                await navigator.clipboard.writeText(props.rawText);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1600);
-              } catch (e) {
-                console.warn('复制代码块失败', e);
-              }
             }
           }}
           className="rounded px-2 py-0.5 font-medium text-primary-700 transition-colors hover:bg-white/65 dark:text-primary-300 dark:hover:bg-slate-700/85"
@@ -110,6 +104,46 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   );
 }
 
+/** GFM 表格包装器：支持横向滚动 + 一键复制为 TSV（可直接粘贴至 Excel） */
+function CopyableMarkdownTable({ children }: { children?: ReactNode }) {
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const copyAsTsv = async () => {
+    const el = tableRef.current;
+    if (!el) return;
+    const rows = Array.from(el.querySelectorAll('tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th,td'))
+        .map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())
+        .join('\t'),
+    );
+    const tsv = rows.join('\n');
+    if (await copyTextSafely(tsv)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    }
+  };
+
+  return (
+    <div className="group/table relative my-2.5 overflow-x-auto rounded-lg border border-stone-300/60 dark:border-slate-700/70">
+      <div className="flex items-center justify-end border-b border-stone-200/70 bg-stone-100/75 px-2 py-1 dark:border-slate-700/60 dark:bg-slate-800/60">
+        <button
+          type="button"
+          onClick={copyAsTsv}
+          data-testid="copy-table-excel"
+          className="rounded px-2 py-0.5 text-[11px] font-medium text-primary-700 transition-colors hover:bg-white/80 dark:text-primary-300 dark:hover:bg-slate-700"
+          title="复制为制表符分隔格式，可直接粘贴到 Excel / WPS"
+        >
+          {copied ? '已复制表格 ✓' : '复制表格 (Excel)'}
+        </button>
+      </div>
+      <table ref={tableRef} className="w-full border-collapse text-xs">
+        {children}
+      </table>
+    </div>
+  );
+}
+
 type CodeProps = {
   inline?: boolean;
   className?: string;
@@ -140,6 +174,7 @@ const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({
       );
     },
     img: ({ src, alt }) => <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />,
+    table: ({ children }) => <CopyableMarkdownTable>{children}</CopyableMarkdownTable>,
     /** 默认 </pre><code> 中我们渲染含 div 的 fenced 组件，去掉 pre 壳避免 pre>div */
     pre({ children }: { children?: ReactNode }) {
       return <>{children}</>;

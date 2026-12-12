@@ -4,13 +4,17 @@ import { useModelStore } from './store/modelStore';
 import { useSettingStore } from './store/settingStore';
 import ChatWindow from './components/ChatWindow';
 import SessionList from './components/SessionList';
-import SettingsPanel from './components/SettingsPanel';
 import OnboardingSteps from './components/OnboardingSteps';
 import ErrorToast from './components/ErrorToast';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { CommandPalette } from './components/CommandPalette';
+import { NetworkStatusBanner } from './components/NetworkStatusBanner';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { UndoBanner, UNDO_DELETE_WINDOW_MS, type UndoBannerState } from './components/UndoBanner';
 import ConfirmDialog from './components/ConfirmDialog';
 import ImageLibraryDrawer from './components/ImageLibraryDrawer';
 import GazeIndicator from './components/GazeIndicator';
-import { FiSettings, FiPlus, FiMoon, FiSun, FiMessageSquare, FiX, FiMonitor, FiClock } from 'react-icons/fi';
+import { FiSettings, FiPlus, FiMoon, FiSun, FiMessageSquare, FiX, FiMonitor, FiClock, FiBriefcase, FiCheckSquare } from 'react-icons/fi';
 import { useResolvedTheme } from './hooks/useResolvedTheme';
 import { useI18n } from './hooks/useI18n';
 import { useGestureControl } from './hooks/useGestureControl';
@@ -23,11 +27,18 @@ import { installGestureScrollMomentum } from './utils/gestureScrollMomentum';
 import { getGestureUiPhase, setGestureUiPhase } from './utils/gestureUiContext';
 import { ImageLibraryContext } from './context/ImageLibraryContext';
 import { FOOTER_H_PX, SIDEBAR_W_PX, TITLEBAR_H_PX } from './constants/layout';
-import RuntimePanel from './features/runtime/RuntimePanel';
+import RuntimePanel, { type RuntimePanelTab } from './features/runtime/RuntimePanel';
 import McpApprovalPrompt, { type PendingMcpApproval } from './features/runtime/McpApprovalPrompt';
 import { DocumentWorkbenchPanel } from './features/documents/DocumentWorkbenchPanel';
 import { installRuntimeDispatchBridge } from './features/personal/runtimeDispatcher';
 import { installModelConnectionMigration } from './features/connections/modelConnectionMigration';
+import { useMatterStore } from './features/matters/store';
+import { ProtectedMatterGate } from './features/matterSecurity/ProtectedMatterGate';
+import { startGlobalMemoryRuntime } from './features/memory/globalMemoryRuntime';
+
+const SettingsPanel = React.lazy(() => import('./components/SettingsPanel'));
+const MatterWorkbench = React.lazy(() => import('./features/matters/MatterWorkbench'));
+const ProfessionalPackWorkspaceDialog = React.lazy(() => import('./features/packWorkspace/ProfessionalPackWorkspaceDialog'));
 
 const TITLEBAR_H = TITLEBAR_H_PX;
 /** 底部输入区：输入条（内含模型）+ 发送，单行紧凑高度 */
@@ -36,12 +47,18 @@ const FOOTER_H = FOOTER_H_PX;
 /** Electron 窗口拖拽区样式：React.CSSProperties 未收录 WebkitAppRegion，显式扩展替代 as any */
 type AppRegionStyle = React.CSSProperties & { WebkitAppRegion?: 'drag' | 'no-drag' };
 
+const AppMatterGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const matterId = useMatterStore((state) => state.activeMatterId);
+  return matterId ? <ProtectedMatterGate matterId={matterId}>{children}</ProtectedMatterGate> : <>{children}</>;
+};
+
 const App: React.FC = () => {
   const { createSession, currentSessionId, sessions } = useChatStore();
   const { initializeDefaultModels } = useModelStore();
   const theme = useSettingStore((s) => s.theme);
   const setTheme = useSettingStore((s) => s.setTheme);
   const locale = useSettingStore((s) => s.locale);
+  const activeMatterId = useMatterStore((state) => state.activeMatterId) ?? undefined;
   const setLocale = useSettingStore((s) => s.setLocale);
   const { t } = useI18n();
   const resolved = useResolvedTheme();
@@ -52,12 +69,19 @@ const App: React.FC = () => {
   useFaceTracking(gestureControlEnabled, gesture.videoElement);
   const [showSettings, setShowSettings] = useState(false);
   const [showTaskCenter, setShowTaskCenter] = useState(false);
+  const [showMatters, setShowMatters] = useState(false);
+  const [taskCenterInitialTab, setTaskCenterInitialTab] = useState<RuntimePanelTab>('tasks');
+  const [reviewFocus, setReviewFocus] = useState<{ taskId: string; reviewId: string } | null>(null);
+  const [packWorkspace, setPackWorkspace] = useState<{ packId: string; taskId?: string } | null>(null);
+  const [settingsSection, setSettingsSection] = useState('');
   const [mcpApprovals, setMcpApprovals] = useState<PendingMcpApproval[]>([]);
   const taskCenterLabel = locale === 'en' ? 'Task center' : '任务中心';
 
+  useEffect(() => startGlobalMemoryRuntime(), []);
+
   useEffect(() => installRuntimeDispatchBridge((task) => {
     if (!useChatStore.getState().currentSessionId && task.kind === 'agent') {
-      useChatStore.getState().createSession(null);
+      useChatStore.getState().createSession(null, task.workspaceId ?? null);
     }
   }), []);
 
@@ -102,6 +126,24 @@ const App: React.FC = () => {
       setGestureUiPhase('idle');
     }
   }, [showSettings]);
+
+  useEffect(() => {
+    const open = () => setShowSettings(true);
+    window.addEventListener('myagent-open-settings', open);
+    return () => window.removeEventListener('myagent-open-settings', open);
+  }, []);
+
+  /** 系统通知点击 → 跳转到对应会话（聚焦主窗口后主进程推送） */
+  useEffect(() => {
+    const api = typeof window !== 'undefined' ? window.electron : undefined;
+    if (!api?.onNotificationNavigate) return;
+    const off = api.onNotificationNavigate(({ sessionId }) => {
+      if (!sessionId) return;
+      useChatStore.getState().switchSession(sessionId);
+      setShowSettings(false);
+    });
+    return off;
+  }, []);
 
   const { label: gestureStatusLabel, tone: gestureStatusTone } = (() => {
     switch (gesture.status.kind) {
@@ -223,7 +265,7 @@ const App: React.FC = () => {
   }, []);
 
   const handleNewChat = () => {
-    createSession(null);
+    createSession(null, useMatterStore.getState().activeMatterId);
   };
 
   const cycleTheme = () => {
@@ -237,7 +279,124 @@ const App: React.FC = () => {
     theme === 'system' ? t('app.theme.system') : theme === 'light' ? t('app.theme.light') : t('app.theme.dark')
   }`;
 
+  const [undoDelete, setUndoDelete] = useState<UndoBannerState | null>(null);
+  /** 会话删除时由 SessionList 通过 window 事件上报快照 */
+  useEffect(() => {
+    const onDelete = (e: Event) => {
+      const detail = (e as CustomEvent<{ snapshotId: string; title: string; snapshot: import('./types').ChatSession }>).detail;
+      if (!detail?.snapshotId) return;
+      (window as { electron?: { log?: (p: unknown) => void } }).electron?.log?.({ level: 'info', msg: 'undo.received', fields: { snapshotId: detail.snapshotId } });
+      const expiresAt = Date.now() + UNDO_DELETE_WINDOW_MS;
+      setUndoDelete({ snapshotId: detail.snapshotId, title: detail.title, snapshot: detail.snapshot, expiresAt });
+      window.setTimeout(() => {
+        setUndoDelete((current) =>
+          current?.snapshotId === detail.snapshotId && current.expiresAt === expiresAt ? null : current
+        );
+      }, UNDO_DELETE_WINDOW_MS);
+    };
+    window.addEventListener('myagent-session-deleted', onDelete);
+    return () => window.removeEventListener('myagent-session-deleted', onDelete);
+  }, []);
+
+  useEffect(() => {
+    const openDiagnostics = () => {
+      setShowSettings(false);
+      setTaskCenterInitialTab('diagnostics');
+      setShowTaskCenter(true);
+    };
+    window.addEventListener('myagent-open-diagnostics', openDiagnostics);
+    return () => window.removeEventListener('myagent-open-diagnostics', openDiagnostics);
+  }, []);
+
+  useEffect(() => {
+    const openMetrics = () => {
+      setShowSettings(false);
+      setShowMatters(false);
+      setTaskCenterInitialTab('metrics');
+      setShowTaskCenter(true);
+    };
+    window.addEventListener('myagent-open-metrics', openMetrics);
+    return () => window.removeEventListener('myagent-open-metrics', openMetrics);
+  }, []);
+
+  useEffect(() => {
+    const openReview = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string; reviewId?: string }>).detail;
+      setReviewFocus(detail?.taskId && detail.reviewId ? { taskId: detail.taskId, reviewId: detail.reviewId } : null);
+      setShowSettings(false);
+      setShowMatters(false);
+      setTaskCenterInitialTab('review');
+      setShowTaskCenter(true);
+    };
+    window.addEventListener('myagent-open-review', openReview);
+    return () => window.removeEventListener('myagent-open-review', openReview);
+  }, []);
+
+  useEffect(() => {
+    const openRolePacks = () => {
+      setShowTaskCenter(false);
+      setShowMatters(false);
+      setPackWorkspace(null);
+      setSettingsSection('lawyer');
+      setShowSettings(true);
+    };
+    window.addEventListener('myagent-open-role-packs', openRolePacks);
+    return () => window.removeEventListener('myagent-open-role-packs', openRolePacks);
+  }, []);
+
+  useEffect(() => {
+    const listener = async (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: string; packId?: string; taskId?: string }>).detail;
+      const tab = detail?.tab;
+      if (tab === 'entitlement') {
+        setShowTaskCenter(false);
+        setShowMatters(false);
+        setPackWorkspace(null);
+        setSettingsSection('lawyer');
+        setShowSettings(true);
+        return;
+      }
+      if (tab !== 'signed-pack') return;
+      const rolePackIds = sessions.find((session) => session.id === currentSessionId)?.rolePackIds ?? [];
+      let packId = detail?.packId?.trim() || rolePackIds[0] || '';
+      const requestedTaskId = detail?.taskId?.trim() || '';
+      let taskId = requestedTaskId;
+      const selected = Boolean(packId && rolePackIds.includes(packId));
+      if (requestedTaskId || !selected) {
+        try {
+          const snapshot = await window.electron.runtimeGetState();
+          const task = requestedTaskId
+            ? snapshot.tasks.find((item) => item.id === requestedTaskId && item.kind === 'professional-pack' && (!packId || item.origin?.packId === packId))
+            : [...snapshot.tasks].sort((left, right) => right.updatedAt - left.updatedAt).find((item) => item.kind === 'professional-pack' && item.origin?.packId === packId);
+          if (!task) return;
+          packId = task.origin?.packId ?? packId;
+          taskId = task.id;
+        } catch {
+          return;
+        }
+      }
+      if (!packId) return;
+      setShowSettings(false);
+      setShowTaskCenter(false);
+      setShowMatters(false);
+      setPackWorkspace({ packId, ...(taskId ? { taskId } : {}) });
+    };
+    window.addEventListener('myagent-open-agent-tab', listener);
+    return () => window.removeEventListener('myagent-open-agent-tab', listener);
+  }, [currentSessionId, sessions]);
+
+  useEffect(() => {
+    const openMatters = () => {
+      setShowSettings(false);
+      setShowTaskCenter(false);
+      setShowMatters(true);
+    };
+    window.addEventListener('myagent-open-matters', openMatters);
+    return () => window.removeEventListener('myagent-open-matters', openMatters);
+  }, []);
+
   return (
+    <AppMatterGuard>
     <ImageLibraryContext.Provider value={{ openImageLibrary }}>
     <div
       className="h-screen w-screen overflow-hidden"
@@ -307,6 +466,26 @@ const App: React.FC = () => {
             <span className="truncate">{gestureStatusLabel}</span>
           </div>
         ) : null}
+        {undoDelete ? <UndoBanner undo={undoDelete} onDismiss={() => setUndoDelete(null)} /> : null}
+        <button
+          type="button"
+          aria-label={locale === 'en' ? 'Review center' : '复核中心'}
+          title={locale === 'en' ? 'Review center' : '复核中心'}
+          aria-haspopup="dialog"
+          onClick={() => { setShowSettings(false); setShowMatters(false); setTaskCenterInitialTab('review'); setShowTaskCenter(true); }}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-600 transition-colors hover:bg-stone-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-300 dark:hover:bg-white/10"
+          style={{ WebkitAppRegion: 'no-drag' } as AppRegionStyle}
+        ><FiCheckSquare size={17} aria-hidden="true" /></button>
+        <button
+          type="button"
+          aria-label={locale === 'en' ? 'Cases and projects' : '案件与项目'}
+          title={locale === 'en' ? 'Cases and projects' : '案件与项目'}
+          aria-haspopup="dialog"
+          aria-expanded={showMatters}
+          onClick={() => { setShowSettings(false); setShowTaskCenter(false); setShowMatters(true); }}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-600 transition-colors hover:bg-stone-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-300 dark:hover:bg-white/10"
+          style={{ WebkitAppRegion: 'no-drag' } as AppRegionStyle}
+        ><FiBriefcase size={17} aria-hidden="true" /></button>
         <button
           type="button"
           data-testid="task-center-entry"
@@ -314,10 +493,14 @@ const App: React.FC = () => {
           title={taskCenterLabel}
           aria-haspopup="dialog"
           aria-expanded={showTaskCenter}
-          onClick={() => { setShowSettings(false); setShowTaskCenter(true); }}
+          onClick={() => { setShowSettings(false); setTaskCenterInitialTab('tasks'); setShowTaskCenter(true); }}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-600 transition-colors hover:bg-stone-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-slate-300 dark:hover:bg-white/10"
           style={{ WebkitAppRegion: 'no-drag' } as AppRegionStyle}
         ><FiClock size={18} aria-hidden="true" /></button>
+        <span
+          className="shrink-0 rounded bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-normal text-stone-500 dark:bg-slate-700/60 dark:text-slate-400"
+          style={{ WebkitAppRegion: 'no-drag' } as AppRegionStyle}
+        >v1.4.5</span>
       </div>
 
       {/* 行2左：会话列表 */}
@@ -325,7 +508,9 @@ const App: React.FC = () => {
         className="border-r border-stone-600/38 dark:border-white/10 overflow-hidden flex flex-col"
         style={{ background: resolved === 'dark' ? '#1c1c22' : 'var(--shell-chrome)' }}
       >
-        <SessionList />
+        <AppErrorBoundary scopeName="会话列表">
+          <SessionList />
+        </AppErrorBoundary>
       </div>
 
       {/* 行2右：对话窗口 — flex col, overflow hidden, ChatWindow fills it */}
@@ -333,8 +518,11 @@ const App: React.FC = () => {
         className="relative flex min-h-0 flex-col overflow-hidden"
         style={{ background: resolved === 'dark' ? '#18181c' : 'var(--shell-chat)' }}
       >
+        <NetworkStatusBanner />
         {currentSessionId ? (
-          <ChatWindow footerH={FOOTER_H} />
+          <AppErrorBoundary scopeName="对话工作区">
+            <ChatWindow footerH={FOOTER_H} />
+          </AppErrorBoundary>
         ) : (
           <div className="flex flex-1 items-center justify-center text-stone-500 dark:text-slate-500">
             <div
@@ -349,6 +537,8 @@ const App: React.FC = () => {
             </div>
           </div>
         )}
+        <CommandPalette />
+        <ShortcutsModal />
         <ImageLibraryDrawer
           open={imageLibraryOpen}
           sessions={sessions}
@@ -427,7 +617,7 @@ const App: React.FC = () => {
         aria-labelledby="settings-drawer-title"
         aria-hidden={!showSettings}
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-400/25 px-3 py-2.5 dark:border-white/10">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-400/20 px-5 py-3 dark:border-white/10">
           <h2 id="settings-drawer-title" className="text-sm font-semibold text-stone-800 dark:text-white">
             {t('app.settings')}
           </h2>
@@ -442,17 +632,24 @@ const App: React.FC = () => {
           </button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col">
-          <SettingsPanel />
+          {showSettings ? <React.Suspense fallback={<div className="p-5 text-xs text-stone-500 dark:text-slate-400">Loading…</div>}><SettingsPanel openSection={settingsSection} /></React.Suspense> : null}
         </div>
       </div>
+      {packWorkspace ? <React.Suspense fallback={null}><ProfessionalPackWorkspaceDialog packId={packWorkspace.packId} taskId={packWorkspace.taskId} workspaceId={activeMatterId} onClose={() => setPackWorkspace(null)} /></React.Suspense> : null}
 
       <OnboardingSteps />
       <McpApprovalPrompt approvals={mcpApprovals} locale={locale} onSettled={(id) => setMcpApprovals((list) => list.filter((item) => item.id !== id))} />
       {showTaskCenter && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-5 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowTaskCenter(false); }}>
         <div role="dialog" aria-modal="true" aria-label={taskCenterLabel} className="flex h-[min(760px,88vh)] w-[min(820px,94vw)] min-h-0 flex-col overflow-hidden rounded-2xl border border-stone-300 bg-stone-50 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-          <div className="flex shrink-0 justify-end border-b border-stone-200 p-2 dark:border-slate-700"><button type="button" aria-label={locale === 'en' ? 'Close' : '关闭'} onClick={() => setShowTaskCenter(false)} className="rounded-lg p-2 text-stone-500 hover:bg-stone-200 dark:text-slate-400 dark:hover:bg-slate-800"><FiX /></button></div><div className="min-h-0 flex-1 overflow-y-auto p-5"><RuntimePanel /></div>
+          <div className="flex shrink-0 justify-end border-b border-stone-200 p-2 dark:border-slate-700"><button type="button" aria-label={locale === 'en' ? 'Close' : '关闭'} onClick={() => setShowTaskCenter(false)} className="rounded-lg p-2 text-stone-500 hover:bg-stone-200 dark:text-slate-400 dark:hover:bg-slate-800"><FiX /></button></div><div className="min-h-0 flex-1 overflow-y-auto p-5"><RuntimePanel initialTab={taskCenterInitialTab} reviewFocus={reviewFocus} /></div>
         </div>
       </div>}
+      {showMatters ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-5 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowMatters(false); }}>
+        <div role="dialog" aria-modal="true" aria-label={locale === 'en' ? 'Cases and projects' : '案件与项目'} className="flex h-[min(820px,90vh)] w-[min(1180px,96vw)] min-h-0 flex-col overflow-hidden rounded-2xl border border-stone-300 bg-stone-50 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex shrink-0 justify-end border-b border-stone-200 p-2 dark:border-slate-700"><button type="button" aria-label={locale === 'en' ? 'Close' : '关闭'} onClick={() => setShowMatters(false)} className="rounded-lg p-2 text-stone-500 hover:bg-stone-200 dark:text-slate-400 dark:hover:bg-slate-800"><FiX /></button></div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5"><React.Suspense fallback={<p className="text-xs text-stone-500 dark:text-slate-400">Loading…</p>}><MatterWorkbench initialView="home" onOpenSession={() => setShowMatters(false)} /></React.Suspense></div>
+        </div>
+      </div> : null}
       <DocumentWorkbenchPanel />
       <GazeIndicator
         visible={gestureControlEnabled && gesture.cameraActive}
@@ -463,6 +660,7 @@ const App: React.FC = () => {
       <ConfirmDialog />
     </div>
     </ImageLibraryContext.Provider>
+    </AppMatterGuard>
   );
 };
 

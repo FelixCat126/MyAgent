@@ -18,6 +18,8 @@ import {
 } from './runModelReplyShared';
 import { runVideoPostProcess } from './videoGenAssist';
 import type { RunModelReplyUi } from './runModelReplyTypes';
+import type { KnowledgeSendContext } from './outgoingChain';
+import { buildMessageKnowledge } from '../features/knowledge/messageKnowledge';
 
 export type RunStreamReplyPathArgs = {
   ui: RunModelReplyUi;
@@ -27,6 +29,8 @@ export type RunStreamReplyPathArgs = {
   activeModel: ModelConfig;
   plainMessages: Message[];
   plainModel: ModelConfig;
+  fallbackModels?: ModelConfig[];
+  knowledge?: KnowledgeSendContext;
   exportHint: Message['exportHint'];
   /** beginReplyRun 返回的本轮令牌；缺省时退回用户消息 id */
   runId?: string;
@@ -55,7 +59,7 @@ export function runStreamReplyPath(args: RunStreamReplyPathArgs): boolean {
 }
 
 function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
-  const { ui, sendSessionId, userMessage, activeModel, plainMessages, plainModel, exportHint } = args;
+  const { ui, sendSessionId, userMessage, activeModel, plainMessages, plainModel, exportHint, knowledge, fallbackModels } = args;
   if (!exportHint) return;
   const runId = args.runId ?? userMessage.id;
   const runCancelled = () => replyRunWasCancelled(sendSessionId, runId);
@@ -90,8 +94,15 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
         content: artifactBuffer || ui.t('chat.requestFailed') + m,
         exportHint: { ...exportHint, status: 'failed', error: m },
         meta: { taskError:m },
+        knowledge: buildMessageKnowledge(knowledge, artifactBuffer, true),
       });
     },
+    onModelMeta: (meta) => {
+      ui.updateMessage(sendSessionId, assistantId, { model: meta.modelName });
+    },
+    requestId: runId,
+    kind: 'chat',
+    fallbackModels,
     locale: ui.locale,
     onEnd: () => {
       void (async () => {
@@ -116,6 +127,7 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
               ui.updateMessage(sendSessionId, assistantId, {
                 content: artifactBuffer || ui.t('chat.stoppedBanner'),
                 exportHint: { ...exportHint, status: 'failed', error: ui.t('chat.stoppedBanner') },
+                knowledge: buildMessageKnowledge(knowledge, artifactBuffer, true),
               });
               return;
             }
@@ -130,6 +142,9 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
               rawText: artifactBuffer,
               userText: userMessage.content,
               exportHint,
+            });
+            ui.updateMessage(sendSessionId, assistantId, {
+              knowledge: buildMessageKnowledge(knowledge, artifactBuffer),
             });
           }
         );
@@ -148,6 +163,8 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
     activeModel,
     plainMessages,
     plainModel,
+    fallbackModels,
+    knowledge,
     exportHint,
   } = args;
 
@@ -233,8 +250,18 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
       const injected = prior
         ? `${prior}\n\n---\n\n${ui.t('chat.streamInterrupted')}\n${m}`
         : `${ui.t('chat.streamInterrupted')}\n${m}`;
-      ui.updateMessage(sendSessionId, assistantId, { content: injected, meta: {taskError:m} });
+      ui.updateMessage(sendSessionId, assistantId, {
+        content: injected,
+        meta: {taskError:m},
+        knowledge: buildMessageKnowledge(knowledge, prior, true),
+      });
     },
+    onModelMeta: (meta) => {
+      ui.updateMessage(sendSessionId, assistantId, { model: meta.modelName });
+    },
+    requestId: runId,
+    kind: 'chat',
+    fallbackModels,
     locale: ui.locale,
     onEnd: () => {
       void (async () => {
@@ -338,6 +365,7 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
               content: nextContent,
               files: mergedFiles,
               ...(effectiveExportHint ? { exportHint: effectiveExportHint } : {}),
+              knowledge: buildMessageKnowledge(knowledge, nextContent, aborted),
               imageGenProgress: undefined,
             });
             if (!aborted && !runCancelled()) void runVideoPostProcess({ ui, sendSessionId, assistantId, rawText: nextContent, userMessage, activeModel, historyBeforeUser, currentMsg: useChatStore.getState().sessions.find(s => s.id === sendSessionId)?.messages.find(m => m.id === assistantId) }).catch(error => console.warn('[videoGenAssist]', error));

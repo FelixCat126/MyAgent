@@ -5,7 +5,12 @@ import { expandUserPath } from '../utils/expandUserPath';
 import { buildSessionExportZip, type ExportResult } from '../utils/sessionExport';
 import { readChatAssembledSync } from './chatPersist';
 import { isSensitiveReadPath, readTextFileDecoded } from '../utils/documentText';
+import { assertBoundedTextPayload } from '../utils/ipcGuard';
+import { sanitizeExportFilename } from '../utils/safeFilename';
 import { safeBaseName } from './documents';
+import type { ChatSession } from '../../src/types';
+import type { RuntimeTask } from '../../src/features/runtime/api';
+import { getRuntimeLedger, notifyRuntimeChanged, registerRuntimeTaskCanceller, registerRuntimeTaskExecutor } from '../workbench-runtime';
 
 const TEXT_LIMIT = 800_000;
 
@@ -27,8 +32,10 @@ ipcMain.handle(
     _e,
     arg: { defaultName: string; content: string; filters?: { name: string; extensions: string[] }[] }
   ) => {
+    const safeDefault = sanitizeExportFilename(arg.defaultName || 'myagent-export.md');
+    const safeContent = assertBoundedTextPayload(arg.content ?? '', 50 * 1024 * 1024, 'save-text-file');
     const { canceled, filePath } = await dialog.showSaveDialog({
-      defaultPath: arg.defaultName,
+      defaultPath: safeDefault,
       filters:
         arg.filters ||
         [
@@ -41,7 +48,7 @@ ipcMain.handle(
     if (canceled || !filePath) {
       return { ok: false as const };
     }
-    await fs.writeFile(filePath, arg.content, 'utf8');
+    await fs.writeFile(filePath, safeContent, 'utf8');
     return { ok: true as const, path: filePath };
   }
 );
@@ -148,6 +155,48 @@ ipcMain.handle(
   }
 );
 
+interface SessionExportCheckpoint {
+  version: 1;
+  session: ChatSession;
+  outputPath: string;
+  result?: ExportResult;
+}
+const sessionExportControllers = new Map<string, AbortController>();
+
+async function executeSessionExportTask(task: RuntimeTask): Promise<ExportResult> {
+  const ledger = await getRuntimeLedger();
+  const checkpoint = task.checkpoint as unknown as SessionExportCheckpoint;
+  if (!checkpoint || checkpoint.version !== 1 || !checkpoint.session || !checkpoint.outputPath) throw new Error('会话导出检查点不完整');
+  const controller = new AbortController();
+  sessionExportControllers.set(task.id, controller);
+  try {
+    if (controller.signal.aborted || ledger.task(task.id).status === 'cancelled') throw new Error('会话导出已取消');
+    if (checkpoint.result) {
+      await ledger.finish(task.id, { ...checkpoint.result, localPath: checkpoint.result.zipPath });
+      notifyRuntimeChanged();
+      return checkpoint.result;
+    }
+    await ledger.step({ taskId: task.id, key: 'zip', title: '冻结会话并生成 ZIP', status: 'running' });
+    const result = await buildSessionExportZip(checkpoint.session, checkpoint.outputPath, controller.signal);
+    if (!result.ok) throw new Error(result.error);
+    checkpoint.result = result;
+    await ledger.checkpoint(task.id, { ...checkpoint });
+    await ledger.step({ taskId: task.id, key: 'zip', title: '冻结会话并生成 ZIP', status: 'completed', result: { entries: result.entries.length, warnings: result.warnings } });
+    await ledger.finish(task.id, { ...result, localPath: result.zipPath, files: [{ path: result.zipPath, name: path.basename(result.zipPath) }] });
+    notifyRuntimeChanged();
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted) await ledger.cancel(task.id);
+    else await ledger.finish(task.id, undefined, error instanceof Error ? error.message : String(error));
+    notifyRuntimeChanged();
+    throw error;
+  } finally {
+    sessionExportControllers.delete(task.id);
+  }
+}
+registerRuntimeTaskExecutor('session-export', async (task) => { await executeSessionExportTask(task); });
+registerRuntimeTaskCanceller('session-export', (task) => { sessionExportControllers.get(task.id)?.abort(new Error('会话导出已取消')); });
+
 /**
  * 导出会话为 zip：用户选保存路径；我们读 chatStore 当前会话或传入 sid
  * 再去磁盘拉完整 session（不走 IPC → 走 chatStore 持久化文件 → 拿到原始 messages 树）
@@ -225,7 +274,16 @@ ipcMain.handle(
     if (canceled || !filePath) {
       return { ok: false, error: 'canceled', canceled: true };
     }
-    return buildSessionExportZip(session as never, filePath);
+    const ledger = await getRuntimeLedger();
+    const checkpoint: SessionExportCheckpoint = { version: 1, session: session as ChatSession, outputPath: filePath };
+    const task = await ledger.create({ title: `导出会话：${session.title || safeName}`, kind: 'session-export', checkpoint: { ...checkpoint } });
+    await ledger.start(task.id);
+    notifyRuntimeChanged();
+    try {
+      return await executeSessionExportTask(task);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
   }
 );
 

@@ -32,21 +32,37 @@ import {
   MODEL_STREAM_IDLE_TIMEOUT_MS,
   MODEL_STREAM_TIMEOUT_MS,
 } from '../constants/timeouts';
+import { canRetrySameModelOnce, evaluateFallbackPolicy } from '../../src/features/routing/fallbackPolicy';
+import { rootLogger } from '../utils/logger';
+import {
+  beginModelExecution,
+  executionErrorKind,
+  finishModelExecution,
+  markModelExecutionFirstContent,
+} from '../utils/modelExecutionLedger';
 
 /** 键为 `${webContents.id}:${streamId}`；未带 streamId 的旧调用方共用 `legacy` 槽位，新流会顶替旧流 */
 const abortByStream = new Map<string, AbortController>();
+const abortSourceByController = new WeakMap<AbortController, string>();
 const LEGACY_STREAM_ID = 'legacy';
 
 /** 事件末尾附带 streamId，渲染端据此把同一窗口内的多条并行流分开 */
-type StreamTarget = { wc: WebContents; streamId: string };
+type StreamTarget = {
+  wc: WebContents;
+  streamId: string;
+  onContent?: () => void;
+  onReasoning?: () => void;
+};
 
 function sendDelta(out: StreamTarget, text: string) {
   if (!text) return;
+  out.onContent?.();
   out.wc.send('model-stream-delta', text, out.streamId);
 }
 
 function sendThinkingDelta(out: StreamTarget, text: string) {
   if (!text) return;
+  out.onReasoning?.();
   out.wc.send('model-stream-thinking-delta', text, out.streamId);
 }
 
@@ -103,7 +119,7 @@ async function streamAnthropicMessages(opts: {
   config: ModelConfig;
   temperature: number | undefined;
   messages: Message[];
-}): Promise<void> {
+}): Promise<{ usage?: unknown }> {
   const { wc, ac, config, temperature, messages } = opts;
   const { apiUrl, apiKey, modelName, maxTokens, provider } = config;
   const url = resolveAnthropicMessagesUrl(apiUrl);
@@ -154,6 +170,7 @@ async function streamAnthropicMessages(opts: {
     on: (ev: 'data' | 'end' | 'error', fn: (x?: string | Buffer | Error) => void) => void;
   };
 
+  let usage: unknown;
   const handleSseLine = (line: string) => {
     const trimmed = line.replace(/\r$/, '').trim();
     if (!trimmed.startsWith('data:')) return;
@@ -162,6 +179,8 @@ async function streamAnthropicMessages(opts: {
     let j: {
       type?: string;
       delta?: { type?: string; thinking?: string; text?: string };
+      usage?: unknown;
+      message?: { usage?: unknown };
     };
     try {
       j = JSON.parse(raw) as typeof j;
@@ -169,6 +188,8 @@ async function streamAnthropicMessages(opts: {
       return;
     }
     reportDocumentLimit(wc, messages, raw);
+    if (j.usage) usage = j.usage;
+    if (j.message?.usage) usage = j.message.usage;
     if (j.type !== 'content_block_delta' || !j.delta) return;
     const dt = j.delta.type;
     if (dt === 'thinking_delta' && typeof j.delta.thinking === 'string' && j.delta.thinking) {
@@ -187,6 +208,7 @@ async function streamAnthropicMessages(opts: {
   } finally {
     stopIdleWatch();
   }
+  return { usage };
 }
 
 async function streamOpenAiCompatible(opts: {
@@ -195,7 +217,7 @@ async function streamOpenAiCompatible(opts: {
   config: ModelConfig;
   temperature: number | undefined;
   messages: Message[];
-}): Promise<void> {
+}): Promise<{ usage?: unknown }> {
   const { wc, ac, config, temperature, messages } = opts;
   const { provider, apiUrl, apiKey, modelName, maxTokens } = config;
   const apiBase = resolveOpenAiCompatibleBaseUrl(apiUrl, provider);
@@ -222,6 +244,7 @@ async function streamOpenAiCompatible(opts: {
       messages: msgs,
       max_tokens: maxTokens,
       stream: true,
+      ...(provider === 'openai' ? { stream_options: { include_usage: true } } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
       ...(withThinking ? thinkingParams : {}),
     };
@@ -255,6 +278,7 @@ async function streamOpenAiCompatible(opts: {
   };
 
   const splitter = new StreamingDeltaSplitter();
+  let usage: unknown;
   const stopIdleWatch = watchStreamIdle(stream);
   try {
     await consumeSseLines(stream, (line) => {
@@ -263,13 +287,19 @@ async function streamOpenAiCompatible(opts: {
       sendDelta(wc, content);
       sendThinkingDelta(wc, reasoning);
       if (trimmed.startsWith('data:')) {
-        reportDocumentLimit(wc, messages, trimmed.slice(5).trim());
+        const raw = trimmed.slice(5).trim();
+        reportDocumentLimit(wc, messages, raw);
+        try {
+          const parsed = JSON.parse(raw) as { usage?: unknown };
+          if (parsed.usage) usage = parsed.usage;
+        } catch { /* [DONE] and non-JSON keepalive lines have no usage. */ }
       }
     }, { firstEventTimeoutMs: MODEL_STREAM_FIRST_EVENT_TIMEOUT_MS, maxDurationMs: STREAM_MAX_DURATION_MS });
   } finally {
     stopIdleWatch();
   }
   splitter.flush();
+  return { usage };
 }
 
 function registerModelStreamIpc() {
@@ -283,6 +313,10 @@ function registerModelStreamIpc() {
         locale?: 'zh' | 'en';
         temperature?: number;
         streamId?: string;
+        requestId?: string;
+        taskId?: string;
+        kind?: 'chat' | 'compare' | 'judge' | 'agent';
+        fallbackModels?: ModelConfig[];
       }
     ) => {
       const { messages, config, locale: loc, temperature: tRaw } = payload;
@@ -299,58 +333,156 @@ function registerModelStreamIpc() {
       const wc: StreamTarget = { wc: sender, streamId };
       const sid = `${typeof sender.id === 'number' ? sender.id : 0}:${streamId}`;
       const prev = abortByStream.get(sid);
-      prev?.abort();
+      if (prev) {
+        abortSourceByController.set(prev, 'superseded');
+        rootLogger.info('model.stream.abort', { streamId, source: 'superseded' });
+        prev.abort();
+      }
       const ac = new AbortController();
       abortByStream.set(sid, ac);
 
       void (async () => {
+        const candidates = [config, ...(payload.fallbackModels ?? [])];
+        const allowSameModelRetry = (payload.kind ?? 'chat') === 'chat';
+        let fallbackFromModelId: string | undefined;
         try {
-          const { provider } = config;
-          const isZhipu = isZhipuEndpoint(config.apiUrl, config.modelName);
-          const apiMode = resolveChatApiMode(config);
-
-          /** Claude 提供商或显式/自动 Anthropic 模式 → Messages API */
-          if (provider === 'claude' || apiMode === 'anthropic') {
-            try {
-              await streamAnthropicMessages({ wc, ac, config, temperature, messages });
-              sendEnd(wc);
-              return;
-            } catch (anthropicErr: unknown) {
-              const status = (anthropicErr as AxiosError)?.response?.status;
-              if (anthropicErr instanceof DocumentLimitReached || !canFallbackAnthropicToOpenAi(config)) throw anthropicErr;
-              if (process.env.MYAGENT_DEBUG) {
-                console.warn('[model-stream] Anthropic 失败，回退 OpenAI 兼容', {
-                  status,
-                  /** 脱敏：截断消息并仅保留错误类型，避免远端 URL/响应内容泄漏 */
-                  messagePrefix:
-                    anthropicErr instanceof Error
-                      ? anthropicErr.message.slice(0, 200)
-                      : String(anthropicErr).slice(0, 200),
+          for (let index = 0; index < candidates.length; index += 1) {
+            const candidate = candidates[index];
+            let sameModelRetried = false;
+            for (;;) {
+              let executionId: string | undefined;
+              let contentEmitted = false;
+              let reasoningEmitted = false;
+              const attemptWc: StreamTarget = {
+                wc: sender,
+                streamId,
+                onContent: () => {
+                  contentEmitted = true;
+                  if (executionId) markModelExecutionFirstContent(executionId);
+                },
+                onReasoning: () => { reasoningEmitted = true; },
+              };
+              try {
+                executionId = await beginModelExecution(candidate, {
+                  requestId: payload.requestId ?? streamId,
+                  taskId: payload.taskId,
+                  kind: payload.kind ?? 'chat',
+                  budget: candidate.budget,
                 });
+                sender.send('model-stream-meta', {
+                  streamId,
+                  requestId: payload.requestId,
+                  executionId,
+                  modelId: candidate.id,
+                  modelName: candidate.name,
+                  ...(fallbackFromModelId ? { fallbackFromModelId } : {}),
+                });
+                const { provider } = candidate;
+                const isZhipu = isZhipuEndpoint(candidate.apiUrl, candidate.modelName);
+                const apiMode = resolveChatApiMode(candidate);
+                let result: { usage?: unknown } = {};
+
+                if (provider === 'claude' || apiMode === 'anthropic') {
+                  try {
+                    result = await streamAnthropicMessages({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                  } catch (anthropicErr: unknown) {
+                    const status = (anthropicErr as AxiosError)?.response?.status;
+                    if (anthropicErr instanceof DocumentLimitReached || !canFallbackAnthropicToOpenAi(candidate)) throw anthropicErr;
+                    if (process.env.MYAGENT_DEBUG) {
+                      console.warn('[model-stream] Anthropic 失败，回退 OpenAI 兼容', {
+                        status,
+                        messagePrefix: anthropicErr instanceof Error ? anthropicErr.message.slice(0, 200) : String(anthropicErr).slice(0, 200),
+                      });
+                    }
+                    result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                  }
+                } else {
+                  if (provider !== 'openai' && provider !== 'custom' && provider !== 'ollama' && !isZhipu) {
+                    throw new Error(provider === 'gemini'
+                      ? 'Gemini 暂不支持流式输出，请关闭「流式输出」后重试，或改用 OpenAI 兼容 / Ollama / 智谱。'
+                      : '当前提供商不支持流式输出，请使用 OpenAI/兼容 或 Ollama，或关闭流式。');
+                  }
+                  result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                }
+                const emptyResponse = !contentEmitted;
+                const retry = allowSameModelRetry && canRetrySameModelOnce({
+                  error: { code: emptyResponse ? 'EMPTY_RESPONSE' : undefined },
+                  emptyResponse,
+                  content: contentEmitted ? 'emitted' : '',
+                  reasoning: reasoningEmitted ? 'emitted' : '',
+                  toolExecuted: false,
+                  alreadyRetried: sameModelRetried,
+                });
+                await finishModelExecution(executionId, {
+                  status: contentEmitted ? 'success' : 'failed',
+                  usage: result.usage,
+                  ...(contentEmitted ? {} : { errorKind: 'EMPTY_RESPONSE' }),
+                });
+                if (retry) {
+                  sameModelRetried = true;
+                  rootLogger.info('model.stream.retry', { modelId: candidate.id, streamId, executionId, errorKind: 'EMPTY_RESPONSE' });
+                  await new Promise<void>((resolve) => setTimeout(resolve, 500));
+                  if (ac.signal.aborted) {
+                    sendEnd(wc);
+                    return;
+                  }
+                  continue;
+                }
+                sendEnd(wc);
+                return;
+              } catch (e) {
+                const ax = e as AxiosError;
+                const cancelled = ax?.name === 'CanceledError' || ac.signal.aborted;
+                if (executionId) {
+                  await finishModelExecution(executionId, {
+                    status: cancelled ? 'cancelled' : /TIMEOUT|TIMEDOUT|ECONNRESET|EPIPE|ECONNABORTED/i.test(executionErrorKind(e)) ? 'unknown' : 'failed',
+                    errorKind: executionErrorKind(e),
+                  });
+                }
+                if (cancelled) {
+                  rootLogger.info('model.stream.cancelled', {
+                    modelId: candidate.id, streamId, executionId,
+                    source: abortSourceByController.get(ac) ?? 'unspecified',
+                    errorKind: executionErrorKind(e),
+                  });
+                }
+                if (e instanceof DocumentLimitReached || cancelled) {
+                  sendEnd(wc);
+                  return;
+                }
+                if (allowSameModelRetry && canRetrySameModelOnce({
+                  error: e,
+                  content: contentEmitted ? 'emitted' : '',
+                  reasoning: reasoningEmitted ? 'emitted' : '',
+                  toolExecuted: false,
+                  alreadyRetried: sameModelRetried,
+                })) {
+                  sameModelRetried = true;
+                  rootLogger.info('model.stream.retry', { modelId: candidate.id, streamId, executionId, errorKind: executionErrorKind(e) });
+                  await new Promise<void>((resolve) => setTimeout(resolve, 500));
+                  if (ac.signal.aborted) {
+                    sendEnd(wc);
+                    return;
+                  }
+                  continue;
+                }
+                const decision = evaluateFallbackPolicy({
+                  error: e,
+                  hasRemainingCandidates: index < candidates.length - 1,
+                  content: contentEmitted ? 'emitted' : '',
+                  reasoning: reasoningEmitted ? 'emitted' : '',
+                  toolExecuted: false,
+                  requestUploaded: true,
+                });
+                if (decision.allowed) {
+                  fallbackFromModelId ??= config.id;
+                  break;
+                }
+                sendErr(wc, mapModelCallError(e, locale));
+                sendEnd(wc);
+                return;
               }
             }
-          }
-
-          if (provider !== 'openai' && provider !== 'custom' && provider !== 'ollama' && !isZhipu) {
-            sendErr(
-              wc,
-              provider === 'gemini'
-                ? 'Gemini 暂不支持流式输出，请关闭「流式输出」后重试，或改用 OpenAI 兼容 / Ollama / 智谱。'
-                : '当前提供商不支持流式输出，请使用 OpenAI/兼容 或 Ollama，或关闭流式。'
-            );
-            sendEnd(wc);
-            return;
-          }
-
-          await streamOpenAiCompatible({ wc, ac, config, temperature, messages });
-          sendEnd(wc);
-        } catch (e) {
-          const ax = e as AxiosError;
-          if (e instanceof DocumentLimitReached || ax?.name === 'CanceledError' || ac.signal.aborted) {
-            sendEnd(wc);
-          } else {
-            sendErr(wc, mapModelCallError(e, locale));
-            sendEnd(wc);
           }
         } finally {
           if (abortByStream.get(sid) === ac) abortByStream.delete(sid);
@@ -360,14 +492,22 @@ function registerModelStreamIpc() {
   );
 
   /** 带 streamId 只中止该流；不带则中止本窗口全部流（窗口卸载、旧调用方） */
-  ipcMain.on('model-stream-abort', (event, streamId?: unknown) => {
+  ipcMain.on('model-stream-abort', (event, streamId?: unknown, reason?: unknown) => {
     const prefix = `${event.sender.id}:`;
+    const source = typeof reason === 'string' && ['user-stop', 'session-pruned', 'chat-unmount'].includes(reason) ? reason : 'unspecified';
+    const abort = (controller: AbortController, id: string) => {
+      abortSourceByController.set(controller, source);
+      rootLogger.info('model.stream.abort', { streamId: id, source });
+      controller.abort();
+    };
     if (typeof streamId === 'string' && streamId) {
-      abortByStream.get(prefix + streamId)?.abort();
+      const key = prefix + streamId;
+      const controller = abortByStream.get(key);
+      if (controller) abort(controller, streamId);
       return;
     }
     for (const [key, controller] of abortByStream) {
-      if (key.startsWith(prefix)) controller.abort();
+      if (key.startsWith(prefix)) abort(controller, key.slice(prefix.length));
     }
   });
 }

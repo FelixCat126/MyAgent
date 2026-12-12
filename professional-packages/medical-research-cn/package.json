@@ -1,0 +1,20 @@
+{
+  "name": "@myagent-professional/medical-research-cn",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent deterministic medical research, biostatistics and evidence appraisal professional pack",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && vitest run --maxWorkers=2",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "esbuild": "^0.21.5",
+    "quickjs-emscripten": "^0.32.0",
+    "typescript": "^5.3.3",
+    "vitest": "^3.2.4"
+  }
+}

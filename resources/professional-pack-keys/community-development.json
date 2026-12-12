@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "keys": [
+    {
+      "keyId": "myagent-community-development-2026",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAnAnTkbRwM9shcfGtLZ6oHCY+HkwGR5Ww3TV7Z63wpRc=\n-----END PUBLIC KEY-----\n"
+    },
+    {
+      "keyId": "myagent-community-offline-2026",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA+9niddlzfVba2MA1ZcooSUigCuP2r/WRveC2wSIpJuY=\n-----END PUBLIC KEY-----\n",
+      "publisherId": "myagent-official"
+    },
+    {
+      "keyId": "myagent-local-full-2026",
+      "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEANQdatoTAtr1MUsZK0oG2HlqU0GrlZa8yGokPNgXs1nI=\n-----END PUBLIC KEY-----\n",
+      "publisherId": "myagent-official"
+    }
+  ]
+}

@@ -10,6 +10,11 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - resources/**/*
+  - '!professional-packages/**/*'
+  - '!release-packs/**/*'
+  - '!resources/bundled-packs/**/*'
+  - '!resources/legal-forms/**/*'
+  - '!resources/legal-case-law/**/*'
   # PDF 通过 @napi-rs/canvas 渲染；不分发 PDF.js 可选且未使用的 node-canvas。
   - '!node_modules/canvas/**/*'
 
@@ -37,6 +42,10 @@ extraResources:
   # 解到 Contents/Resources/models/，主进程通过 process.resourcesPath 找到它
   - from: resources/models
     to: models
+    filter:
+      - '**/*'
+  - from: resources/bundled-packs
+    to: bundled-packs
     filter:
       - '**/*'
 

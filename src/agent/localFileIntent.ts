@@ -273,9 +273,11 @@ export function answerDriftsFromUserTopic(content: string, userText: string): bo
   return true;
 }
 
-/** Agent 编排只用当前用户句，避免会话历史里的无关话题劫持模型 */
+/** Keep the current task and only freshly generated, bounded memory background. */
 export function buildAgentChainMessages(chainForModel: Message[], userMessage: Message): Message[] {
   const lastUser = [...chainForModel].reverse().find((m) => m.role === 'user');
-  if (lastUser && lastUser.content === userMessage.content) return [lastUser];
-  return [userMessage];
+  const user = lastUser && lastUser.content === userMessage.content ? lastUser : userMessage;
+  const memory = chainForModel.find(message => message.role === 'system' &&
+    message.model === 'myagent-global-memory' && message.id.startsWith('global-memory-'));
+  return memory ? [{ ...memory, content: memory.content.slice(0, 2400) }, user] : [user];
 }

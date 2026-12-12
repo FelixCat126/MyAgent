@@ -12,6 +12,7 @@ function createRuntimeApi(ipcRenderer) {
     runtimeSaveCheckpoint: invoke('runtime-save-checkpoint'), runtimeCancelTask: invoke('runtime-cancel-task'),
     runtimeSaveSchedule: invoke('runtime-save-schedule'), runtimeDeleteSchedule: invoke('runtime-delete-schedule'),
     runtimeRunSchedule: invoke('runtime-run-schedule'), runtimeChooseDirectory: invoke('runtime-choose-directory'),
+    runtimeSaveEventRule: invoke('runtime-event-rule-save'), runtimeDeleteEventRule: invoke('runtime-event-rule-delete'), runtimeEmitEvent: invoke('runtime-emit-event'),
     runtimeSaveConnection: invoke('runtime-save-connection'), runtimeConnect: invoke('runtime-connect'),
     runtimeDisconnect: invoke('runtime-disconnect'), runtimeDeleteConnection: invoke('runtime-delete-connection'),
     runtimeListTools: invoke('runtime-list-tools'), runtimeCallTool: invoke('runtime-call-tool'),

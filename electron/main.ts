@@ -33,15 +33,38 @@ import { registerQuickWindow, shutdownQuickWindow } from './quick-window';
 import { registerRuntimeIpc, bootstrapRuntime, shutdownRuntime } from './workbench-runtime';
 import { createShutdownBarrier } from './utils/shutdownBarrier';
 import { registerAgentProtectedPaths } from './utils/agentPathScope';
+import { RendererCrashRecoveryPolicy } from './utils/windowResilience';
+import { cleanupOrphanedTempFilesSync } from './utils/diskSpaceGuard';
 registerRuntimeIpc();
 import './ipc/model-stream';
 import './ipc/export';
 import './ipc/file';
 import './ipc/documents';
+import './ipc/diagnostics';
+import './ipc/workflows';
+import './ipc/investigation';
+import './ipc/dataAnalysis';
+import './ipc/automation';
+import './ipc/meeting';
+import './ipc/customTools';
+import './ipc/teams';
+import './ipc/evaluation';
+import './ipc/research';
+import './ipc/semanticDiff';
+import './ipc/redline';
+import './ipc/runbook';
+import './ipc/reportStudio';
+import './ipc/evidenceRepository';
+import './ipc/runbookPlugins';
+import './ipc/semanticReview';
+import './ipc/matterSecurity';
+import './ipc/rolePacks';
+import './ipc/entitlement';
+import { bootstrapProfessionalPackHost, scheduleProfessionalPackUpdates } from './professionalPackHost';
 import { shutdownImageGeneration } from './ipc/image-gen';
 import './ipc/video-gen';
 import './ipc/web-search';
-import { readPersistParsedSync } from './ipc/persist';
+import { readPersistParsedSync, startupBackupPersist } from './ipc/persist';
 import './ipc/media-library';
 import './ipc/speech-transcribe';
 import './ipc/volc-stream-asr';
@@ -50,6 +73,8 @@ import './ipc/agent-web';
 /** 应用启动器：模块内通过副作用注册 `launch-app` / `get-installed-apps` 两个 IPC 通道，
  *  渲染端（ChatWindow → window.electron.launchApp）依赖之；必须在 createWindow 之前完成注册 */
 import './utils/app-launcher';
+import { registerNotificationIpc, attachNotificationMainWindow } from './ipc/app-notification';
+registerNotificationIpc();
 import {
   attachRemoteGatewayMainWindow,
   bootstrapRemoteGatewayFromDisk,
@@ -131,12 +156,15 @@ function openExternalSafe(raw: string): void {
 function createWindow() {
   const iconPath = path.join(__dirname, '../resources/icon.png');
   const icon = fsSync.existsSync(iconPath) ? iconPath : undefined;
+  const headlessTest = process.env.MYAGENT_TEST_MODE === '1' && process.env.MYAGENT_UI_TESTS_VISIBLE !== '1';
+  if (headlessTest && process.platform === 'darwin') app.dock.hide();
 
   mainWindow = new BrowserWindow({
     width: MAIN_WINDOW_SIZE.width,
     height: MAIN_WINDOW_SIZE.height,
     minWidth: MAIN_WINDOW_SIZE.minWidth,
     ...(icon ? { icon } : {}),
+    ...(headlessTest ? { skipTaskbar: true } : {}),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     title: 'MyAgent - AI助手',
     webPreferences: {
@@ -175,8 +203,12 @@ function createWindow() {
     if (!/^(https?:|about:blank$)/i.test(String(params.src || 'about:blank'))) event.preventDefault();
   });
 
-  /** 避免出现长时间白屏错觉；内容就绪后再显式展示 */
+  /** 避免出现长时间白屏错觉；内容就绪后再显式展示。测试默认保持后台，不激活或抢占焦点。 */
   mainWindow.once('ready-to-show', () => {
+    if (headlessTest) {
+      mainWindow?.webContents.send('window-focus-changed', false);
+      return;
+    }
     mainWindow?.show();
     mainWindow?.focus();
     mainWindow?.webContents.send('window-focus-changed', true);
@@ -243,12 +275,12 @@ async function readMediapipeModel(fileName: string) {
 
 ipcMain.handle('get-gesture-model-data', async () => {
   const r = await readMediapipeModel('gesture_recognizer.task');
-  rootLogger.info('get-gesture-model-data', { ok: r.ok, bytes: r.ok ? r.data.length : 0, error: r.ok ? null : r.error });
+  if (!r.ok) rootLogger.warn('get-gesture-model-data failed', { error: r.error });
   return r;
 });
 ipcMain.handle('get-face-model-data', async () => {
   const r = await readMediapipeModel('face_landmarker.task');
-  rootLogger.info('get-face-model-data', { ok: r.ok, bytes: r.ok ? r.data.length : 0, error: r.ok ? null : r.error });
+  if (!r.ok) rootLogger.warn('get-face-model-data failed', { error: r.error });
   return r;
 });
 
@@ -305,17 +337,6 @@ ipcMain.handle('open-camera-privacy-settings', async () => {
       targetApp,
       error: e instanceof Error ? e.message : String(e),
     };
-  }
-});
-
-/** 渲染端日志转发：fire-and-forget，主进程统一落盘 */
-ipcMain.on('app:log', (_e, payload: { level?: string; msg?: string; fields?: Record<string, unknown> }) => {
-  try {
-    const lvl = (payload?.level === 'debug' || payload?.level === 'warn' || payload?.level === 'error' || payload?.level === 'fatal') ? payload.level : 'info';
-    const fn = rootLogger[lvl];
-    fn.call(rootLogger, String(payload?.msg ?? ''), payload?.fields);
-  } catch {
-    /* ignore */
   }
 });
 
@@ -413,6 +434,8 @@ if (PRIMARY_INSTANCE) {
   });
 
   app.whenReady().then(() => {
+    /** 用户资产保护：启动时滚动备份 persist（保留 3 代），重装/清理工具误删后可恢复 */
+    startupBackupPersist();
     /** 语音/摄像头：放行 media（否则 getUserMedia / Web Speech 不可用）*/
     /** 仅应用自身页面可用麦克风/摄像头；内嵌浏览器 webview 等外部页面共用 defaultSession，须拒绝 */
     const isTrustedMediaRequester = (wc: Electron.WebContents | null, requestingUrl?: string): boolean =>
@@ -499,6 +522,9 @@ if (PRIMARY_INSTANCE) {
     createWindow();
     registerQuickWindow({preloadPath:path.join(__dirname,'preload-quick-window.cjs'),getMainWindow:()=>mainWindow,getLocale:()=>((readPersistParsedSync('setting-storage') as {state?:{locale?:string}}|null)?.state?.locale==='en'?'en':'zh')});
     void bootstrapRuntime().catch(error => console.error('[Runtime]', error));
+    void bootstrapProfessionalPackHost().catch(error => console.error('[ProfessionalPacks]', error));
+    scheduleProfessionalPackUpdates();
+    attachNotificationMainWindow(() => mainWindow);
     attachRemoteGatewayMainWindow(() => mainWindow);
     void bootstrapRemoteGatewayFromDisk().catch((err) => {
       console.error('[RemoteGateway] 启动网关失败:', err);
@@ -537,11 +563,24 @@ if (PRIMARY_INSTANCE) {
     });
   });
 
-  /** 渲染进程崩溃后自动拉起空窗，便于用户从历史恢复（持久化不受影响） */
+  /** 渲染进程崩溃后按滑动窗口限流自动拉起恢复（防止无限重启死循环，持久化不受影响） */
+  const crashRecovery = new RendererCrashRecoveryPolicy({ maxRecoveries: 3, windowMs: 60_000 });
+  cleanupOrphanedTempFilesSync(path.join(app.getPath('userData'), 'persist'));
   app.on('web-contents-created', (_e, wc) => {
     wc.on('render-process-gone', (_evt, details) => {
-      if (details.reason !== 'clean-exit')
-        console.error('[MyAgent] render-process-gone:', details.reason, details.exitCode);
+      const decision = crashRecovery.evaluate(details.reason);
+      if (details.reason !== 'clean-exit') {
+        console.error('[MyAgent] render-process-gone:', details.reason, details.exitCode, decision);
+      }
+      if (decision.shouldRecover) {
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.reload();
+          } else {
+            createWindow();
+          }
+        }, 600);
+      }
     });
   });
 }

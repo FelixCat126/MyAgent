@@ -15,16 +15,18 @@ const PKG_VERSION = '0.0.0'; // 实际值在 bootstrap 时由调用方注入
  * （通过 setRequestId 注入），确保主+渲染日志在同一根时间线。
  */
 function registerLoggingIpc(): void {
-  ipcMain.handle(
+  ipcMain.on(
     'app:log',
     (_e, payload: { level: LogLevel; msg: string; fields?: Record<string, unknown> }) => {
       try {
+        const level = ['debug', 'info', 'warn', 'error', 'fatal'].includes(payload.level) ? payload.level : 'info';
         const reqId = getRequestId();
         const fields: Record<string, unknown> = { ...(payload.fields ?? {}), source: 'renderer' };
         if (reqId) fields.requestId = reqId;
-        rootLogger[payload.level](payload.msg, fields);
-        if (payload.level === 'warn') incCounter('ipc.log.warn');
-        else if (payload.level === 'error') incCounter('ipc.log.error');
+        rootLogger[level](payload.msg, fields);
+        incCounter('ipc.log');
+        if (level === 'warn') incCounter('ipc.log.warn');
+        else if (level === 'error') incCounter('ipc.log.error');
       } catch (e) {
         rootLogger.error('logger IPC failed', { err: String(e) });
       }

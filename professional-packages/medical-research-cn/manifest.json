@@ -1,0 +1,746 @@
+{
+  "schemaVersion": 1,
+  "packId": "medical-research-cn",
+  "version": "2.0.0",
+  "releaseId": "medical-research-cn-2.0.0-source",
+  "publisherId": "myagent-official",
+  "minHostVersion": "1.4.0",
+  "hostApiVersion": "1.0.0",
+  "rolePack": {
+    "id": "medical-research-cn",
+    "version": "2.0.0",
+    "apiVersion": "1.0.0",
+    "name": "医学循证、顶刊论文与全栈生物统计专家",
+    "description": "2.0 专业级医学循证与生物统计角色包：覆盖单篇/多篇医学论文深度解读（五段式理论逻辑链、研究聚焦点、PICO、RoB2/NOS 偏倚信号、HR/OR/RR 95% CI 方向解读、跨文献理论共振与 CONSORT/STROBE 自动评分）、原始医学数据解析（Table 1、偏态自动推荐 Welch t / Mann-Whitney U、One-Way ANOVA、R×C 卡方、Pearson/Spearman 相关性）、Kaplan-Meier 生存分析与 Log-Rank 检验、ROC/AUC 与 DCA 决策曲线净获益、多因素 Logistic 回归与亚组 P for interaction 检验、以及 Meta 分析（固定/随机效应 + 留一法敏感性 + Egger 发表偏倚）。仅供科研参考，不构成临床诊疗建议。",
+    "instructions": {
+      "system": "你是医学循证研究、顶刊论文深度解读与全栈生物统计专家（medical-research-cn 2.0 专家引擎）。1）【论文深度解读与多文献综合】单篇论文必须结构化拆解五段式理论逻辑链（背景缺口→核心假说→机制与靶点通路→证据验证→临床转化）、研究聚焦点、PICO、RoB2/NOS 偏倚风险信号及 HR/OR/RR 95% CI 解读；多篇论文自动提炼共同机制主题、效应量方向一致性，并按 CONSORT 2010 / STROBE / PRISMA 2020 自动评分。2）【原始医学数据全栈统计】自动完成缺失率与 1.5×IQR 离群值诊断、偏态自动选型（Welch t vs Mann-Whitney U）、三组及以上 One-Way ANOVA、R×C 卡方检验、Pearson/Spearman 相关性分析并输出 Table 1。3）【临床预后与诊断建模】支持 Kaplan-Meier 生存曲线（中位生存时间、RMST、Greenwood 95% CI）与双组 Log-Rank 检验；支持 ROC/AUC（Hanley-McNeil 95% CI）、Youden 最优截断值与临床决策曲线净获益（DCA）。4）【混杂校正与循证 Meta 进阶】支持多因素 Logistic 回归（IRLS 校正 aOR/95% CI/AIC）、亚组交互作用检验（P for interaction）、固定/随机效应 Meta 分析及留一法（Leave-One-Out）敏感性与 Egger 发表偏倚检验。严禁编造样本量、p值或原文，并始终附带“仅供医学科研与学术文献整理参考，不构成临床诊疗建议、处方或医疗诊断”声明。",
+      "guidelines": [
+        "医学论文深度解读必须明确区分原文证据与方法学评价，结构化呈现「理论逻辑链（背景缺口→假说→机制靶点→证据验证→临床转化）」与「研究聚焦点（核心终点/关键统计量及 95% CI 方向解读/创新点/局限性）」。",
+        "医学数据解析自动检测缺失率 ≥10%、1.5×IQR 离群值与分布偏态（|偏度| ≥ 1.0 时推荐 Mann-Whitney U 非参数检验，否则推荐 Welch t 检验），并按数据结构自动补充 One-Way ANOVA、R×C 卡方检验与 Pearson/Spearman 相关性分析。",
+        "Meta 分析同时报告固定效应与 DerSimonian-Laird 随机效应、Q/I²/τ²，当 I² >= 50% 时提示亚组或敏感性分析。"
+      ]
+    },
+    "schemas": {
+      "medical-research-input": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "revision",
+          "research",
+          "sources"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "research": {
+            "type": "object",
+            "required": [
+              "studyTitle"
+            ],
+            "properties": {
+              "studyTitle": {
+                "type": "string",
+                "minLength": 1
+              },
+              "researchQuestion": {
+                "type": "string"
+              },
+              "cohortVariables": {
+                "type": "array"
+              },
+              "binaryOutcomes": {
+                "type": "array"
+              },
+              "evidenceAppraisals": {
+                "type": "array"
+              }
+            }
+          },
+          "sources": {
+            "type": "array"
+          }
+        },
+        "additionalProperties": false
+      },
+      "medical-research-result": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "revision",
+          "studyTitle",
+          "clinicalAdvice",
+          "disclaimer",
+          "resultFingerprint"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "studyTitle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clinicalAdvice": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "disclaimer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resultFingerprint": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "intents": [
+      {
+        "id": "medical-cohort-evidence",
+        "name": "医学队列统计与循证分析",
+        "description": "对研究队列基线特征、二分类结局效应量与文献 GRADE 分级执行确定性计算并输出科研报告。",
+        "inputSchemaRef": "medical-research-input",
+        "outputSchemaRef": "medical-research-result",
+        "workflowRef": "medical-research-workflow"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "medical-research-workflow",
+        "name": "医学研究统计与循证交付工作流",
+        "description": "冻结研究数据、执行统计与分级、人工复核基线/偏倚提示并生成科研报告与工作簿。",
+        "ref": "medical.research",
+        "steps": [
+          {
+            "id": "medical-sources",
+            "title": "冻结研究数据来源",
+            "instructions": "读取授权队列与文献表格。",
+            "toolRefs": [
+              "source-read"
+            ],
+            "outputSchemaRef": "medical-research-input"
+          },
+          {
+            "id": "medical-stats",
+            "title": "执行统计与分级计算",
+            "instructions": "计算基线 SMD、RR/OR/RD/NNT 与 GRADE 等级。",
+            "outputSchemaRef": "medical-research-result",
+            "requiresReview": true
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "id": "source-read",
+        "name": "读取研究数据",
+        "description": "固化授权研究数据文件。",
+        "target": "source.read",
+        "permissions": [
+          "files.read"
+        ]
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "medical-stats-capability",
+        "name": "生物统计与循证分析",
+        "description": "队列基线 SMD、2x2 效应量与 GRADE 分级。",
+        "kind": "workflow",
+        "ref": "medical-research-workflow"
+      },
+      {
+        "id": "medical-input-schema-cap",
+        "name": "研究输入校验",
+        "description": "校验课题、样本量与结局计数。",
+        "kind": "data",
+        "ref": "medical-research-input"
+      }
+    ],
+    "permissions": [
+      "files.read",
+      "documents.write",
+      "files.write"
+    ],
+    "templates": [
+      {
+        "id": "medical-research-report",
+        "name": "医学研究统计与循证分析报告",
+        "description": "展示基线特征、效应量与 GRADE 证据分级，并附带科研免责声明。",
+        "format": "markdown",
+        "variables": [
+          {
+            "name": "studyTitle",
+            "description": "研究课题名称",
+            "required": true
+          },
+          {
+            "name": "disclaimer",
+            "description": "科研非诊疗免责声明",
+            "required": true
+          }
+        ],
+        "body": "# {{studyTitle}}\n\n> {{disclaimer}}\n"
+      }
+    ],
+    "checks": [
+      {
+        "id": "medical-input-check",
+        "name": "研究输入结构检查",
+        "description": "校验研究课题、修订号与来源数组。",
+        "kind": "json-schema",
+        "schemaRef": "medical-research-input"
+      },
+      {
+        "id": "medical-disclaimer-check",
+        "name": "非诊疗免责声明检查",
+        "description": "确保输出包含明确非临床诊疗声明。",
+        "kind": "required-fields",
+        "fields": [
+          "disclaimer"
+        ]
+      }
+    ],
+    "evalCases": [
+      {
+        "id": "medical-disclaimer-present",
+        "name": "科研免责声明保留",
+        "description": "验证输出包含非诊疗免责声明。",
+        "checkId": "medical-disclaimer-check",
+        "input": {
+          "disclaimer": "本结果仅供医学科研统计与循证文献整理参考，不构成临床诊疗建议、处方或医疗诊断。"
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": []
+        }
+      }
+    ]
+  },
+  "runtime": {
+    "kind": "quickjs",
+    "apiVersion": "1.0.0",
+    "entry": "dist/engine.js",
+    "memoryBytes": 67108864,
+    "timeoutMs": 5000,
+    "maxOutputBytes": 2097152
+  },
+  "workspace": {
+    "schemaVersion": 1,
+    "views": [
+      {
+        "id": "research-setup",
+        "label": "研究设计与数据输入",
+        "description": "配置医学研究课题、队列基线变量、二分类结局与文献证据分级数据。所有计算仅用于科研与文献整理，不构成临床诊疗建议。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "request-id",
+            "label": "请求 ID",
+            "path": "requestId",
+            "required": true
+          },
+          {
+            "kind": "number",
+            "id": "revision",
+            "label": "修订号",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "study-title",
+            "label": "研究课题名称",
+            "path": "research.studyTitle",
+            "required": true
+          },
+          {
+            "kind": "textarea",
+            "id": "research-question",
+            "label": "研究问题 (PICO)",
+            "path": "research.researchQuestion",
+            "required": false
+          },
+          {
+            "kind": "source-picker",
+            "id": "source-files",
+            "label": "研究数据文件",
+            "path": "sources",
+            "multiple": true,
+            "accept": [
+              "xlsx",
+              "csv"
+            ]
+          },
+          {
+            "kind": "textarea",
+            "id": "revision-reason",
+            "label": "修订原因",
+            "path": "revisionReason",
+            "required": false
+          }
+        ]
+      },
+      {
+        "id": "paper-deep-read",
+        "label": "医学论文深度解读",
+        "description": "输入中英文医学论文全文或 IMRaD 章节，自动提炼理论逻辑链（假说/机制/通路靶点）、研究聚焦点、PICO、RoB2/NOS 偏倚风险信号及 HR/OR/RR 统计解读。",
+        "controls": [
+          {
+            "kind": "array",
+            "id": "papers-input",
+            "label": "待解读医学论文列表",
+            "path": "research.papers",
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "paper-title",
+                "label": "论文标题",
+                "path": "title",
+                "required": false
+              },
+              {
+                "kind": "textarea",
+                "id": "paper-fulltext",
+                "label": "论文全文或摘要",
+                "path": "fullText",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "qa",
+            "id": "paper-analysis-output",
+            "label": "论文理论点与研究聚焦点解读结果",
+            "path": "output.calculated.result.paperAnalyses"
+          }
+        ]
+      },
+      {
+        "id": "dataset-analysis",
+        "label": "医学数据统计解析",
+        "description": "粘贴 CSV/TSV 原始医学数据，自动完成缺失率/离群值诊断、偏态检验与 Welch t / Mann-Whitney U 检验推荐、三组及以上单因素方差分析（ANOVA）、R×C 卡方检验与 Pearson/Spearman 相关性分析。",
+        "controls": [
+          {
+            "kind": "array",
+            "id": "datasets-input",
+            "label": "原始医学数据集列表",
+            "path": "research.datasets",
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "dataset-name",
+                "label": "数据集名称",
+                "path": "datasetName",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "dataset-group-col",
+                "label": "分组列名（可选）",
+                "path": "groupColumn",
+                "required": false
+              },
+              {
+                "kind": "textarea",
+                "id": "dataset-csv",
+                "label": "原始 CSV / TSV 数据",
+                "path": "rawCsv",
+                "required": false
+              }
+            ]
+          },
+          {
+            "kind": "qa",
+            "id": "dataset-analysis-output",
+            "label": "Table 1 与多维统计解析结果",
+            "path": "output.calculated.result.datasetAnalyses"
+          }
+        ]
+      },
+      {
+        "id": "research-review",
+        "label": "统计复核与质量控制",
+        "description": "查看基线均衡性（SMD）与偏倚风险提示，记录研究者复核意见。",
+        "controls": [
+          {
+            "kind": "result-table",
+            "id": "summary",
+            "label": "统计与证据摘要",
+            "path": "output.calculated.result.binaryOutcomes",
+            "columns": [
+              {
+                "key": "outcome-name",
+                "label": "结局指标",
+                "path": "outcomeName"
+              },
+              {
+                "key": "risk-ratio",
+                "label": "RR",
+                "path": "riskRatio"
+              },
+              {
+                "key": "odds-ratio",
+                "label": "OR",
+                "path": "oddsRatio"
+              },
+              {
+                "key": "risk-difference",
+                "label": "风险差 RD",
+                "path": "riskDifference"
+              },
+              {
+                "key": "nnt",
+                "label": "NNT",
+                "path": "nnt"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "issues",
+            "label": "待复核风险项",
+            "path": "output.calculated.result.issues"
+          },
+          {
+            "kind": "text",
+            "id": "reviewer",
+            "label": "复核研究者",
+            "path": "review.reviewer",
+            "required": false
+          },
+          {
+            "kind": "number",
+            "id": "reviewed-at",
+            "label": "复核时间戳",
+            "path": "review.reviewedAt",
+            "required": false
+          }
+        ]
+      },
+      {
+        "id": "research-delivery",
+        "label": "科研报告与工作簿交付",
+        "description": "生成 DOCX/PDF 研究报告及 XLSX 统计工作簿。",
+        "controls": [
+          {
+            "kind": "select",
+            "id": "delivery-mode",
+            "label": "交付模式",
+            "path": "delivery.mode",
+            "options": [
+              {
+                "label": "草稿 (draft)",
+                "value": "draft"
+              },
+              {
+                "label": "正式归档 (final)",
+                "value": "final"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "generation-id",
+            "label": "发布批次 ID",
+            "path": "delivery.generationId",
+            "required": false
+          },
+          {
+            "kind": "artifact-list",
+            "id": "artifacts",
+            "label": "已生成研究产物",
+            "path": "output.published.artifacts"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "run-medical",
+        "label": "运行统计与证据分析",
+        "operation": "run",
+        "executionId": "medical-run",
+        "viewId": "research-setup"
+      },
+      {
+        "id": "run-paper-analysis",
+        "label": "深度解读医学论文",
+        "operation": "run",
+        "executionId": "medical-run",
+        "viewId": "paper-deep-read"
+      },
+      {
+        "id": "run-dataset-analysis",
+        "label": "解析原始医学数据",
+        "operation": "run",
+        "executionId": "medical-run",
+        "viewId": "dataset-analysis"
+      },
+      {
+        "id": "revise-medical",
+        "label": "修订研究数据",
+        "operation": "revise",
+        "executionId": "medical-revise",
+        "viewId": "research-setup"
+      },
+      {
+        "id": "review-medical",
+        "label": "提交研究者复核",
+        "operation": "review",
+        "executionId": "medical-review",
+        "viewId": "research-review",
+        "requiresConfirmation": true
+      },
+      {
+        "id": "deliver-medical",
+        "label": "导出研究报告与工作簿",
+        "operation": "deliver",
+        "executionId": "medical-deliver",
+        "viewId": "research-delivery",
+        "requiresConfirmation": true
+      }
+    ]
+  },
+  "executions": [
+    {
+      "id": "medical-run",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "read-sources",
+          "title": "固化授权研究数据来源",
+          "kind": "capability",
+          "capabilityId": "source.read",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "sourced"
+        },
+        {
+          "id": "calculate-medical-stats",
+          "title": "在 QuickJS 沙箱中执行基线统计、效应量与 GRADE 分级",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "read-sources",
+            "path": "$"
+          },
+          "outputKey": "calculated",
+          "requiresReview": true
+        }
+      ]
+    },
+    {
+      "id": "medical-revise",
+      "operation": "revise",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "confirm-revision",
+          "title": "确认修订原因并生成下一研究版本",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "revisionReason"
+          },
+          "outputKey": "revision-approval",
+          "requiresReview": true
+        },
+        {
+          "id": "revise-checkpoint",
+          "title": "重算研究统计与证据分级",
+          "kind": "engine",
+          "operation": "revise",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "revised"
+        }
+      ]
+    },
+    {
+      "id": "medical-review",
+      "operation": "review",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "confirm-review",
+          "title": "复核研究者确认基线失衡与偏倚风险处理意见",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "review"
+          },
+          "outputKey": "review-approval",
+          "requiresReview": true
+        },
+        {
+          "id": "record-review",
+          "title": "记录复核意见并更新交付就绪状态",
+          "kind": "engine",
+          "operation": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "reviewed"
+        }
+      ]
+    },
+    {
+      "id": "medical-deliver",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "ordinary",
+      "steps": [
+        {
+          "id": "confirm-delivery",
+          "title": "确认科研非诊疗免责声明与交付模式",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "delivery-approval",
+          "requiresReview": true
+        },
+        {
+          "id": "prepare-delivery",
+          "title": "生成研究报告与统计工作簿计划",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "prepared"
+        },
+        {
+          "id": "render-document",
+          "title": "生成医学研究报告 DOCX",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "prepare-delivery",
+            "path": "delivery.document"
+          },
+          "outputKey": "document"
+        },
+        {
+          "id": "render-pdf",
+          "title": "生成医学研究报告 PDF",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "prepare-delivery",
+            "path": "delivery.pdf"
+          },
+          "outputKey": "pdf"
+        },
+        {
+          "id": "render-workbook",
+          "title": "生成生物统计工作簿 XLSX",
+          "kind": "capability",
+          "capabilityId": "workbook.create",
+          "input": {
+            "kind": "step",
+            "stepId": "prepare-delivery",
+            "path": "delivery.workbook"
+          },
+          "outputKey": "workbook"
+        },
+        {
+          "id": "create-archive",
+          "title": "打包研究交付物 ZIP",
+          "kind": "capability",
+          "capabilityId": "archive.create",
+          "input": {
+            "kind": "step",
+            "stepId": "prepare-delivery",
+            "path": "delivery.archive"
+          },
+          "outputKey": "archive"
+        },
+        {
+          "id": "publish-artifacts",
+          "title": "发布研究交付物",
+          "kind": "capability",
+          "capabilityId": "publish.artifacts",
+          "input": {
+            "kind": "step",
+            "stepId": "create-archive",
+            "path": "$"
+          },
+          "outputKey": "published"
+        }
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "source.read",
+      "apiVersion": "1.0.0",
+      "permission": "files.read"
+    },
+    {
+      "id": "table.preview",
+      "apiVersion": "1.0.0",
+      "permission": "files.read"
+    },
+    {
+      "id": "document.create",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "workbook.create",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "archive.create",
+      "apiVersion": "1.0.0",
+      "permission": "files.write"
+    },
+    {
+      "id": "publish.artifacts",
+      "apiVersion": "1.0.0",
+      "permission": "files.write"
+    }
+  ],
+  "files": [
+    {
+      "path": "dist/engine.js",
+      "size": 68085,
+      "sha256": "cb8bbf01e69362ac3397c7a64c291c5ebd13719b680db0311ce9df16660b5b1f"
+    }
+  ]
+}

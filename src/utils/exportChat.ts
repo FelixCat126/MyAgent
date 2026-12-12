@@ -17,6 +17,14 @@ export function sessionToMarkdown(session: ChatSession): string {
       lines.push('*思考过程*', '', '```text', reasoning, '```', '');
     }
     lines.push(m.content, '');
+    if (m.knowledge?.sources.length) {
+      lines.push('**资料来源**', '');
+      for (const source of m.knowledge.sources) {
+        const cited = m.knowledge.citedRefs.includes(source.ref) ? '已引用' : '未引用';
+        lines.push(`- [${source.ref}] \`${source.path}\`（${cited}）`);
+      }
+      lines.push('');
+    }
   }
   return lines.join('\n');
 }
@@ -30,9 +38,12 @@ export function sessionToHtml(session: ChatSession): string {
         m.role === 'assistant' && reasoning
           ? `<aside class="r"><strong>思考过程</strong><pre>${escapeHtml(reasoning)}</pre></aside>`
           : '';
+      const knowledgeBlock = m.knowledge?.sources.length
+        ? `<aside class="k"><strong>资料来源</strong><ul>${m.knowledge.sources.map((source) => `<li>[${escapeHtml(source.ref)}] ${escapeHtml(source.path)}${m.knowledge?.citedRefs.includes(source.ref) ? '（已引用）' : '（未引用）'}</li>`).join('')}</ul></aside>`
+        : '';
       return `<section class="m"><h3>${who}</h3>${reasoningBlock}<pre>${escapeHtml(
         m.content
-      )}</pre></section>`;
+      )}</pre>${knowledgeBlock}</section>`;
     })
     .join('\n');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${escapeHtml(

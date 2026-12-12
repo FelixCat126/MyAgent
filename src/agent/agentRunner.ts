@@ -1,4 +1,5 @@
 import { executeDurableToolBatch } from './tools/durableTools';
+import { createAgentLoopGuard } from './loopGuard';
 import { sessionTask, saveSessionCheckpoint } from '../features/runtime/taskBridge';
 import { availableNativeTools, nativeCallToAgentCall, setMcpToolDescriptions } from './toolRegistry';
 import { resolveSessionProjectContext } from '../features/personal/context';
@@ -639,6 +640,7 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
     setMcpToolDescriptions(descriptions.join('\n'));
     if(descriptions.length)messages.unshift({id:'mcp-tools',role:'system',content:'可用外部工具：\n'+descriptions.join('\n')+'\n使用 mcp_call 原生工具，或输出 {myagent_tool:"mcp_call",connectionId,name,args}。数据计算用 {myagent_tool:"data_calculate",path,sheet,steps,chart}。工具声明并不授权写入，应用会请求单次批准。',timestamp:Date.now(),model:'agent-capability'});
   }
+  const loopGuard = createAgentLoopGuard();
   for (let round = 0; round < MAX_AGENT_ROUNDS; round++) {
     assertAgentNotCancelled(args.shouldCancel);
     const response = await callModelAgentRound(messages, args.model, args.locale, {
@@ -796,8 +798,28 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
     messages = [...messages, assistantMsg];
 
     assertAgentNotCancelled(args.shouldCancel);
+    const guardBlocks = toolCalls
+      .map((t) => ({ tool: t.tool, decision: loopGuard.checkBeforeCall(t.tool, toolCallSignature(t)) }))
+      .filter((x) => !x.decision.allowed);
+    if (guardBlocks.length > 0 && guardBlocks.some((b) => b.decision.reason === 'circuit-open' || b.decision.reason === 'oscillation-loop')) {
+      const guidance = guardBlocks.map((b) => b.decision.guidance).filter(Boolean).join('\n');
+      messages = [
+        ...messages,
+        {
+          id: `agent-loop-guard-${Date.now()}-${round}`,
+          role: 'system',
+          content: guidance || '检测到工具调用异常循环或连续失败，已熔断，请直接基于现有信息作答。',
+          timestamp: Date.now(),
+          model: 'agent-capability',
+        },
+      ];
+      continue;
+    }
     const { resultText, exportFiles, attachFiles, skippedDuplicate, outcomes } =
       await executeDurableToolBatch(args.chatSessionId,toolCalls,toolCtx,embed,executedTools);
+    toolCalls.forEach((t, idx) => {
+      loopGuard.recordOutcome(t.tool, toolCallSignature(t), !outcomes?.[idx]?.isError);
+    });
     assertAgentNotCancelled(args.shouldCancel);
     if (toolCalls.some((t) => t.tool === 'local_read' || t.tool === 'web_read')) {
       didReadSource = true;

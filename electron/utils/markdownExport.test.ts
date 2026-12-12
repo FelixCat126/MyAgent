@@ -32,6 +32,12 @@ describe('document rendering', () => {
     expect(xml).not.toContain('**收入**'); expect(xml).toContain('Title');
     expect(strFromU8(zip['word/footer1.xml'])).toContain('PAGE');
   });
+  it('supports an explicit professional footer without changing the default', async () => {
+    const zip = unzipSync(await plainMarkdownToDocxBuffer('# 律师工作稿', { footerText: '承办律师复核' }));
+    const footer = strFromU8(zip['word/footer1.xml']);
+    expect(footer).toContain('承办律师复核');
+    expect(footer).toContain('PAGE');
+  });
   it('PDF HTML preserves formatting and prevents active content or remote resources', () => {
     const html = markdownToHtml(md + '\n\n<script>alert(1)</script>\n\n[bad](javascript:alert)');
     expect(html).toContain('<strong>收入</strong>'); expect(html).toContain('<thead>');

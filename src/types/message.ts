@@ -19,6 +19,8 @@ export interface Message {
     sourceContent?: string;
     error?: string;
   };
+  /** 本轮实际注入的知识来源与回答级引文覆盖；旧消息无此字段时保持原展示。 */
+  knowledge?: import('./knowledge').MessageKnowledge;
   /** 生图进行时供远端快照展示占位格；不写盘（见 chatStore.partialize） */
   imageGenProgress?: { current: number; total: number };
   /**
@@ -29,6 +31,15 @@ export interface Message {
     kind?: 'context-summary';
     taskError?: string;
     runtimeTaskId?: string;
+    professionalPack?: { packId: string; taskId: string; status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted'; currentStep?: string };
+    legalIntake?: import('../features/legalIntake/types').LegalIntakeMessageMeta;
+    promptTemplate?: {
+      templateId: string;
+      modelId?: string;
+      knowledgeMode?: 'off' | 'workspace' | 'vector';
+      knowledgeRootPath?: string;
+      outputFormat?: 'markdown' | 'text' | 'json';
+    };
   };
   files?: FileInfo[];
   timestamp: number;
@@ -67,12 +78,16 @@ export interface ImageGenerationParams {
   /** Relative strength for SD image edits. */
   editStrength?: number;
   modelId?: string;
+  /** 用于任务中心的逐张估算费用；不进入厂商请求体。 */
+  pricing?: ModelConfig['pricing'];
   /** 必须由渲染进程传入：主进程无法读取 zustand 持久化（localStorage）里的模型列表 */
   imageGeneratorConfig?: ModelConfig['imageGeneratorConfig'];
   outputDir?: string;
   outputFormat?: string;
   modelPath?: string;
   modelFile?: string;
+  /** 队列优先级：数值越大越先执行；同一厂商仍保持串行提交。 */
+  priority?: number;
   /** 当前 prompt 是本轮用户输入的隔离生图任务，不应套用历史生图提示。 */
   isolatedPrompt?: boolean;
   /** 渲染进程内部用于逐张图片增量回传的请求标识。 */

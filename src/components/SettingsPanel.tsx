@@ -6,6 +6,9 @@ import { AppSection } from './settings/AppSection';
 import { useI18n } from '../hooks/useI18n';
 import { useSystemTtsAvailable } from '@/hooks/useSystemTtsAvailable';
 import { useMediaInputAvailability } from '@/hooks/useMediaInputAvailability';
+import { ConfigSection } from './settings/ConfigSection';
+import { EntitlementCenter } from '../features/entitlement/EntitlementCenter';
+import { FiActivity } from 'react-icons/fi';
 
 /**
  * 设置面板：仅负责跨域共享的硬件可用性检测 + 媒体守卫 useEffect，
@@ -17,7 +20,7 @@ import { useMediaInputAvailability } from '@/hooks/useMediaInputAvailability';
  *  - 媒体守卫 useEffect（硬件缺失时强制关闭对应开关）保留在本组件，因为它跨多个 store 字段，
  *    且依赖父组件挂载的探测 hook 结果
  */
-const SettingsPanel: React.FC = () => {
+const SettingsPanel: React.FC<{ openSection?: string }> = ({ openSection = '' }) => {
   const { t, locale } = useI18n();
   const systemTtsAvailable = useSystemTtsAvailable(locale);
   const {
@@ -66,20 +69,33 @@ const SettingsPanel: React.FC = () => {
   ]);
 
   const cardShell =
-    'mx-3 rounded-xl border border-stone-300/45 bg-white/88 shadow-sm dark:border-white/10 dark:bg-slate-900/55 dark:shadow-none';
+    'min-w-0 rounded-xl bg-stone-50/80 dark:bg-slate-800/25';
 
   return (
-    <div className="flex h-full flex-col bg-stone-100/95 backdrop-blur-xl dark:bg-darkChrome/80">
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden space-y-3 py-3 scrollbar-hide" data-gesture-scroll-target="settings">
-        <ModelSettingsHub cardShell={cardShell} systemTtsAvailable={systemTtsAvailable} microphoneMissing={microphoneMissing} />
+    <div className="flex h-full flex-col bg-stone-100/95 text-stone-800 backdrop-blur-xl dark:bg-darkChrome/80 dark:text-slate-200">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-5 scrollbar-hide" data-gesture-scroll-target="settings">
+        <ConfigSection id="models" title={locale === 'en' ? 'Models & services' : '模型与服务连接'} description={locale === 'en' ? 'Model providers, chat, image and video settings.' : '对话、图片、视频模型及服务连接，按需展开配置。'} defaultOpen={openSection === 'models'} requestOpen={openSection === 'models'}>
+          <ModelSettingsHub cardShell={cardShell} systemTtsAvailable={systemTtsAvailable} microphoneMissing={microphoneMissing} />
+        </ConfigSection>
 
-        <KnowledgeSection cardShell={cardShell} t={t} />
+        <ConfigSection id="lawyer" title={locale === 'en' ? 'Professional capabilities' : '职业能力'} description={locale === 'en' ? 'Enable capability packs as needed. General chat and local work remain available.' : '按需启停职业能力组件；通用对话、知识库和任务始终可用。'} requestOpen={openSection === 'lawyer'}>
+          <EntitlementCenter />
+        </ConfigSection>
 
-        <AppSection
-          cameraMissing={cameraMissing}
-          cardShell={cardShell}
-          t={t}
-        />
+        <ConfigSection id="knowledge" title={locale === 'en' ? 'Knowledge & local data' : '知识库与本地数据'} requestOpen={openSection === 'knowledge'}>
+          <KnowledgeSection cardShell={cardShell} t={t} />
+        </ConfigSection>
+
+        <ConfigSection id="app" title={locale === 'en' ? 'App & privacy' : '应用与隐私'} requestOpen={openSection === 'app'}>
+          <AppSection cameraMissing={cameraMissing} cardShell={cardShell} t={t} />
+        </ConfigSection>
+
+        <ConfigSection id="advanced" title={locale === 'en' ? 'Advanced & diagnostics' : '高级与诊断'} requestOpen={openSection === 'advanced'}>
+          <section className={`${cardShell} flex flex-wrap items-center justify-between gap-4 p-4`}>
+            <div><h2 className="text-sm font-semibold text-stone-800 dark:text-white">{locale === 'en' ? 'Diagnostics center' : '诊断中心'}</h2><p className="mt-1 text-xs text-stone-500 dark:text-slate-400">{locale === 'en' ? 'Health checks, model diagnostics and a redacted support ZIP.' : '健康检查、逐模型诊断与脱敏支持包。'}</p></div>
+            <button type="button" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-primary-500/30 px-3 py-2 text-xs text-primary-700 hover:bg-primary-50 dark:text-primary-300 dark:hover:bg-primary-950/40" onClick={() => window.dispatchEvent(new CustomEvent('myagent-open-diagnostics'))}><FiActivity />{locale === 'en' ? 'Open' : '打开'}</button>
+          </section>
+        </ConfigSection>
       </div>
     </div>
   );

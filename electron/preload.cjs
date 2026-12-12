@@ -75,6 +75,9 @@ const api = {
     const think = (_e, t, id) => {
       if (id === streamId && handlers.onThinkingDelta) handlers.onThinkingDelta(t);
     };
+    const meta = (_e, payload) => {
+      if (payload && payload.streamId === streamId && handlers.onModelMeta) handlers.onModelMeta(payload);
+    };
     const err = (_e, m, id) => {
       if (id !== streamId || ended) return;
       try { handlers.onError(m); } finally { finish(); }
@@ -86,6 +89,7 @@ const api = {
       ended = true;
       ipcRenderer.removeListener('model-stream-delta', d);
       ipcRenderer.removeListener('model-stream-thinking-delta', think);
+      ipcRenderer.removeListener('model-stream-meta', meta);
       ipcRenderer.removeListener('model-stream-error', err);
       ipcRenderer.removeListener('model-stream-end', end);
     };
@@ -99,6 +103,7 @@ const api = {
     };
     ipcRenderer.on('model-stream-delta', d);
     ipcRenderer.on('model-stream-thinking-delta', think);
+    ipcRenderer.on('model-stream-meta', meta);
     ipcRenderer.on('model-stream-error', err);
     ipcRenderer.on('model-stream-end', end);
     ipcRenderer.send('model-stream-start', {
@@ -107,13 +112,17 @@ const api = {
       streamId,
       locale: handlers.locale || 'zh',
       ...(typeof handlers.temperature === 'number' ? { temperature: handlers.temperature } : {}),
+      ...(handlers.requestId ? { requestId: handlers.requestId } : {}),
+      ...(handlers.taskId ? { taskId: handlers.taskId } : {}),
+      ...(handlers.kind ? { kind: handlers.kind } : {}),
+      ...(handlers.fallbackModels?.length ? { fallbackModels: handlers.fallbackModels } : {}),
     });
-    return () => {
-      ipcRenderer.send('model-stream-abort', streamId);
+    return (reason) => {
+      ipcRenderer.send('model-stream-abort', streamId, reason);
     };
   },
-  /** 不带参数：中止本窗口全部模型流 */
-  closeModelStream: () => ipcRenderer.send('model-stream-abort'),
+  /** 不带 streamId：中止本窗口全部模型流；reason 仅用于诊断取消来源 */
+  closeModelStream: (reason) => ipcRenderer.send('model-stream-abort', undefined, reason),
   cancelImageGeneration: (requestId) => ipcRenderer.send('image-generation-cancel', requestId),
   generateImage: (params, handlers) => {
     const requestId =
@@ -170,6 +179,14 @@ const api = {
   readVideoAsDataUrl: (filePath) => ipcRenderer.invoke('api:read-video', filePath),
   cancelVideo: (taskId) => ipcRenderer.invoke('api:cancel-video', taskId),
   getLocalFileSize: (filePath) => ipcRenderer.invoke('app:get-local-file-size', filePath),
+  chatTestConnection: (arg) => ipcRenderer.invoke('chat:test-connection', arg),
+  chatListModels: (arg) => ipcRenderer.invoke('chat:list-models', arg),
+  appNotify: (arg) => ipcRenderer.invoke('app:notify', arg),
+  onNotificationNavigate: (func) => {
+    const handler = (_e, payload) => func(payload);
+    ipcRenderer.on('notification-navigate', handler);
+    return () => ipcRenderer.removeListener('notification-navigate', handler);
+  },
   onWindowFocusChanged: (func) => {
     const handler = (_event, focused) => func(Boolean(focused));
     ipcRenderer.on('window-focus-changed', handler);
@@ -206,6 +223,103 @@ const INVOKE_CHANNELS = {
   agentWebSaveRemoteImage: 'agent-web-save-remote-image',
   knowledgeIndexWorkspace: 'knowledge-index-workspace',
   knowledgeSearch: 'knowledge-search',
+  knowledgeOpenSource: 'knowledge-open-source',
+  knowledgeLocateSource: 'knowledge-locate-source',
+  getModelExecutions: 'model-execution-list',
+  clearModelExecutions: 'model-execution-clear',
+  exportDiagnosticsSupport: 'diagnostics:export-support',
+  startWorkflow: 'workflow:start',
+  investigationRun: 'investigation:run',
+  analysisChoose: 'analysis:choose',
+  analysisInspect: 'analysis:inspect',
+  analysisRun: 'analysis:run',
+  analysisExport: 'analysis:export',
+  automationChooseRoot: 'automation:choose-root',
+  automationPlan: 'automation:plan',
+  automationExecute: 'automation:execute',
+  automationUndo: 'automation:undo',
+  automationList: 'automation:list',
+  meetingChooseAudio: 'meeting:choose-audio',
+  meetingTranscribe: 'meeting:transcribe',
+  customToolsValidate: 'custom-tools:validate',
+  customToolsInstall: 'custom-tools:install',
+  customToolsList: 'custom-tools:list',
+  customToolsSetEnabled: 'custom-tools:set-enabled',
+  customToolsDelete: 'custom-tools:delete',
+  customToolsExecute: 'custom-tools:execute',
+  teamRun: 'team:run',
+  evaluationRun: 'evaluation:run',
+  researchRun: 'research:run',
+  rolePacksList: 'rolePacks:list',
+  rolePacksInstall: 'rolePacks:install',
+  rolePacksListVersions: 'rolePacks:list-versions',
+  rolePacksTest: 'rolePacks:test',
+  rolePacksRollback: 'rolePacks:rollback',
+  professionalPackCatalog: 'professional-packs:catalog',
+  professionalPackStates: 'professional-packs:states',
+  professionalPackInstall: 'professional-packs:install',
+  professionalPackUpdate: 'professional-packs:update',
+  professionalPackApproveUpdate: 'professional-packs:approve-update',
+  professionalPackRollback: 'professional-packs:rollback',
+  professionalPackSetPinned: 'professional-packs:set-pinned',
+  professionalPackActive: 'professional-packs:active',
+  professionalPackDetails: 'professional-packs:details',
+  professionalPackChooseSources: 'professional-packs:choose-sources',
+  professionalPackGrantSources: 'professional-packs:grant-sources',
+  professionalPackDiscoverWorkbooks: 'professional-packs:discover-workbooks',
+  professionalPackDraftGet: 'professional-packs:draft-get',
+  professionalPackDraftSave: 'professional-packs:draft-save',
+  professionalPackDraftClear: 'professional-packs:draft-clear',
+  professionalPackRun: 'professional-packs:run',
+  professionalPackReview: 'professional-packs:review',
+  entitlementGet: 'entitlement:get',
+  entitlementGetMany: 'entitlement:get-many',
+  entitlementDeviceId: 'entitlement:device-id',
+  entitlementActivate: 'entitlement:activate',
+  entitlementRefresh: 'entitlement:refresh',
+  entitlementClear: 'entitlement:clear',
+  entitlementAuthorizeRolePack: 'entitlement:authorize-role-pack',
+  entitlementPortal: 'entitlement:portal',
+  entitlementMode: 'entitlement:mode',
+  semanticDiffChoose: 'semantic-diff:choose',
+  semanticDiffCompare: 'semantic-diff:compare',
+  semanticDiffCancel: 'semantic-diff:cancel',
+  redlineChoose: 'redline:choose',
+  redlineRun: 'redline:run',
+  redlineExportDocx: 'redline:export-docx',
+  runbookRun: 'runbook:run',
+  reportStudioExportDocx: 'reportStudio:export-docx',
+  reportStudioExportPdf: 'reportStudio:export-pdf',
+  evidenceRepositoryList: 'evidence-repository:list',
+  evidenceRepositoryRegister: 'evidence-repository:register',
+  evidenceRepositorySearch: 'evidence-repository:search',
+  evidenceRepositoryStats: 'evidence-repository:stats',
+  evidenceRepositoryArchive: 'evidence-repository:archive',
+  evidenceRepositoryPreviewCleanup: 'evidence-repository:preview-cleanup',
+  evidenceRepositoryCleanup: 'evidence-repository:cleanup',
+  evidenceRepositoryUndoCleanup: 'evidence-repository:undo',
+  evidenceRepositoryExport: 'evidence-repository:export',
+  evidenceRepositoryImportRuntime: 'evidence-repository:import-runtime',
+  evidenceRepositoryImportResearch: 'evidence-repository:import-research',
+  evidenceRepositoryImportEvidenceBundle: 'evidence-repository:import-bundle',
+  runbookPluginsRegister: 'runbookPlugins:register',
+  runbookPluginsList: 'runbookPlugins:list',
+  runbookPluginsSetEnabled: 'runbookPlugins:set-enabled',
+  runbookPluginsTest: 'runbookPlugins:test',
+  runbookPluginsExecute: 'runbookPlugins:execute',
+  semanticReviewRun: 'semantic-review:run',
+  semanticReviewGet: 'semantic-review:get',
+  semanticReviewDecide: 'semantic-review:decide',
+  semanticReviewExport: 'semantic-review:export',
+  matterSecurityGetStatus: 'matter-security:status',
+  matterSecurityGetContents: 'matter-security:contents',
+  matterSecuritySetProtection: 'matter-security:set-protection',
+  matterSecurityRemoveProtection: 'matter-security:remove-protection',
+  matterSecurityLock: 'matter-security:lock',
+  matterSecurityUnlock: 'matter-security:unlock',
+  matterSecurityExport: 'matter-security:export',
+  matterSecurityPreviewImport: 'matter-security:preview-import',
+  matterSecurityMergeImport: 'matter-security:merge-import',
   knowledgeGetIndexStatus: 'knowledge-index-status',
   persistRemove: 'persist-state-remove',
   persistClearAll: 'persist-state-clear-all',
@@ -231,6 +345,12 @@ for (const [method, channel] of Object.entries(INVOKE_CHANNELS)) {
 }
 
 Object.assign(api, require('./preload-runtime.cjs').createRuntimeApi(ipcRenderer), require('./preload-voice-quick.cjs').createVoiceQuickApi(ipcRenderer), require('./preload-media.cjs').createMediaWorkbenchApi(ipcRenderer), require('./preload-documents.cjs').createDocumentWorkbenchApi(ipcRenderer), {
+  professionalPackImportLocal: () => ipcRenderer.invoke('professional-packs:import-local'),
+  onProfessionalPackChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('professional-packs:changed', listener);
+    return () => ipcRenderer.removeListener('professional-packs:changed', listener);
+  },
   discoverServiceModels: (config) => ipcRenderer.invoke('model-service:discover', config),
   diagnoseModel: (config, checks) => ipcRenderer.invoke('model-service:diagnose', config, checks),
   callAgentModel: (arg) => ipcRenderer.invoke('model-service:agent', arg),

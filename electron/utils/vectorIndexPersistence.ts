@@ -7,6 +7,7 @@ import { realpathSync } from 'node:fs';
 import { rankByCosine } from '../../src/utils/vectorMath';
 import { selectChunkIndicesByRelevance } from '../../src/utils/ragRelevance';
 import { fetchQueryEmbedding, type EmbeddingProviderKey } from './embeddingClient';
+import type { KnowledgeSource } from '../../src/types/knowledge';
 
 export type VectorChunkV1 = {
   id: string;
@@ -121,7 +122,9 @@ export async function searchIndex(args: {
   ok: boolean;
   text?: string;
   error?: string;
-  meta?: { chunkCount: number; usedChunks: number };
+  root?: string;
+  hits?: KnowledgeSource[];
+  meta?: { chunkCount: number; usedChunks: number; retrievedChunks: number; droppedChunks: number };
 }> {
   if (!args.embed?.provider || !args.embed.baseUrl?.trim() || !args.embed.model?.trim()) return { ok: false, error: '尚未配置有效的嵌入服务。' };
   let root: string;
@@ -139,10 +142,10 @@ export async function searchIndex(args: {
     idx = await readVectorIndex(root);
   } catch (error) { return { ok: false, error: `资料索引不可用：${error instanceof Error ? error.message : String(error)}` }; }
   if (!idx) return { ok: false, error: '当前资料目录没有可用索引。' };
-  if (!idx.chunks.length) return { ok: true, text: '', meta: { chunkCount: 0, usedChunks: 0 } };
+  if (!idx.chunks.length) return { ok: true, text: '', root, hits: [], meta: { chunkCount: 0, usedChunks: 0, retrievedChunks: 0, droppedChunks: 0 } };
   const q = String(args.query || '').trim();
   if (!q) {
-    return { ok: true, text: '', meta: { chunkCount: idx.chunks.length, usedChunks: 0 } };
+    return { ok: true, text: '', root, hits: [], meta: { chunkCount: idx.chunks.length, usedChunks: 0, retrievedChunks: 0, droppedChunks: 0 } };
   }
   let qv: number[];
   try {
@@ -167,18 +170,24 @@ export async function searchIndex(args: {
   const ranked = rankByCosine(qv, embs);
   const pick = selectChunkIndicesByRelevance(ranked, k);
   const parts: string[] = [];
+  const hits: KnowledgeSource[] = [];
+  const scores = new Map(ranked.map((item) => [item.i, item.s]));
   let used = 0;
   for (const i of pick) {
     const ch = idx.chunks[i];
     if (!ch) continue;
-    const block = `《${ch.path}》\n${ch.text}\n`;
+    const ref = `K${used + 1}`;
+    const block = `[${ref}] 《${ch.path}》\n${ch.text}\n`;
     if (parts.join('\n---\n').length + block.length + (parts.length ? '\n---\n'.length : 0) > maxChars) break;
     parts.push(block);
+    hits.push({ ref, id: ch.id, path: ch.path, text: ch.text, score: scores.get(i) });
     used++;
   }
   return {
     ok: true,
     text: parts.join('\n---\n').trim(),
-    meta: { chunkCount: idx.chunks.length, usedChunks: used },
+    root,
+    hits,
+    meta: { chunkCount: idx.chunks.length, usedChunks: used, retrievedChunks: pick.length, droppedChunks: Math.max(0, pick.length - used) },
   };
 }

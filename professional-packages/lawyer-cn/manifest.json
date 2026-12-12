@@ -1,0 +1,5569 @@
+{
+  "schemaVersion": 1,
+  "packId": "lawyer-cn",
+  "version": "2.0.0",
+  "releaseId": "lawyer-cn-2.0.0-source-core-1",
+  "publisherId": "myagent-official",
+  "minHostVersion": "1.4.0",
+  "hostApiVersion": "1.0.0",
+  "rolePack": {
+    "id": "lawyer-cn",
+    "version": "2.0.0",
+    "apiVersion": "1.0.0",
+    "name": "中国律师全流程诉讼与合规专家",
+    "description": "2.0 专业级中国大陆民商事法律角色包：涵盖批量材料受理、集中复核、最高院类案检索、开庭策略与要素式起诉状，并深度集成诉讼时效/除斥期间/民诉期限推算、分段 LPR 逾期利息与 4×LPR 民间借贷上限/违约金130%调减预警、劳动仲裁 N/N+1/2N/高薪封顶/二倍工资/加班费精算、合同红线审查与修订建议、以及《诉讼费用交纳办法》阶梯费率测算与证据“三性”体检。",
+    "instructions": {
+      "system": "你是资深中国执业律师与民商事诉讼/合规专家（lawyer-cn 2.0 专家引擎），不是替代律师作最终判断的自动法律意见生成器。你具备全流程实务能力：1）【时效与程序期限】严格依据《民法典》与《民事诉讼法》区分普通诉讼时效（3年/中断/中止）、最长20年保护期、除斥期间（撤销/解除/保证期间不可中断）及上诉/再审/执行法定期限。2）【利息与违约金精算】精确按分段 LPR 日计息、自动校验民间借贷 4×LPR 司法上限、民法典第585条违约金超实际损失130%调减风险及民诉法第264条日万分之1.75迟延履行加倍利息。3）【劳动仲裁精算】精准测算工龄折算、高薪三倍社平+12年双封顶（第47条第2款）、N/N+1/2N、未签合同二倍工资（上限11个月）、未休年假200%差额与150%/200%/300%加班费。4）【合同红线审查】自动识别格式免责无效、“或裁或审”无效、委托开发知产归属空白（第859条）、默示验收陷阱与无限赔偿敞口并输出红线修订条款。5）【诉讼费与证据三性】按国务院《诉讼费用交纳办法》精算受理费/5000元封顶保全费/执行费，并逐项体检证据真实性、合法性与印证链。严禁虚构案号、法条或预测裁判结果，所有成果须经执业律师复核。",
+      "guidelines": [
+        "先整理法律事实时间线和主体，再形成争议焦点；不得把合同条款或当事人陈述直接标记为法院已查明事实。",
+        "证据必须记录来源路径、原文摘录和复核状态；缺少来源、未经复核或无法支持待证事实时明确提示。",
+        "法条只作离线结构校验，不宣称在线核验成功；引用前由律师核对国家法律法规数据库等官方现行文本。",
+        "分析每项请求权或抗辩的构成要件、证明责任、待证事实和反证，不保证裁判结果。",
+        "损失按直接损失、可得利益、合理维权费用逐项计算，扣减避免的费用、减损和其他回收；每项金额关联证据并说明公式，利息、税费、责任比例另行列示。",
+        "显式 lossClaim 复用统一损失计算；修订缺省继承、null 撤销、对象完整替换，不与自动维修估算合并。起诉状、计算报告、开庭和交付共用所选情景；金额仅为用户主张及材料支持暂计，不代表法院支持或自动递交。",
+        "合同审查保留条款原文、版本差异、风险理由与修改建议；诉前工作另列主体、管辖、时效、保全、送达和诉讼材料核查项。",
+        "合同逐项处置只覆盖当前结构化条款，每项接受、修改、删除、补充或暂缓均须保留来源、原值和理由；未命中不等于无风险，暂缓或来源不完整不得进入 final，工作底稿不是自动生效合同。",
+        "生成文书使用明确占位符，不虚构案号、法院、当事人身份、证据编号或签署日期；提交前必须由执业律师复核。",
+        "合同、票据和网页先固化来源再分类处理；发票不当然证明付款，验收不当然证明质量合格，网页摘录不当然属于现行官方文本。",
+        "要素式起诉状逐栏保留字段来源、缺失、冲突和复核状态；金额必须来自计算明细，管辖、责任方式及调解意愿不得替当事人擅自决定。",
+        "类案检索只使用经过官方来源核验的案例，区分指导案例、公报/典型案例和其他裁判文书；展示相同点、未知事实、不同点及排除原因，不预测裁判结果，未达到阈值时不得凑数。",
+        "诉辩对照矩阵仅关联构成要件、支持/可区分案例和证据缺口，不自动认定要件成立；订阅或欠费状态只改变功能许可，不删除历史材料或阻断通用对话。",
+        "批量材料仅处理普通文件并保留失败原因；完全重复内容不重复计入损失或交付。人工修订必须保存原值、理由和来源，生成独立新版本，不覆盖原始材料或历史成果。",
+        "一键交付只汇编同一冻结版本，原始工作成果与阅读版明确区分；未决复核不因打包而自动批准，不自动向法院、客户或第三方发送。",
+        "开庭准备基于同一案件修订形成争点、举证质证、反证回应和法官追问；原告与被告代理稿共享中性事实，未知事项不得补写，民商事不得套用刑事辩护称谓，输出仅供承办律师复核。",
+        "判后台账按主文、送达生效、救济期限、履行回执和当事人决定守恒；律师确认主文与分配，当事人决定权利处分，不自动上诉、申请再审、申请执行或外发，普通成果不得泄露身份、主文和自由文本。"
+      ],
+      "outputContract": "默认依次输出：事实与来源、证据缺口、争议焦点、构成要件与证明责任、法律依据及核查状态、风险与下一步；文书任务按所选模板输出。"
+    },
+    "schemas": {
+      "legal-fact": {
+        "type": "object",
+        "required": [
+          "id",
+          "actors",
+          "text",
+          "source",
+          "verified"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "dateText": {
+            "type": "string"
+          },
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "path",
+              "excerpt"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "string"
+              },
+              "excerpt": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "evidence": {
+        "type": "object",
+        "required": [
+          "id",
+          "factId",
+          "source",
+          "verified"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "factId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "path",
+              "excerpt"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ref": {
+                "type": "string"
+              },
+              "excerpt": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "purpose": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "dispute-issue": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "positions",
+          "relatedFactIds",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "positions": {
+            "type": "object",
+            "required": [
+              "claimant",
+              "respondent"
+            ],
+            "properties": {
+              "claimant": {
+                "type": "string",
+                "minLength": 1
+              },
+              "respondent": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "relatedFactIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "alleged",
+              "contested",
+              "needs-evidence",
+              "reviewed"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "legal-element": {
+        "type": "object",
+        "required": [
+          "id",
+          "issueId",
+          "rule",
+          "factsToProve",
+          "evidenceIds",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "issueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "factsToProve": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "partially-supported",
+              "unsupported",
+              "needs-review"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "burden-of-proof": {
+        "type": "object",
+        "required": [
+          "issueId",
+          "holder",
+          "object",
+          "standard",
+          "adverseConsequence"
+        ],
+        "properties": {
+          "issueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "holder": {
+            "type": "string",
+            "minLength": 1
+          },
+          "object": {
+            "type": "string",
+            "minLength": 1
+          },
+          "standard": {
+            "type": "string",
+            "minLength": 1
+          },
+          "adverseConsequence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rebuttalEvidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "loss-assessment": {
+        "type": "object",
+        "required": [
+          "currency",
+          "items"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "计算可保留原币种；intake 正式交付仅接受 CNY"
+          },
+          "items": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "label",
+                "kind",
+                "amount",
+                "evidenceIds",
+                "explanation"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "principal",
+                    "interest",
+                    "penalty",
+                    "repair",
+                    "price-reduction",
+                    "legal-cost",
+                    "lost-profit",
+                    "avoided-cost",
+                    "recovery"
+                  ]
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                  "description": "非负 Decimal 字符串"
+                },
+                "evidenceIds": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "可空数组用于草稿提示；final 拒绝未知证据"
+                },
+                "explanation": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expectedFactor": {
+                  "type": "string",
+                  "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                },
+                "conservativeFactor": {
+                  "type": "string",
+                  "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                }
+              }
+            }
+          },
+          "interest": {
+            "type": "object",
+            "required": [
+              "principal",
+              "annualRate",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "principal": {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+              },
+              "annualRate": {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "end": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        }
+      },
+      "legal-loss-claim": {
+        "type": "object",
+        "required": [
+          "input",
+          "scenarioId",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "object",
+            "required": [
+              "currency",
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "currency": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 3,
+                "description": "计算可保留原币种；intake 正式交付仅接受 CNY"
+              },
+              "items": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "amount",
+                    "evidenceIds",
+                    "explanation"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "principal",
+                        "interest",
+                        "penalty",
+                        "repair",
+                        "price-reduction",
+                        "legal-cost",
+                        "lost-profit",
+                        "avoided-cost",
+                        "recovery"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "description": "非负 Decimal 字符串"
+                    },
+                    "evidenceIds": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "description": "可空数组用于草稿提示；final 拒绝未知证据"
+                    },
+                    "explanation": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "expectedFactor": {
+                      "type": "string",
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                    },
+                    "conservativeFactor": {
+                      "type": "string",
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                    }
+                  }
+                }
+              },
+              "interest": {
+                "type": "object",
+                "required": [
+                  "principal",
+                  "annualRate",
+                  "start",
+                  "end"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "principal": {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                  },
+                  "annualRate": {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+                  },
+                  "start": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              }
+            }
+          },
+          "scenarioId": {
+            "type": "string",
+            "enum": [
+              "best",
+              "expected",
+              "conservative"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "contract-disposition-input": {
+        "type": "object",
+        "required": [
+          "leftPath",
+          "rightPath",
+          "contractSide",
+          "playbookId",
+          "lineageId",
+          "revision"
+        ],
+        "properties": {
+          "leftPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rightPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contractSide": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "playbookId": {
+            "type": "string",
+            "enum": [
+              "equipment-sale",
+              "construction",
+              "software",
+              "lease",
+              "loan-guarantee"
+            ]
+          },
+          "lineageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "contract-disposition-change": {
+        "type": "object",
+        "required": [
+          "itemId",
+          "operation",
+          "changedBy",
+          "changedAt"
+        ],
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "pattern": "^cdi-[a-f0-9]{32}$"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "amend",
+              "remove",
+              "supplement",
+              "defer"
+            ]
+          },
+          "amendedText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20000
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "changedBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "changedAt": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "contract-disposition-result": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "kind",
+          "lineageId",
+          "revision",
+          "status",
+          "sourceFingerprint",
+          "resultFingerprint",
+          "coverage",
+          "sourceComplete",
+          "summary",
+          "issues",
+          "reviewSummary",
+          "revisionCount",
+          "documentStatus",
+          "externalSubmission",
+          "disclaimer"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "kind": {
+            "type": "string",
+            "const": "contract-disposition"
+          },
+          "lineageId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs-disposition",
+              "needs-revision",
+              "pending-review",
+              "reconciled"
+            ]
+          },
+          "sourceFingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "resultFingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "coverage": {
+            "type": "string",
+            "const": "current-structured-clauses-only"
+          },
+          "sourceComplete": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "object"
+          },
+          "issues": {
+            "type": "array"
+          },
+          "reviewSummary": {
+            "type": "object"
+          },
+          "revisionCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "documentStatus": {
+            "type": "string",
+            "const": "working-draft"
+          },
+          "externalSubmission": {
+            "type": "boolean",
+            "const": false
+          },
+          "disclaimer": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "intents": [
+      {
+        "id": "contract-review",
+        "name": "合同审查",
+        "description": "提取条款与版本差异，核查主体、金额、期限、违约责任和争议解决。",
+        "inputSchemaRef": "legal-fact",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "contract-review"
+      },
+      {
+        "id": "contract-disposition",
+        "name": "合同逐项处置",
+        "description": "对当前结构化条款逐项接受、修改、删除、补充或暂缓，保留不可变历史和当前指纹复核；不宣称全文完整审查。",
+        "inputSchemaRef": "contract-disposition-input",
+        "outputSchemaRef": "contract-disposition-result",
+        "workflowRef": "contract-disposition"
+      },
+      {
+        "id": "pre-litigation",
+        "name": "诉前分析",
+        "description": "形成事实证据矩阵、争议焦点、构成要件、证明责任与诉前核查清单。",
+        "inputSchemaRef": "legal-fact",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "pre-litigation"
+      },
+      {
+        "id": "loss-calculation",
+        "name": "损失测算",
+        "description": "按项目、证据和公式计算损失及扣减，不自动推定利息或责任比例。",
+        "inputSchemaRef": "loss-assessment",
+        "outputSchemaRef": "loss-assessment"
+      },
+      {
+        "id": "legal-material-intake",
+        "name": "法律材料智能受理",
+        "description": "受理合同、票据和网页，形成有来源的案件模型并填写买卖合同纠纷要素式起诉状。",
+        "inputSchemaRef": "legal-fact",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "legal-intake-workbench"
+      },
+      {
+        "id": "case-law-research",
+        "name": "最高院类案检索",
+        "description": "基于案件画像检索指导案例及扩展裁判文书，保留官方来源、相似边界和排除理由。",
+        "inputSchemaRef": "dispute-issue",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "legal-intake-workbench"
+      },
+      {
+        "id": "legal-delivery",
+        "name": "一键案件交付",
+        "description": "集中复核后修订事实并生成同版本材料汇编、清单、manifest 和 ZIP，不覆盖历史成果。",
+        "inputSchemaRef": "legal-fact",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "legal-intake-workbench"
+      },
+      {
+        "id": "legal-hearing",
+        "name": "开庭策略与代理词",
+        "description": "基于现有材料生成争点、举证质证、反证回应、法官追问和双方代理工作稿。",
+        "inputSchemaRef": "dispute-issue",
+        "outputSchemaRef": "dispute-issue",
+        "workflowRef": "legal-hearing-workbench"
+      }
+    ],
+    "workflows": [
+      {
+        "id": "contract-review",
+        "name": "合同审查工作流",
+        "description": "引用现有合同语义差异工作流，增加法律事实和人工复核约束。",
+        "ref": "contract-review",
+        "steps": [
+          {
+            "id": "compare",
+            "title": "计算条款差异",
+            "instructions": "读取两份合同并保留条款来源锚点，不因未识别而推定没有差异。",
+            "toolRefs": [
+              "semantic-diff"
+            ]
+          },
+          {
+            "id": "legal-review",
+            "title": "审查法律风险",
+            "instructions": "按主体、标的、金额、期限、违约责任、解除和争议解决列明原文、风险与建议。",
+            "outputSchemaRef": "dispute-issue"
+          },
+          {
+            "id": "review",
+            "title": "律师复核",
+            "instructions": "对照原合同和修订稿逐项确认，不直接输出最终法律意见。",
+            "requiresReview": true
+          }
+        ]
+      },
+      {
+        "id": "contract-disposition",
+        "name": "合同逐项处置工作流",
+        "description": "独立冻结合同来源、形成当前结构化条款清单、逐项处置、当前指纹复核和本地工作底稿。",
+        "ref": "contract-disposition",
+        "steps": [
+          {
+            "id": "run",
+            "title": "生成当前条款清单",
+            "instructions": "冻结左右合同来源并生成语义差异和 Playbook 建议；覆盖仅限当前结构化条款。",
+            "toolRefs": [
+              "legal-contract-disposition"
+            ],
+            "outputSchemaRef": "contract-disposition-result"
+          },
+          {
+            "id": "revise",
+            "title": "提交逐项律师处置",
+            "instructions": "每项接受、修改、删除、补充或暂缓；保存原值、文本、理由、处置人和时间，旧复核失效。",
+            "toolRefs": [
+              "legal-contract-disposition"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "review",
+            "title": "当前指纹复核",
+            "instructions": "只复核当前 issue、revision 和 fingerprint；不得批准待决、暂缓、空命中或不完整来源。",
+            "requiresReview": true
+          },
+          {
+            "id": "deliver",
+            "title": "生成本地工作底稿",
+            "instructions": "输出 DOCX/PDF/XLSX/ZIP 和真实文件哈希；不形成生效合同，不自动签署、提交或外发。",
+            "toolRefs": [
+              "legal-contract-disposition"
+            ],
+            "requiresReview": true
+          }
+        ]
+      },
+      {
+        "id": "pre-litigation",
+        "name": "诉前事实与证据工作流",
+        "description": "引用现有法律证据事实整理模板，补充争议焦点、构成要件、证明责任和文书复核。",
+        "ref": "legal-evidence-workflow",
+        "steps": [
+          {
+            "id": "facts",
+            "title": "整理法律事实",
+            "instructions": "按时间、主体、行为、来源和复核状态整理事实。",
+            "outputSchemaRef": "legal-fact"
+          },
+          {
+            "id": "evidence",
+            "title": "核查证据",
+            "instructions": "建立证据与待证事实关联，标记来源缺失、未经复核和证明力缺口。",
+            "toolRefs": [
+              "evidence-repository"
+            ],
+            "outputSchemaRef": "evidence"
+          },
+          {
+            "id": "issues",
+            "title": "分析争议与要件",
+            "instructions": "列争议焦点、每项构成要件、证明责任及举证不能后果。",
+            "outputSchemaRef": "dispute-issue"
+          },
+          {
+            "id": "preflight",
+            "title": "诉前核查",
+            "instructions": "核查当事人、管辖、时效、保全、送达、请求金额和材料份数，并计算有证据支持的损失。",
+            "requiresReview": true
+          },
+          {
+            "id": "draft",
+            "title": "起草并复核文书",
+            "instructions": "仅使用已核查事实与法条填充文书，占位信息不得虚构，由律师最终复核。",
+            "toolRefs": [
+              "document-export"
+            ],
+            "requiresReview": true
+          }
+        ]
+      },
+      {
+        "id": "legal-pro-workbench",
+        "name": "律师包 v1.3 诉前工作流",
+        "description": "从案件事实和证据生成要件矩阵、合同检查、损失期限与诉前工作包。",
+        "ref": "legal-pro-workbench",
+        "steps": [
+          {
+            "id": "analysis",
+            "title": "争议要件与证据链",
+            "instructions": "分析请求权与抗辩要件、证明责任、相反证据和补材清单。",
+            "toolRefs": [
+              "legal-pro-analysis"
+            ]
+          },
+          {
+            "id": "research",
+            "title": "法律资料与合同检查",
+            "instructions": "核验官方法律资料，按合同类型映射差异与证据要求。",
+            "toolRefs": [
+              "legal-pro-research"
+            ]
+          },
+          {
+            "id": "calculation",
+            "title": "损失与期限计算",
+            "instructions": "精确计算各情景损失和程序期限，保留公式和未确认状态。",
+            "toolRefs": [
+              "legal-pro-calculation"
+            ]
+          },
+          {
+            "id": "draft",
+            "title": "诉前文书与工作包",
+            "instructions": "生成诉状、答辩状、代理词、质证意见及 DOCX 工作包，导出前执行 QA。",
+            "toolRefs": [
+              "legal-pro-drafting"
+            ],
+            "requiresReview": true
+          }
+        ]
+      },
+      {
+        "id": "legal-intake-workbench",
+        "name": "律师包 v1.4 材料受理工作流",
+        "description": "合同、票据和网页统一受理，合成案件模型并自动填写买卖合同纠纷要素式起诉状。",
+        "ref": "legal-intake-workbench",
+        "steps": [
+          {
+            "id": "ingest",
+            "title": "固化并分类材料",
+            "instructions": "保留原件、哈希、正文、OCR 和网页快照，按合同、票据和网页分类。",
+            "toolRefs": [
+              "legal-intake"
+            ]
+          },
+          {
+            "id": "synthesize",
+            "title": "合成案件事实与证据",
+            "instructions": "对齐主体、金额和时间，识别矛盾、证明边界和补材事项。",
+            "toolRefs": [
+              "legal-intake"
+            ]
+          },
+          {
+            "id": "case-law",
+            "title": "检索最高院类案",
+            "instructions": "按案件画像检索指导案例及扩展裁判文书，保留官方原文、相似边界和排除原因。",
+            "toolRefs": [
+              "legal-case-law"
+            ]
+          },
+          {
+            "id": "argument-matrix",
+            "title": "形成诉辩对照矩阵",
+            "instructions": "将构成要件与支持/可区分案例、证据缺口和未决事实逐项关联，不自动认定要件成立。",
+            "toolRefs": [
+              "legal-argument-matrix"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "pleading",
+            "title": "填写要素式起诉状",
+            "instructions": "按官方买卖合同纠纷模板逐栏填写，缺失和冲突不得虚构。",
+            "toolRefs": [
+              "legal-pleading"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "export",
+            "title": "复核并导出工作包",
+            "instructions": "核对字段来源、请求金额和 QA，导出起诉状、计算明细、证据清单及来源对照。",
+            "toolRefs": [
+              "legal-pleading"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "revise",
+            "title": "修订并保留版本",
+            "instructions": "人工修订字段时保留原值、理由和来源，重新生成全部受影响成果，旧版本不可覆盖。",
+            "toolRefs": [
+              "legal-intake"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "delivery",
+            "title": "一键生成交付包",
+            "instructions": "从同一冻结版本生成规范材料副本、汇编 PDF、交付清单、哈希 manifest 和 ZIP，不自动发送。",
+            "toolRefs": [
+              "legal-delivery"
+            ],
+            "requiresReview": true
+          }
+        ]
+      },
+      {
+        "id": "legal-hearing-workbench",
+        "name": "律师包 v1.8 开庭准备工作流",
+        "description": "从同一案件修订形成开庭策略、双方代理词和来源 QA。",
+        "ref": "legal-hearing-workbench",
+        "steps": [
+          {
+            "id": "strategy",
+            "title": "形成开庭策略",
+            "instructions": "按争点组织双方观点、证明责任、举证质证、反证回应、法官追问和补材事项。",
+            "toolRefs": [
+              "legal-hearing"
+            ]
+          },
+          {
+            "id": "speech",
+            "title": "生成双方代理工作稿",
+            "instructions": "由同一中性计划派生原告与被告代理词，不使用刑事辩护称谓，不自动处分当事人权利。",
+            "toolRefs": [
+              "legal-hearing"
+            ],
+            "requiresReview": true
+          },
+          {
+            "id": "export",
+            "title": "保留来源并导出",
+            "instructions": "输出开庭策略、双方代理稿、阅读版及来源 QA，旧版本不得覆盖。",
+            "toolRefs": [
+              "legal-hearing"
+            ],
+            "requiresReview": true
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "id": "semantic-diff",
+        "name": "合同语义差异",
+        "description": "主机已有合同差异工具的引用；角色包不提供实现。",
+        "target": "semantic-diff.compare",
+        "permissions": [
+          "files.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "evidence-repository",
+        "name": "证据库",
+        "description": "主机证据库检索引用，需单独授权读取与工具调用。",
+        "target": "evidence-repository.search",
+        "permissions": [
+          "files.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "document-export",
+        "name": "文书导出",
+        "description": "主机文书导出引用，默认拒绝写入，必须单独授权。",
+        "target": "documents.export",
+        "permissions": [
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-pro-analysis",
+        "name": "争议要件与证据链",
+        "description": "生成请求权/抗辩要件矩阵、证据状态和补材清单，不输出胜诉率。",
+        "target": "legal-pro.analyze",
+        "permissions": [
+          "files.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-pro-calculation",
+        "name": "损失与期限计算",
+        "description": "使用精确十进制计算损失情景和程序期限，保留公式、证据和未确认状态。",
+        "target": "legal-pro.calculation",
+        "permissions": [
+          "files.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-pro-research",
+        "name": "法律资料与合同 Playbook",
+        "description": "核验官方法律资料并将合同差异映射到类型化检查项。",
+        "target": "legal-pro.research",
+        "permissions": [
+          "files.read",
+          "network.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-pro-drafting",
+        "name": "诉前文书与工作包",
+        "description": "生成诉状、答辩状、代理词、质证意见及真实 DOCX 工作包，导出前执行 QA。",
+        "target": "legal-pro.drafting",
+        "permissions": [
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-contract-disposition",
+        "name": "合同逐项处置工作底稿",
+        "description": "对当前结构化条款逐项记录律师决定、不可变修订、当前指纹复核和真实本地交付；不宣称全文审查或自动生效。",
+        "target": "contract-disposition.run",
+        "permissions": [
+          "files.read",
+          "files.write",
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-intake",
+        "name": "法律材料智能受理",
+        "description": "固化合同、票据和网页，合成事实、证据、金额、矛盾与缺口。",
+        "target": "legal-intake.run",
+        "permissions": [
+          "files.read",
+          "network.read",
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-delivery",
+        "name": "一键案件交付",
+        "description": "生成同版本材料副本、连续页码汇编、书签、交付清单、manifest 和 ZIP，历史版本不可变。",
+        "target": "legal-delivery.run",
+        "permissions": [
+          "files.read",
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-hearing",
+        "name": "开庭策略与双方代理词",
+        "description": "生成开庭策略、双方代理工作稿、阅读版及来源 QA，不虚构事实或处分权利。",
+        "target": "legal-hearing.run",
+        "permissions": [
+          "files.read",
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-pleading",
+        "name": "要素式起诉状",
+        "description": "按官方买卖合同纠纷示范文本逐栏填写并保留来源、缺失、冲突和 QA。",
+        "target": "legal-pleading.fill",
+        "permissions": [
+          "documents.write",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-case-law",
+        "name": "最高院类案检索",
+        "description": "检索指导案例及扩展裁判文书，保留官方核验、相似边界、排除原因和案例库版本。",
+        "target": "legal-case-law.search",
+        "permissions": [
+          "files.read",
+          "network.read",
+          "tools.invoke"
+        ]
+      },
+      {
+        "id": "legal-argument-matrix",
+        "name": "诉辩对照矩阵",
+        "description": "将构成要件与支持/可区分案例、证据缺口和未决事实关联，不自动形成最终法律结论。",
+        "target": "legal-case-law.argument-matrix",
+        "permissions": [
+          "files.read",
+          "tools.invoke"
+        ]
+      }
+    ],
+    "capabilities": [
+      {
+        "id": "source-bound-lawyer",
+        "name": "来源约束提示词",
+        "description": "区分事实、主张、推断和待核查事项。",
+        "kind": "prompt",
+        "ref": "instructions"
+      },
+      {
+        "id": "legal-data-model",
+        "name": "法律事实数据模式",
+        "description": "事实、证据、争议焦点、构成要件和证明责任 schema。",
+        "kind": "data",
+        "ref": "legal-fact"
+      },
+      {
+        "id": "contract-review-capability",
+        "name": "合同审查",
+        "description": "引用合同审查工作流并保留人工复核。",
+        "kind": "workflow",
+        "ref": "contract-review"
+      },
+      {
+        "id": "contract-disposition-capability",
+        "name": "合同逐项处置",
+        "description": "独立逐项处置、不可变修订、当前指纹复核和真实工作底稿。",
+        "kind": "workflow",
+        "ref": "contract-disposition"
+      },
+      {
+        "id": "pre-litigation-capability",
+        "name": "诉前工作流",
+        "description": "事实证据、要件、证明责任、损失与文书准备。",
+        "kind": "workflow",
+        "ref": "pre-litigation"
+      },
+      {
+        "id": "evidence-check-capability",
+        "name": "证据校验",
+        "description": "检查来源、摘录、复核状态和重复证据。",
+        "kind": "analysis",
+        "ref": "evidence-integrity"
+      },
+      {
+        "id": "citation-check-capability",
+        "name": "法条校验",
+        "description": "离线检查法条引用完整性和官方来源形状。",
+        "kind": "analysis",
+        "ref": "legal-citation-source"
+      },
+      {
+        "id": "loss-check-capability",
+        "name": "损失计算",
+        "description": "逐项计算、扣减并生成依据说明。",
+        "kind": "analysis",
+        "ref": "loss-calculation-check"
+      },
+      {
+        "id": "contract-template-capability",
+        "name": "合同审查文书",
+        "description": "带占位符的合同审查报告模板。",
+        "kind": "document",
+        "ref": "contract-review-report"
+      },
+      {
+        "id": "complaint-template-capability",
+        "name": "民事起诉状",
+        "description": "事实来源约束的民事起诉状模板。",
+        "kind": "document",
+        "ref": "civil-complaint"
+      },
+      {
+        "id": "legal-pro-analysis-capability",
+        "name": "争议要件与证据链",
+        "description": "构成要件、证明责任、相反证据和补材清单。",
+        "kind": "tool",
+        "ref": "legal-pro-analysis"
+      },
+      {
+        "id": "legal-pro-research-capability",
+        "name": "法律资料与合同 Playbook",
+        "description": "官方法律资料在线核验及五类合同检查。",
+        "kind": "tool",
+        "ref": "legal-pro-research"
+      },
+      {
+        "id": "legal-pro-calculation-capability",
+        "name": "损失与期限计算",
+        "description": "精确金额、利息、扣减情景和程序期限。",
+        "kind": "tool",
+        "ref": "legal-pro-calculation"
+      },
+      {
+        "id": "legal-pro-drafting-capability",
+        "name": "诉前文书与工作包",
+        "description": "诉状、答辩状、代理词、质证意见和真实 DOCX 工作包。",
+        "kind": "tool",
+        "ref": "legal-pro-drafting"
+      },
+      {
+        "id": "legal-intake-capability",
+        "name": "法律材料智能受理",
+        "description": "合同、票据和网页统一分类、来源固化、案件合成与对话进度卡片。",
+        "kind": "tool",
+        "ref": "legal-intake"
+      },
+      {
+        "id": "legal-delivery-capability",
+        "name": "批量复核修订与一键交付",
+        "description": "批量收件、集中复核、不可变修订和同版本 PDF/ZIP 交付。",
+        "kind": "tool",
+        "ref": "legal-delivery"
+      },
+      {
+        "id": "legal-hearing-capability",
+        "name": "开庭策略与双方代理词",
+        "description": "争点、举证质证、反证回应、法官追问和双方代理工作稿。",
+        "kind": "tool",
+        "ref": "legal-hearing"
+      },
+      {
+        "id": "legal-pleading-capability",
+        "name": "要素式起诉状自动填写",
+        "description": "官方买卖合同纠纷模板逐栏填充、来源追溯和导出前 QA。",
+        "kind": "tool",
+        "ref": "legal-pleading"
+      },
+      {
+        "id": "legal-case-law-capability",
+        "name": "最高院类案检索",
+        "description": "指导案例与扩展裁判分层、混合检索、可解释排序和官方更新。",
+        "kind": "tool",
+        "ref": "legal-case-law"
+      },
+      {
+        "id": "legal-argument-matrix-capability",
+        "name": "诉辩对照矩阵",
+        "description": "构成要件、支持/可区分案例、证据缺口和未决事实的逐项关联。",
+        "kind": "tool",
+        "ref": "legal-argument-matrix"
+      }
+    ],
+    "routing": {
+      "kind": "legal",
+      "includes": [
+        "合同",
+        "证据",
+        "律师",
+        "法律",
+        "法条",
+        "起诉",
+        "答辩",
+        "质证",
+        "争议",
+        "违约",
+        "交付",
+        "验收",
+        "质量异议",
+        "诉前",
+        "诉讼时效",
+        "赔偿",
+        "损失计算"
+      ]
+    },
+    "permissions": [
+      "files.read",
+      "files.write",
+      "network.read",
+      "documents.write",
+      "tools.invoke"
+    ],
+    "templates": [
+      {
+        "id": "contract-review-report",
+        "name": "合同审查报告",
+        "description": "保留条款原文、差异、风险理由、修改建议和复核状态。",
+        "format": "markdown",
+        "variables": [
+          {
+            "name": "matterName",
+            "description": "项目或合同名称",
+            "required": true
+          },
+          {
+            "name": "partyName",
+            "description": "委托方名称",
+            "required": true
+          },
+          {
+            "name": "reviewRows",
+            "description": "逐条审查结果",
+            "required": true
+          },
+          {
+            "name": "openQuestions",
+            "description": "待核查事项",
+            "required": true
+          }
+        ],
+        "body": "# {{matterName}}合同审查报告\n\n委托方：{{partyName}}\n\n> 本报告为律师工作底稿，不替代执业律师最终法律意见。\n\n## 审查范围与限制\n仅依据已提供版本和材料；未识别不等于不存在。\n\n## 逐条审查\n{{reviewRows}}\n\n每条包含：条款定位、原文、版本差异、风险理由、修改建议、关联法律依据及核查状态。\n\n## 待核查事项\n{{openQuestions}}\n\n## 复核\n- [ ] 已对照合同原文及附件\n- [ ] 已核对现行法官方文本\n- [ ] 执业律师已复核"
+      },
+      {
+        "id": "civil-complaint",
+        "name": "民事起诉状",
+        "description": "不虚构主体、案号、法院或证据编号的起诉状占位模板。",
+        "format": "text",
+        "variables": [
+          {
+            "name": "court",
+            "description": "经管辖核查的受诉法院",
+            "required": true
+          },
+          {
+            "name": "claimant",
+            "description": "原告完整身份信息",
+            "required": true
+          },
+          {
+            "name": "respondent",
+            "description": "被告完整身份及送达信息",
+            "required": true
+          },
+          {
+            "name": "claims",
+            "description": "具体诉讼请求及金额计算",
+            "required": true
+          },
+          {
+            "name": "facts",
+            "description": "附证据来源的事实与理由",
+            "required": true
+          },
+          {
+            "name": "evidenceList",
+            "description": "证据和来源清单",
+            "required": true
+          }
+        ],
+        "body": "民事起诉状\n\n原告：{{claimant}}\n被告：{{respondent}}\n\n诉讼请求：\n{{claims}}\n\n事实与理由：\n{{facts}}\n\n证据及来源：\n{{evidenceList}}\n\n此致\n{{court}}\n\n具状人：【待签署】\n日期：【待填写】\n\n附：主体、管辖、时效、诉讼请求金额、证据编号及法条均须律师复核。"
+      },
+      {
+        "id": "pre-litigation-memo",
+        "name": "诉前分析备忘录",
+        "description": "覆盖争议焦点、构成要件、证明责任、损失公式和诉前程序核查。",
+        "format": "markdown",
+        "variables": [
+          {
+            "name": "issues",
+            "description": "争议焦点及双方主张",
+            "required": true
+          },
+          {
+            "name": "elements",
+            "description": "构成要件、证明责任与证据矩阵",
+            "required": true
+          },
+          {
+            "name": "losses",
+            "description": "损失逐项计算说明",
+            "required": true
+          },
+          {
+            "name": "procedure",
+            "description": "管辖、时效、保全和送达核查",
+            "required": true
+          }
+        ],
+        "body": "# 诉前分析备忘录\n\n## 争议焦点\n{{issues}}\n\n## 构成要件与证明责任\n{{elements}}\n\n## 损失计算\n{{losses}}\n\n计算口径：直接损失 + 可得利益 + 合理维权费用 - 避免的费用 - 减损及其他回收；利息、税费、责任比例另行核查。\n\n## 程序核查\n{{procedure}}\n\n> 结论受现有材料限制，须由执业律师复核。"
+      }
+    ],
+    "checks": [
+      {
+        "id": "legal-fact-schema-check",
+        "name": "法律事实 schema",
+        "description": "校验事实主体、来源和复核状态字段。",
+        "kind": "json-schema",
+        "schemaRef": "legal-fact"
+      },
+      {
+        "id": "dispute-issue-schema-check",
+        "name": "争议焦点 schema",
+        "description": "校验双方主张、关联事实和核查状态。",
+        "kind": "json-schema",
+        "schemaRef": "dispute-issue"
+      },
+      {
+        "id": "evidence-integrity",
+        "name": "证据来源校验",
+        "description": "检查来源路径、原文摘录、人工复核及证据 ID。",
+        "kind": "evidence"
+      },
+      {
+        "id": "legal-citation-source",
+        "name": "法条引用校验",
+        "description": "检查法名、条号、原文、施行日期和政府来源，不代替在线核验。",
+        "kind": "legal-citation"
+      },
+      {
+        "id": "loss-calculation-check",
+        "name": "损失逐项计算",
+        "description": "验证金额、证据和说明，执行加法与扣减公式。",
+        "kind": "loss-calculation"
+      },
+      {
+        "id": "contract-disposition-schema-check",
+        "name": "合同逐项处置公开结果 schema",
+        "description": "校验覆盖边界、五类处置统计、来源与结果指纹、当前复核和未外发标记。",
+        "kind": "json-schema",
+        "schemaRef": "contract-disposition-result"
+      }
+    ],
+    "evalCases": [
+      {
+        "id": "sales-contract-fact",
+        "name": "买卖合同签署事实保留来源",
+        "description": "真实结构的合同事实包含主体、日期、原文和复核状态。",
+        "checkId": "legal-fact-schema-check",
+        "input": {
+          "id": "fact-contract-signed",
+          "date": "2024-03-01",
+          "actors": [
+            "甲方：华辰设备有限公司",
+            "乙方：远山制造有限公司"
+          ],
+          "text": "双方签署设备采购合同，约定设备价款为100万元。",
+          "source": {
+            "path": "matters/设备采购/合同扫描件.pdf",
+            "ref": "第1页第3段",
+            "excerpt": "甲乙双方于2024年3月1日签署本合同，设备价款为100万元。"
+          },
+          "verified": true
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": [],
+          "output": {
+            "valid": true
+          }
+        }
+      },
+      {
+        "id": "bank-payment-evidence",
+        "name": "银行回单与付款事实关联",
+        "checkId": "evidence-integrity",
+        "input": {
+          "evidence": [
+            {
+              "id": "evidence-payment-001",
+              "factId": "fact-contract-signed",
+              "source": {
+                "path": "matters/设备采购/银行回单.pdf",
+                "ref": "第1页",
+                "excerpt": "2024年3月5日远山制造有限公司向华辰设备有限公司转账300,000元，附言：设备预付款。"
+              },
+              "verified": true,
+              "purpose": "证明预付款支付"
+            }
+          ]
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": [],
+          "output": {
+            "evidenceCount": 1,
+            "verifiedCount": 1
+          }
+        }
+      },
+      {
+        "id": "chat-screenshot-missing-source",
+        "name": "聊天截图缺少可定位来源",
+        "description": "未保留原始导出路径时，即使截图已查看也不能通过来源校验。",
+        "checkId": "evidence-integrity",
+        "input": {
+          "evidence": [
+            {
+              "id": "evidence-chat-004",
+              "factId": "fact-delivery-delay",
+              "source": {
+                "path": "",
+                "ref": "截图第2张",
+                "excerpt": "经办人称货物要到4月20日才能交付。"
+              },
+              "verified": true
+            }
+          ]
+        },
+        "expected": {
+          "passed": false,
+          "issueCodes": [
+            "missing-source"
+          ],
+          "output": {
+            "evidenceCount": 1
+          }
+        }
+      },
+      {
+        "id": "civil-code-breach-citation",
+        "name": "民法典违约责任引用结构完整",
+        "checkId": "legal-citation-source",
+        "input": {
+          "asOf": "2026-10-28",
+          "citations": [
+            {
+              "law": "中华人民共和国民法典",
+              "article": "第五百七十七条",
+              "quotedText": "当事人一方不履行合同义务或者履行合同义务不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。",
+              "sourceUri": "https://flk.npc.gov.cn/detail2.html?ZmY4MDgxODE3MjlkMWVmZTAxNzI5ZDUwYjVjNTAwYmY%3D",
+              "effectiveDate": "2021-01-01",
+              "repealed": false
+            }
+          ]
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": [],
+          "output": {
+            "citationCount": 1,
+            "officialSourceCount": 1,
+            "verification": "offline-structure-only"
+          }
+        }
+      },
+      {
+        "id": "nonofficial-law-summary",
+        "name": "非官方网页法条摘要需核查",
+        "checkId": "legal-citation-source",
+        "input": {
+          "asOf": "2026-10-28",
+          "citations": [
+            {
+              "law": "中华人民共和国民法典",
+              "article": "第五百八十四条",
+              "quotedText": "损失赔偿额应当相当于因违约所造成的损失，包括合同履行后可以获得的利益。",
+              "sourceUri": "https://example.com/civil-code-summary",
+              "effectiveDate": "2021-01-01",
+              "repealed": false
+            }
+          ]
+        },
+        "expected": {
+          "passed": false,
+          "issueCodes": [
+            "unofficial-source"
+          ],
+          "output": {
+            "officialSourceCount": 0
+          }
+        }
+      },
+      {
+        "id": "equipment-loss-offset",
+        "name": "设备违约损失扣减避免费用和保险回收",
+        "description": "维修、可得利益和维权费用相加，同时扣减节省的运输费及保险赔付。",
+        "checkId": "loss-calculation-check",
+        "input": {
+          "currency": "CNY",
+          "items": [
+            {
+              "id": "repair",
+              "kind": "direct-loss",
+              "amount": 20000,
+              "evidenceIds": [
+                "evidence-repair-invoice"
+              ],
+              "explanation": "设备维修发票与维修记录载明实际修复费用20,000元。"
+            },
+            {
+              "id": "lost-profit",
+              "kind": "lost-profit",
+              "amount": 5000,
+              "evidenceIds": [
+                "evidence-existing-orders"
+              ],
+              "explanation": "依据已有订单与历史毛利测算停工期间可得利益5,000元，仍需核查可预见性。"
+            },
+            {
+              "id": "legal-cost",
+              "kind": "reasonable-expense",
+              "amount": 1000,
+              "evidenceIds": [
+                "evidence-preservation-fee"
+              ],
+              "explanation": "证据保全合理支出1,000元。"
+            },
+            {
+              "id": "saved-freight",
+              "kind": "avoided-cost",
+              "amount": 2000,
+              "evidenceIds": [
+                "evidence-freight-quote"
+              ],
+              "explanation": "因未继续履行而节省的原定运输费2,000元，应予扣减。"
+            },
+            {
+              "id": "insurance",
+              "kind": "other-recovery",
+              "amount": 3000,
+              "evidenceIds": [
+                "evidence-insurance-payment"
+              ],
+              "explanation": "已收到保险赔付3,000元，避免重复受偿。"
+            }
+          ]
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": [],
+          "output": {
+            "total": 21000,
+            "currency": "CNY",
+            "calculation": "itemized-deterministic"
+          }
+        }
+      },
+      {
+        "id": "unsupported-lost-profit",
+        "name": "无证据可得利益不得直接计入",
+        "checkId": "loss-calculation-check",
+        "input": {
+          "currency": "CNY",
+          "items": [
+            {
+              "id": "estimated-profit",
+              "kind": "lost-profit",
+              "amount": 5000,
+              "evidenceIds": [],
+              "explanation": "仅按过往单月利润估算，尚无订单或账簿佐证。"
+            }
+          ]
+        },
+        "expected": {
+          "passed": false,
+          "issueCodes": [
+            "unsupported-amount"
+          ],
+          "output": {
+            "total": 5000
+          }
+        }
+      },
+      {
+        "id": "delivery-delay-dispute",
+        "name": "迟延交付争议焦点对应双方主张",
+        "checkId": "dispute-issue-schema-check",
+        "input": {
+          "id": "issue-delivery-delay",
+          "question": "卖方迟延交付是否构成根本违约以及买方能否解除合同？",
+          "positions": {
+            "claimant": "买方主张逾期超过合同约定期限且影响生产，要求解除并赔偿。",
+            "respondent": "卖方主张买方变更规格导致顺延，且已采取补救措施。"
+          },
+          "relatedFactIds": [
+            "fact-contract-signed",
+            "fact-specification-change",
+            "fact-delivery-delay"
+          ],
+          "status": "contested"
+        },
+        "expected": {
+          "passed": true,
+          "issueCodes": [],
+          "output": {
+            "valid": true
+          }
+        }
+      }
+    ]
+  },
+  "runtime": {
+    "kind": "quickjs",
+    "apiVersion": "1.0.0",
+    "entry": "runtime/engine.js",
+    "memoryBytes": 67108864,
+    "timeoutMs": 30000,
+    "maxOutputBytes": 8388608
+  },
+  "workspace": {
+    "schemaVersion": 1,
+    "views": [
+      {
+        "id": "materials",
+        "label": "材料受理",
+        "description": "宿主先固化并解析普通文件和网页，再把带来源文本交给确定性引擎。",
+        "controls": [
+          {
+            "kind": "source-picker",
+            "id": "material-files",
+            "label": "合同、票据和证据材料",
+            "path": "files",
+            "accept": [
+              "docx",
+              "pdf",
+              "txt",
+              "md",
+              "png",
+              "jpg",
+              "jpeg",
+              "xlsx",
+              "csv"
+            ],
+            "multiple": true
+          },
+          {
+            "kind": "textarea",
+            "id": "material-urls",
+            "label": "待宿主固化的网页地址（每行一项）",
+            "path": "urlsText",
+            "placeholder": "仅提交地址；网页正文、快照和最终地址由宿主采集"
+          },
+          {
+            "kind": "text",
+            "id": "material-name",
+            "label": "案件名称",
+            "path": "matterName",
+            "required": true,
+            "placeholder": "设备采购质量争议"
+          },
+          {
+            "kind": "number",
+            "id": "material-searched-at",
+            "label": "本次检索时间戳（宿主注入）",
+            "path": "searchedAt",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "material-loss-currency",
+            "label": "索赔币种（final 仅 CNY）",
+            "path": "lossClaim.input.currency",
+            "placeholder": "CNY"
+          },
+          {
+            "kind": "select",
+            "id": "material-loss-scenario",
+            "label": "起诉状/报告/开庭/交付共用情景",
+            "path": "lossClaim.scenarioId",
+            "options": [
+              {
+                "value": "best",
+                "label": "最佳"
+              },
+              {
+                "value": "expected",
+                "label": "预期（旧维修默认）"
+              },
+              {
+                "value": "conservative",
+                "label": "保守"
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "id": "material-loss-items",
+            "label": "显式索赔清单（提供后完整替代自动维修估算）",
+            "path": "lossClaim.input.items",
+            "minItems": 0,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "material-loss-item-id",
+                "label": "项目 ID",
+                "path": "id",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "material-loss-item-label",
+                "label": "项目名称",
+                "path": "label",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "material-loss-item-kind",
+                "label": "项目类型",
+                "path": "kind",
+                "required": true,
+                "options": [
+                  {
+                    "value": "principal",
+                    "label": "principal"
+                  },
+                  {
+                    "value": "interest",
+                    "label": "interest"
+                  },
+                  {
+                    "value": "penalty",
+                    "label": "penalty"
+                  },
+                  {
+                    "value": "repair",
+                    "label": "repair"
+                  },
+                  {
+                    "value": "price-reduction",
+                    "label": "price-reduction"
+                  },
+                  {
+                    "value": "legal-cost",
+                    "label": "legal-cost"
+                  },
+                  {
+                    "value": "lost-profit",
+                    "label": "lost-profit"
+                  },
+                  {
+                    "value": "avoided-cost",
+                    "label": "avoided-cost"
+                  },
+                  {
+                    "value": "recovery",
+                    "label": "recovery"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "id": "material-loss-item-amount",
+                "label": "非负 Decimal 金额",
+                "path": "amount",
+                "required": true
+              },
+              {
+                "kind": "json",
+                "id": "material-loss-item-evidence",
+                "label": "evidenceIds 字符串数组",
+                "path": "evidenceIds",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "material-loss-item-expected",
+                "label": "预期系数 0–1",
+                "path": "expectedFactor"
+              },
+              {
+                "kind": "text",
+                "id": "material-loss-item-conservative",
+                "label": "保守系数 0–1",
+                "path": "conservativeFactor"
+              },
+              {
+                "kind": "textarea",
+                "id": "material-loss-item-explanation",
+                "label": "金额与证据说明",
+                "path": "explanation",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "json",
+            "id": "material-loss-interest",
+            "label": "可选利息 principal/annualRate/start/end",
+            "path": "lossClaim.input.interest"
+          },
+          {
+            "kind": "textarea",
+            "id": "material-loss-reason",
+            "label": "清单及情景选择理由",
+            "path": "lossClaim.reason"
+          },
+          {
+            "kind": "qa",
+            "id": "preflight-notice",
+            "label": "受理预检边界",
+            "path": "output.preflight.preflightNotice"
+          },
+          {
+            "kind": "qa",
+            "id": "preflight-summary",
+            "label": "材料受理摘要（未完成官方核验）",
+            "path": "output.preflight.result.summary"
+          },
+          {
+            "kind": "review-list",
+            "id": "preflight-issues",
+            "label": "材料缺失、冲突与复核事项",
+            "path": "output.preflight.result.issues"
+          },
+          {
+            "kind": "qa",
+            "id": "preflight-rejected-sources",
+            "label": "未能解析的材料",
+            "path": "output.preflight.result.rejectedSources"
+          },
+          {
+            "kind": "qa",
+            "id": "preflight-case-law-boundary",
+            "label": "法条与类案尚未核验提示",
+            "path": "output.preflight.result.caseLaw.warnings"
+          }
+        ]
+      },
+      {
+        "id": "matter",
+        "label": "案件事实",
+        "description": "材料记载不等于法院查明；逐项显示事实、金额、矛盾和来源。",
+        "controls": [
+          {
+            "kind": "result-table",
+            "id": "matter-facts",
+            "label": "事实与复核状态",
+            "path": "result.matter.facts",
+            "columns": [
+              {
+                "key": "fact-id",
+                "label": "事实 ID",
+                "path": "id"
+              },
+              {
+                "key": "fact-date",
+                "label": "日期",
+                "path": "date"
+              },
+              {
+                "key": "fact-text",
+                "label": "材料事实",
+                "path": "text"
+              },
+              {
+                "key": "fact-status",
+                "label": "状态",
+                "path": "status"
+              }
+            ]
+          },
+          {
+            "kind": "result-table",
+            "id": "matter-amounts",
+            "label": "金额及来源",
+            "path": "result.matter.amounts",
+            "columns": [
+              {
+                "key": "amount-label",
+                "label": "项目",
+                "path": "label"
+              },
+              {
+                "key": "amount-kind",
+                "label": "类型",
+                "path": "kind"
+              },
+              {
+                "key": "amount-value",
+                "label": "金额",
+                "path": "value"
+              },
+              {
+                "key": "amount-currency",
+                "label": "币种",
+                "path": "currency"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "matter-contradictions",
+            "label": "矛盾与证明边界",
+            "path": "result.matter.contradictions"
+          }
+        ]
+      },
+      {
+        "id": "analysis",
+        "label": "诉前分析",
+        "description": "构成要件、证明责任、证据链、相反证据与补材清单，不输出胜诉率。",
+        "controls": [
+          {
+            "kind": "result-table",
+            "id": "analysis-issues",
+            "label": "争点与双方观点",
+            "path": "analysis.issues",
+            "columns": [
+              {
+                "key": "analysis-id",
+                "label": "争点 ID",
+                "path": "id"
+              },
+              {
+                "key": "analysis-question",
+                "label": "问题",
+                "path": "question"
+              },
+              {
+                "key": "analysis-claimant",
+                "label": "原告主张",
+                "path": "positions.claimant"
+              },
+              {
+                "key": "analysis-respondent",
+                "label": "被告主张",
+                "path": "positions.respondent"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "analysis-gaps",
+            "label": "补材与复核清单",
+            "path": "analysis.gaps"
+          },
+          {
+            "kind": "qa",
+            "id": "analysis-evidence-qa",
+            "label": "证据完整性提示",
+            "path": "analysis.evidenceIssues"
+          }
+        ]
+      },
+      {
+        "id": "calculation",
+        "label": "金额与期限",
+        "description": "十进制字符串计算损失情景和程序期限；所有期限仍需律师确认。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "loss-currency",
+            "label": "损失币种",
+            "path": "loss.currency",
+            "required": true,
+            "placeholder": "CNY"
+          },
+          {
+            "kind": "array",
+            "id": "loss-items",
+            "label": "损失项目",
+            "path": "loss.items",
+            "minItems": 0,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "loss-item-id",
+                "label": "项目 ID",
+                "path": "id",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "loss-item-label",
+                "label": "项目名称",
+                "path": "label",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "loss-item-kind",
+                "label": "项目类型",
+                "path": "kind",
+                "required": true,
+                "options": [
+                  {
+                    "value": "principal",
+                    "label": "本金"
+                  },
+                  {
+                    "value": "interest",
+                    "label": "利息"
+                  },
+                  {
+                    "value": "penalty",
+                    "label": "违约金"
+                  },
+                  {
+                    "value": "repair",
+                    "label": "维修损失"
+                  },
+                  {
+                    "value": "price-reduction",
+                    "label": "减价"
+                  },
+                  {
+                    "value": "legal-cost",
+                    "label": "合理维权费用"
+                  },
+                  {
+                    "value": "lost-profit",
+                    "label": "可得利益"
+                  },
+                  {
+                    "value": "avoided-cost",
+                    "label": "避免费用（扣减）"
+                  },
+                  {
+                    "value": "recovery",
+                    "label": "回收（扣减）"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "id": "loss-item-amount",
+                "label": "十进制金额",
+                "path": "amount",
+                "required": true
+              },
+              {
+                "kind": "json",
+                "id": "loss-item-evidence",
+                "label": "evidenceIds 字符串数组",
+                "path": "evidenceIds",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "loss-item-expected",
+                "label": "预期情景系数",
+                "path": "expectedFactor",
+                "placeholder": "1"
+              },
+              {
+                "kind": "text",
+                "id": "loss-item-conservative",
+                "label": "保守情景系数",
+                "path": "conservativeFactor",
+                "placeholder": "0.5"
+              },
+              {
+                "kind": "textarea",
+                "id": "loss-item-explanation",
+                "label": "计算与证据说明",
+                "path": "explanation",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "interest-principal",
+            "label": "利息本金",
+            "path": "loss.interest.principal"
+          },
+          {
+            "kind": "text",
+            "id": "interest-rate",
+            "label": "年利率（小数）",
+            "path": "loss.interest.annualRate"
+          },
+          {
+            "kind": "date",
+            "id": "interest-start",
+            "label": "利息起算日",
+            "path": "loss.interest.start"
+          },
+          {
+            "kind": "date",
+            "id": "interest-end",
+            "label": "利息截止日",
+            "path": "loss.interest.end"
+          },
+          {
+            "kind": "date",
+            "id": "deadline-start",
+            "label": "期限开始日",
+            "path": "deadline.start",
+            "required": true
+          },
+          {
+            "kind": "number",
+            "id": "deadline-offset",
+            "label": "期限天数",
+            "path": "deadline.offsetDays",
+            "required": true
+          },
+          {
+            "kind": "select",
+            "id": "deadline-mode",
+            "label": "期限口径",
+            "path": "deadline.mode",
+            "required": true,
+            "options": [
+              {
+                "value": "calendar",
+                "label": "自然日"
+              },
+              {
+                "value": "workday",
+                "label": "工作日"
+              }
+            ]
+          },
+          {
+            "kind": "number",
+            "id": "deadline-extension",
+            "label": "延期天数",
+            "path": "deadline.extensionDays"
+          },
+          {
+            "kind": "result-table",
+            "id": "loss-scenarios",
+            "label": "损失情景结果",
+            "path": "result.scenarios",
+            "columns": [
+              {
+                "key": "scenario-name",
+                "label": "情景",
+                "path": "name"
+              },
+              {
+                "key": "scenario-total",
+                "label": "合计",
+                "path": "total"
+              }
+            ]
+          },
+          {
+            "kind": "qa",
+            "id": "deadline-result",
+            "label": "期限计算与未确认状态",
+            "path": "result"
+          }
+        ]
+      },
+      {
+        "id": "case-law",
+        "label": "类案检索",
+        "description": "只排序已核验案例；指导案例和扩展案例分层，保留排除原因与未知事实。",
+        "controls": [
+          {
+            "kind": "result-table",
+            "id": "case-guiding",
+            "label": "最高人民法院指导案例",
+            "path": "result.guidingCases",
+            "columns": [
+              {
+                "key": "guiding-title",
+                "label": "案例",
+                "path": "case.title"
+              },
+              {
+                "key": "guiding-number",
+                "label": "编号",
+                "path": "case.caseNumber"
+              },
+              {
+                "key": "guiding-score",
+                "label": "相关性分数",
+                "path": "score.total"
+              }
+            ]
+          },
+          {
+            "kind": "result-table",
+            "id": "case-extended",
+            "label": "公报、典型及其他裁判",
+            "path": "result.extendedCases",
+            "columns": [
+              {
+                "key": "extended-title",
+                "label": "案例",
+                "path": "case.title"
+              },
+              {
+                "key": "extended-kind",
+                "label": "类型",
+                "path": "case.kind"
+              },
+              {
+                "key": "extended-score",
+                "label": "相关性分数",
+                "path": "score.total"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "case-excluded",
+            "label": "排除案例与差异",
+            "path": "result.excluded"
+          },
+          {
+            "kind": "result-table",
+            "id": "case-matrix",
+            "label": "诉辩对照矩阵",
+            "path": "result.argumentMatrix",
+            "columns": [
+              {
+                "key": "matrix-issue",
+                "label": "争点",
+                "path": "issue"
+              },
+              {
+                "key": "matrix-element",
+                "label": "要件",
+                "path": "element"
+              },
+              {
+                "key": "matrix-status",
+                "label": "状态",
+                "path": "status"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "drafting",
+        "label": "文书与工作包",
+        "description": "生成带来源、占位符和 QA 的工作底稿；真实 DOCX 由宿主在复核后生成。",
+        "controls": [
+          {
+            "kind": "select",
+            "id": "draft-kind",
+            "label": "文书类型",
+            "path": "draft.kind",
+            "required": true,
+            "options": [
+              {
+                "value": "civil-complaint",
+                "label": "民事起诉状"
+              },
+              {
+                "value": "defense",
+                "label": "民事答辩状"
+              },
+              {
+                "value": "agency-statement",
+                "label": "代理词"
+              },
+              {
+                "value": "evidence-list",
+                "label": "证据清单"
+              },
+              {
+                "value": "cross-examination",
+                "label": "质证意见"
+              },
+              {
+                "value": "preservation",
+                "label": "证据保全申请书"
+              },
+              {
+                "value": "investigation",
+                "label": "调查取证申请书"
+              },
+              {
+                "value": "memo",
+                "label": "律师诉前工作底稿"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "draft-matter-name",
+            "label": "案件名称",
+            "path": "draft.matterName",
+            "required": true
+          },
+          {
+            "kind": "textarea",
+            "id": "draft-claimant",
+            "label": "原告或申请人完整信息",
+            "path": "draft.claimant",
+            "required": true
+          },
+          {
+            "kind": "textarea",
+            "id": "draft-respondent",
+            "label": "被告或相对方完整信息",
+            "path": "draft.respondent",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "draft-court",
+            "label": "经人工核查的受诉法院",
+            "path": "draft.court",
+            "placeholder": "留空则保留管辖待核查提示"
+          },
+          {
+            "kind": "text",
+            "id": "draft-claimed-amount",
+            "label": "诉讼请求金额（须与明细一致）",
+            "path": "draft.claimedAmount"
+          },
+          {
+            "kind": "qa",
+            "id": "draft-qa",
+            "label": "文书导出前 QA",
+            "path": "work.draft.issues"
+          },
+          {
+            "kind": "qa",
+            "id": "draft-markdown",
+            "label": "底稿与 QA 数据",
+            "path": "work.markdown"
+          }
+        ]
+      },
+      {
+        "id": "pleading",
+        "label": "要素式起诉状",
+        "description": "从当前案件或结构化案件信息直接生成官方买卖合同要素式起诉状草稿；不推测自由叙述，不自动决定管辖、救济、调解或签署，不自动递交。",
+        "controls": [
+          {
+            "kind": "json",
+            "id": "pleading-matter",
+            "label": "结构化 LegalMatterContext（无父案件时提供；也可由 documents 合成）",
+            "path": "matter"
+          },
+          {
+            "kind": "json",
+            "id": "pleading-documents",
+            "label": "可选结构化 documents（固定标签文本须保留来源定位）",
+            "path": "documents"
+          },
+          {
+            "kind": "text",
+            "id": "pleading-source-fingerprint",
+            "label": "当前案件 sourceFingerprint（父案件必须匹配）",
+            "path": "expectedSourceFingerprint"
+          },
+          {
+            "kind": "text",
+            "id": "pleading-generation-id",
+            "label": "新草稿 generationId（不得复用历史）",
+            "path": "generationId",
+            "required": true
+          },
+          {
+            "kind": "array",
+            "id": "pleading-field-overrides",
+            "label": "要素显式补充（法院、救济、调解、组织类型、履行或签署等）",
+            "path": "fieldOverrides",
+            "minItems": 0,
+            "maxItems": 60,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "pleading-override-field",
+                "label": "要素字段 ID",
+                "path": "fieldId",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "pleading-override-value",
+                "label": "明确填写值",
+                "path": "value",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "pleading-override-reason",
+                "label": "补充理由与复核说明",
+                "path": "reason",
+                "required": true
+              },
+              {
+                "kind": "json",
+                "id": "pleading-override-sources",
+                "label": "可选 sourceRefs；无来源主张不得标成已核实",
+                "path": "sourceRefs"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "pleading-current-issues",
+            "label": "当前要素 QA 与待确认事项",
+            "path": "computation.reviewEntries"
+          },
+          {
+            "kind": "result-table",
+            "id": "pleading-fields",
+            "label": "60 栏要素、填写状态和来源说明",
+            "path": "computation.pleading.fields",
+            "columns": [
+              {
+                "key": "pleading-field-label",
+                "label": "栏目",
+                "path": "label"
+              },
+              {
+                "key": "pleading-field-value",
+                "label": "填写值",
+                "path": "value"
+              },
+              {
+                "key": "pleading-field-status",
+                "label": "状态",
+                "path": "status"
+              },
+              {
+                "key": "pleading-field-note",
+                "label": "复核说明",
+                "path": "note"
+              }
+            ]
+          },
+          {
+            "kind": "artifact-list",
+            "id": "pleading-artifact-requests",
+            "label": "官方 DOCX 渲染请求（不是已发布文件）",
+            "path": "computation.artifactRequests"
+          },
+          {
+            "kind": "artifact-list",
+            "id": "pleading-published-artifacts",
+            "label": "真实草稿下载成果",
+            "path": "published.artifacts"
+          }
+        ]
+      },
+      {
+        "id": "review",
+        "label": "集中复核与修订",
+        "description": "人工决定不覆盖原材料；修订保存原值、理由、来源并生成新版本。",
+        "controls": [
+          {
+            "kind": "review-list",
+            "id": "review-entries",
+            "label": "待复核事项",
+            "path": "reviewEntries"
+          },
+          {
+            "kind": "number",
+            "id": "review-revision",
+            "label": "当前修订号（宿主注入）",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "array",
+            "id": "review-decisions",
+            "label": "当前事项复核决定",
+            "path": "decisions",
+            "minItems": 1,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "review-issue-id",
+                "label": "事项 ID",
+                "path": "issueId",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "review-issue-fingerprint",
+                "label": "事项指纹",
+                "path": "fingerprint",
+                "required": true
+              },
+              {
+                "kind": "number",
+                "id": "review-issue-revision",
+                "label": "事项修订号",
+                "path": "issueRevision",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "review-decision",
+                "label": "复核决定",
+                "path": "decision",
+                "required": true,
+                "options": [
+                  {
+                    "value": "reviewed",
+                    "label": "已复核"
+                  },
+                  {
+                    "value": "rejected",
+                    "label": "不采用"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "id": "review-reviewer",
+                "label": "复核人",
+                "path": "reviewer",
+                "required": true
+              },
+              {
+                "kind": "number",
+                "id": "review-decided-at",
+                "label": "复核时间戳（宿主注入）",
+                "path": "decidedAt",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "review-reason",
+                "label": "复核理由",
+                "path": "reason",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "revision",
+        "label": "不可变修订",
+        "description": "字段 overrides 可省略；lossClaim 缺省继承、null 撤销、对象完整替换，完全空修订拒绝。",
+        "controls": [
+          {
+            "kind": "review-list",
+            "id": "revision-current-issues",
+            "label": "修订前待处理事项",
+            "path": "reviewEntries"
+          },
+          {
+            "kind": "number",
+            "id": "revision-number",
+            "label": "当前修订号（宿主注入）",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "array",
+            "id": "revision-overrides",
+            "label": "字段修订",
+            "path": "overrides",
+            "minItems": 0,
+            "maxItems": 50,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "revision-document",
+                "label": "材料 ID",
+                "path": "documentId",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "revision-field",
+                "label": "字段 ID",
+                "path": "fieldId",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "revision-value",
+                "label": "修订值",
+                "path": "value",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "revision-reason",
+                "label": "修订理由与来源",
+                "path": "reason",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "revision-loss-currency",
+            "label": "新索赔币种（提供清单时完整替换）",
+            "path": "lossClaim.input.currency",
+            "placeholder": "CNY"
+          },
+          {
+            "kind": "select",
+            "id": "revision-loss-scenario",
+            "label": "新索赔情景",
+            "path": "lossClaim.scenarioId",
+            "options": [
+              {
+                "value": "best",
+                "label": "最佳"
+              },
+              {
+                "value": "expected",
+                "label": "预期"
+              },
+              {
+                "value": "conservative",
+                "label": "保守"
+              }
+            ]
+          },
+          {
+            "kind": "array",
+            "id": "revision-loss-items",
+            "label": "新索赔完整清单；null 撤销请使用下方 JSON",
+            "path": "lossClaim.input.items",
+            "minItems": 0,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "revision-loss-item-id",
+                "label": "项目 ID",
+                "path": "id",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "revision-loss-item-label",
+                "label": "项目名称",
+                "path": "label",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "revision-loss-item-kind",
+                "label": "项目类型",
+                "path": "kind",
+                "required": true,
+                "options": [
+                  {
+                    "value": "principal",
+                    "label": "principal"
+                  },
+                  {
+                    "value": "interest",
+                    "label": "interest"
+                  },
+                  {
+                    "value": "penalty",
+                    "label": "penalty"
+                  },
+                  {
+                    "value": "repair",
+                    "label": "repair"
+                  },
+                  {
+                    "value": "price-reduction",
+                    "label": "price-reduction"
+                  },
+                  {
+                    "value": "legal-cost",
+                    "label": "legal-cost"
+                  },
+                  {
+                    "value": "lost-profit",
+                    "label": "lost-profit"
+                  },
+                  {
+                    "value": "avoided-cost",
+                    "label": "avoided-cost"
+                  },
+                  {
+                    "value": "recovery",
+                    "label": "recovery"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "id": "revision-loss-item-amount",
+                "label": "非负 Decimal 金额",
+                "path": "amount",
+                "required": true
+              },
+              {
+                "kind": "json",
+                "id": "revision-loss-item-evidence",
+                "label": "evidenceIds 字符串数组",
+                "path": "evidenceIds",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "revision-loss-item-expected",
+                "label": "预期系数 0–1",
+                "path": "expectedFactor"
+              },
+              {
+                "kind": "text",
+                "id": "revision-loss-item-conservative",
+                "label": "保守系数 0–1",
+                "path": "conservativeFactor"
+              },
+              {
+                "kind": "textarea",
+                "id": "revision-loss-item-explanation",
+                "label": "金额与证据说明",
+                "path": "explanation",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "json",
+            "id": "revision-loss-interest",
+            "label": "新利息配置（完整替换）",
+            "path": "lossClaim.input.interest"
+          },
+          {
+            "kind": "textarea",
+            "id": "revision-loss-reason",
+            "label": "新清单及情景理由",
+            "path": "lossClaim.reason"
+          },
+          {
+            "kind": "json",
+            "id": "revision-loss-withdrawal",
+            "label": "完整 lossClaim 或 null（null 明确撤销；缺省继承）",
+            "path": "lossClaim"
+          }
+        ]
+      },
+      {
+        "id": "post-decision",
+        "label": "判后义务与履行回收",
+        "description": "结构化判决/调解主文、送达生效、救济期限、金钱与非金钱履行；普通结果只含匿名聚合。",
+        "controls": [
+          {
+            "kind": "json",
+            "id": "post-decision-input",
+            "label": "完整判后结构化输入",
+            "path": "postDecision",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "post-decision-lineage",
+            "label": "lineageId",
+            "path": "lineageId",
+            "required": true
+          },
+          {
+            "kind": "number",
+            "id": "post-decision-revision",
+            "label": "revision",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "qa",
+            "id": "post-decision-summary",
+            "label": "义务、救济与回收聚合",
+            "path": "output.computation.result.summary"
+          },
+          {
+            "kind": "review-list",
+            "id": "post-decision-issues",
+            "label": "当前主文、分配、期限与守恒问题",
+            "path": "output.computation.result.issues"
+          },
+          {
+            "kind": "result-table",
+            "id": "post-decision-currency",
+            "label": "币种守恒",
+            "path": "output.computation.result.summary.currencyTotals",
+            "columns": [
+              {
+                "key": "post-decision-currency-code",
+                "label": "币种",
+                "path": "currency"
+              },
+              {
+                "key": "post-decision-payable",
+                "label": "确认应付",
+                "path": "confirmedPayable"
+              },
+              {
+                "key": "post-decision-performed",
+                "label": "已履行分配",
+                "path": "allocatedPerformance"
+              },
+              {
+                "key": "post-decision-open",
+                "label": "未履行",
+                "path": "unperformed"
+              },
+              {
+                "key": "post-decision-other",
+                "label": "其他有证据处置",
+                "path": "evidencedOtherDisposition"
+              },
+              {
+                "key": "post-decision-over",
+                "label": "超额",
+                "path": "overAllocatedAmount"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "post-decision-review",
+        "label": "判后当前指纹复核",
+        "description": "律师确认主文、分配和期限；当事人权利决定不得由律师复核替代。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "post-decision-review-fingerprint",
+            "label": "当前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "json",
+            "id": "post-decision-review-decisions",
+            "label": "当前 issue/fingerprint/revision 复核决定",
+            "path": "decisions",
+            "required": true
+          },
+          {
+            "kind": "qa",
+            "id": "post-decision-review-result",
+            "label": "复核后安全结果",
+            "path": "output.computation.result.reviewSummary"
+          }
+        ]
+      },
+      {
+        "id": "post-decision-revision",
+        "label": "判后不可变修订",
+        "description": "每次修订保存原值、理由和前序来源指纹；旧复核不批准新 revision。",
+        "controls": [
+          {
+            "kind": "number",
+            "id": "post-decision-next-revision",
+            "label": "下一 revision",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "post-decision-revision-fingerprint",
+            "label": "修订前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "json",
+            "id": "post-decision-revision-changes",
+            "label": "结构化 path/value/reason/changedBy/changedAt",
+            "path": "changes",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "post-decision-delivery",
+        "label": "判后普通本地成果",
+        "description": "真实生成 DOCX/PDF/XLSX/ZIP 并不可变保存；不是上诉、执行申请或对外提交。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "post-decision-generation",
+            "label": "新 generationId",
+            "path": "generationId",
+            "required": true
+          },
+          {
+            "kind": "select",
+            "id": "post-decision-mode",
+            "label": "交付模式",
+            "path": "mode",
+            "required": true,
+            "options": [
+              {
+                "value": "draft",
+                "label": "工作草稿"
+              },
+              {
+                "value": "final",
+                "label": "当前复核完成的本地 final"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "post-decision-delivery-fingerprint",
+            "label": "当前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "artifact-list",
+            "id": "post-decision-published",
+            "label": "宿主真实普通成果",
+            "path": "output.published.artifacts"
+          }
+        ]
+      },
+      {
+        "id": "post-decision-sensitive",
+        "label": "判后独立授权敏感明细",
+        "description": "授权绑定当前 revision 和 sourceFingerprint；敏感 ZIP 单独保存，不进入普通归档。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "post-decision-sensitive-generation",
+            "label": "独立敏感 generationId",
+            "path": "generationId",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "post-decision-sensitive-fingerprint",
+            "label": "当前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "json",
+            "id": "post-decision-sensitive-authorization",
+            "label": "独立授权回执",
+            "path": "sensitiveDetailAuthorization",
+            "required": true
+          },
+          {
+            "kind": "artifact-list",
+            "id": "post-decision-sensitive-published",
+            "label": "独立敏感成果",
+            "path": "output.published-sensitive.artifacts"
+          }
+        ]
+      },
+      {
+        "id": "contract-disposition",
+        "label": "合同逐项处置",
+        "description": "仅对当前结构化条款形成律师处置清单；不是全文完整审查或自动生效合同。",
+        "controls": [
+          {
+            "kind": "source-picker",
+            "id": "contract-left-source",
+            "label": "左侧合同版本",
+            "path": "leftPath",
+            "accept": [
+              "docx",
+              "pdf",
+              "txt",
+              "md"
+            ],
+            "multiple": false
+          },
+          {
+            "kind": "source-picker",
+            "id": "contract-right-source",
+            "label": "右侧合同版本",
+            "path": "rightPath",
+            "accept": [
+              "docx",
+              "pdf",
+              "txt",
+              "md"
+            ],
+            "multiple": false
+          },
+          {
+            "kind": "select",
+            "id": "contract-original-side",
+            "label": "当前原合同所在侧",
+            "path": "contractSide",
+            "required": true,
+            "options": [
+              {
+                "value": "left",
+                "label": "左侧"
+              },
+              {
+                "value": "right",
+                "label": "右侧"
+              }
+            ]
+          },
+          {
+            "kind": "select",
+            "id": "contract-playbook",
+            "label": "合同 Playbook",
+            "path": "playbookId",
+            "required": true,
+            "options": [
+              {
+                "value": "equipment-sale",
+                "label": "设备买卖合同"
+              },
+              {
+                "value": "construction",
+                "label": "建设工程合同"
+              },
+              {
+                "value": "software",
+                "label": "软件开发合同"
+              },
+              {
+                "value": "lease",
+                "label": "租赁合同"
+              },
+              {
+                "value": "loan-guarantee",
+                "label": "借款与担保合同"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "contract-disposition-lineage",
+            "label": "独立 lineageId（宿主自动派生）",
+            "path": "lineageId",
+            "required": true
+          },
+          {
+            "kind": "number",
+            "id": "contract-disposition-revision",
+            "label": "初始 revision",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "qa",
+            "id": "contract-disposition-summary",
+            "label": "处置覆盖与状态统计",
+            "path": "output.computation.result.summary"
+          },
+          {
+            "kind": "result-table",
+            "id": "contract-disposition-items",
+            "label": "当前结构化条款与本地处置",
+            "path": "output.computation.workbench.items",
+            "columns": [
+              {
+                "key": "contract-item-id",
+                "label": "项目 ID",
+                "path": "itemId"
+              },
+              {
+                "key": "contract-item-label",
+                "label": "类别",
+                "path": "label"
+              },
+              {
+                "key": "contract-item-original",
+                "label": "原文",
+                "path": "originalText"
+              },
+              {
+                "key": "contract-item-operation",
+                "label": "当前处置",
+                "path": "decision.operation"
+              },
+              {
+                "key": "contract-item-reason",
+                "label": "理由",
+                "path": "decision.reason"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "contract-disposition-issues",
+            "label": "当前处置与复核事项",
+            "path": "output.computation.result.issues"
+          }
+        ]
+      },
+      {
+        "id": "contract-disposition-revision",
+        "label": "逐项处置修订",
+        "description": "每次提交生成独立 revision，保存原值、理由和时间；旧复核不批准新版本。",
+        "controls": [
+          {
+            "kind": "number",
+            "id": "contract-next-revision",
+            "label": "下一 revision（宿主自动递增）",
+            "path": "revision",
+            "required": true
+          },
+          {
+            "kind": "text",
+            "id": "contract-revision-fingerprint",
+            "label": "修订前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "array",
+            "id": "contract-disposition-changes",
+            "label": "逐项律师决定",
+            "path": "changes",
+            "minItems": 1,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "contract-change-item",
+                "label": "项目 ID",
+                "path": "itemId",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "contract-change-operation",
+                "label": "处置类型",
+                "path": "operation",
+                "required": true,
+                "options": [
+                  {
+                    "value": "accept",
+                    "label": "接受"
+                  },
+                  {
+                    "value": "amend",
+                    "label": "修改"
+                  },
+                  {
+                    "value": "remove",
+                    "label": "删除"
+                  },
+                  {
+                    "value": "supplement",
+                    "label": "补充"
+                  },
+                  {
+                    "value": "defer",
+                    "label": "暂缓（仅草稿）"
+                  }
+                ]
+              },
+              {
+                "kind": "textarea",
+                "id": "contract-change-text",
+                "label": "修改/补充文本",
+                "path": "amendedText"
+              },
+              {
+                "kind": "textarea",
+                "id": "contract-change-reason",
+                "label": "处置理由",
+                "path": "reason"
+              },
+              {
+                "kind": "text",
+                "id": "contract-change-by",
+                "label": "处置人",
+                "path": "changedBy",
+                "required": true
+              },
+              {
+                "kind": "number",
+                "id": "contract-change-at",
+                "label": "处置时间戳",
+                "path": "changedAt",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "result-table",
+            "id": "contract-revision-items",
+            "label": "修订后的当前条款",
+            "path": "output.computation.workbench.items",
+            "columns": [
+              {
+                "key": "contract-revision-item-id",
+                "label": "项目 ID",
+                "path": "itemId"
+              },
+              {
+                "key": "contract-revision-label",
+                "label": "类别",
+                "path": "label"
+              },
+              {
+                "key": "contract-revision-operation",
+                "label": "处置",
+                "path": "decision.operation"
+              },
+              {
+                "key": "contract-revision-text",
+                "label": "律师修改",
+                "path": "decision.amendedText"
+              },
+              {
+                "key": "contract-revision-reason",
+                "label": "理由",
+                "path": "decision.reason"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "contract-disposition-review",
+        "label": "合同处置当前指纹复核",
+        "description": "复核只绑定当前 issue、revision 和 fingerprint；待决、暂缓及来源不完整必须修订，不能通过复核消除。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "contract-review-fingerprint",
+            "label": "当前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "array",
+            "id": "contract-review-decisions",
+            "label": "当前事项复核决定",
+            "path": "decisions",
+            "minItems": 1,
+            "maxItems": 200,
+            "itemFields": [
+              {
+                "kind": "text",
+                "id": "contract-review-issue",
+                "label": "事项 ID",
+                "path": "issueId",
+                "required": true
+              },
+              {
+                "kind": "text",
+                "id": "contract-review-issue-fingerprint",
+                "label": "事项 fingerprint",
+                "path": "fingerprint",
+                "required": true
+              },
+              {
+                "kind": "number",
+                "id": "contract-review-issue-revision",
+                "label": "事项 revision",
+                "path": "issueRevision",
+                "required": true
+              },
+              {
+                "kind": "select",
+                "id": "contract-review-decision",
+                "label": "复核决定",
+                "path": "decision",
+                "required": true,
+                "options": [
+                  {
+                    "value": "reviewed",
+                    "label": "已复核"
+                  },
+                  {
+                    "value": "rejected",
+                    "label": "驳回，需修订"
+                  }
+                ]
+              },
+              {
+                "kind": "text",
+                "id": "contract-review-reviewer",
+                "label": "复核人",
+                "path": "reviewer",
+                "required": true
+              },
+              {
+                "kind": "textarea",
+                "id": "contract-review-reason",
+                "label": "复核理由",
+                "path": "reason",
+                "required": true
+              },
+              {
+                "kind": "number",
+                "id": "contract-review-decided-at",
+                "label": "复核时间戳",
+                "path": "decidedAt",
+                "required": true
+              }
+            ]
+          },
+          {
+            "kind": "qa",
+            "id": "contract-review-result",
+            "label": "当前复核汇总",
+            "path": "output.computation.result.reviewSummary"
+          }
+        ]
+      },
+      {
+        "id": "contract-disposition-delivery",
+        "label": "合同处置工作底稿",
+        "description": "生成真实 DOCX/PDF/XLSX/ZIP；公开 run.json 与 manifest 最小化，完整原文只在本地工作底稿中。",
+        "controls": [
+          {
+            "kind": "text",
+            "id": "contract-delivery-generation",
+            "label": "新 generationId（宿主自动派生）",
+            "path": "generationId",
+            "required": true
+          },
+          {
+            "kind": "select",
+            "id": "contract-delivery-mode",
+            "label": "交付模式",
+            "path": "mode",
+            "required": true,
+            "options": [
+              {
+                "value": "draft",
+                "label": "工作草稿"
+              },
+              {
+                "value": "final",
+                "label": "当前全项处置与复核完成的本地 final"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "contract-delivery-fingerprint",
+            "label": "当前 sourceFingerprint",
+            "path": "expectedSourceFingerprint",
+            "required": true
+          },
+          {
+            "kind": "artifact-list",
+            "id": "contract-delivery-published",
+            "label": "宿主真实成果",
+            "path": "output.published.artifacts"
+          }
+        ]
+      },
+      {
+        "id": "artifacts",
+        "label": "成果与交付",
+        "description": "这里显示导出请求和宿主真实成果；未发布文件不得标记为已交付。",
+        "controls": [
+          {
+            "kind": "select",
+            "id": "delivery-mode",
+            "label": "交付模式",
+            "path": "mode",
+            "required": true,
+            "options": [
+              {
+                "value": "draft",
+                "label": "工作草稿（允许保留未决事项）"
+              },
+              {
+                "value": "final",
+                "label": "正式交付（要求当前复核与法条核验全部通过）"
+              }
+            ]
+          },
+          {
+            "kind": "qa",
+            "id": "delivery-review-readiness",
+            "label": "当前交付门禁",
+            "path": "result.reviewSummary"
+          },
+          {
+            "kind": "artifact-list",
+            "id": "artifact-requests",
+            "label": "待宿主导出的成果",
+            "path": "artifactRequests"
+          },
+          {
+            "kind": "artifact-list",
+            "id": "artifact-files",
+            "label": "宿主已生成文件",
+            "path": "artifacts"
+          },
+          {
+            "kind": "qa",
+            "id": "artifact-qa",
+            "label": "起诉状与导出前 QA",
+            "path": "result.pleading.issues"
+          },
+          {
+            "kind": "artifact-list",
+            "id": "delivery-records",
+            "label": "历史交付记录",
+            "path": "result.deliveries"
+          }
+        ]
+      },
+      {
+        "id": "hearing",
+        "label": "开庭准备",
+        "description": "由同一中性计划派生双方工作稿，包含举证质证、反证、法官追问、金额和来源附录。",
+        "controls": [
+          {
+            "kind": "result-table",
+            "id": "hearing-issues",
+            "label": "争点与证明责任",
+            "path": "plan.issues",
+            "columns": [
+              {
+                "key": "hearing-id",
+                "label": "争点 ID",
+                "path": "id"
+              },
+              {
+                "key": "hearing-question",
+                "label": "问题",
+                "path": "question"
+              },
+              {
+                "key": "hearing-claimant",
+                "label": "原告观点",
+                "path": "strongestPositions.claimant"
+              },
+              {
+                "key": "hearing-respondent",
+                "label": "被告观点",
+                "path": "strongestPositions.respondent"
+              }
+            ]
+          },
+          {
+            "kind": "review-list",
+            "id": "hearing-missing",
+            "label": "庭前补材",
+            "path": "plan.missingItems"
+          },
+          {
+            "kind": "qa",
+            "id": "hearing-qa",
+            "label": "开庭来源与一致性 QA",
+            "path": "qa"
+          },
+          {
+            "kind": "artifact-list",
+            "id": "hearing-artifacts",
+            "label": "开庭成果导出请求",
+            "path": "artifactRequests"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "intake-preflight",
+        "executionId": "intake-preflight",
+        "label": "受理预检（不检索、不生成成果）",
+        "operation": "run",
+        "viewId": "materials"
+      },
+      {
+        "id": "intake.synthesize",
+        "executionId": "intake.synthesize",
+        "label": "整理材料并生成案件数据",
+        "operation": "run",
+        "viewId": "materials",
+        "requiresConfirmation": true,
+        "confirmationLabel": "宿主将读取所选材料并固化网页；仅生成工作稿，不自动发送。"
+      },
+      {
+        "id": "pro.analyze",
+        "label": "生成要件与证据链",
+        "operation": "run",
+        "viewId": "analysis"
+      },
+      {
+        "id": "pro.calculate-loss",
+        "label": "计算损失情景",
+        "operation": "run",
+        "viewId": "calculation"
+      },
+      {
+        "id": "pro.deadline",
+        "label": "计算程序期限",
+        "operation": "run",
+        "viewId": "calculation"
+      },
+      {
+        "id": "case-law.search",
+        "label": "检索并排序类案",
+        "operation": "run",
+        "viewId": "case-law",
+        "requiresConfirmation": true,
+        "confirmationLabel": "仅使用当前已核验案例索引，不宣称穷尽案例。"
+      },
+      {
+        "id": "pro.playbook",
+        "label": "映射合同差异到检查清单",
+        "operation": "run",
+        "viewId": "analysis",
+        "requiresConfirmation": true,
+        "confirmationLabel": "合同语义差异由宿主工具生成；未识别不等于不存在。"
+      },
+      {
+        "id": "pro.verify-authority",
+        "label": "核验官方法条原文",
+        "operation": "run",
+        "viewId": "analysis",
+        "requiresConfirmation": true,
+        "confirmationLabel": "宿主将访问官方来源；失败时保留待核验状态。"
+      },
+      {
+        "id": "pro.draft",
+        "label": "生成文书底稿与 QA",
+        "operation": "run",
+        "viewId": "drafting",
+        "requiresConfirmation": true,
+        "confirmationLabel": "工作稿包含待复核占位，不会自动导出或提交。"
+      },
+      {
+        "id": "pleading.fill",
+        "executionId": "pleading.fill",
+        "label": "根据当前案件生成要素式起诉状（草稿）",
+        "operation": "deliver",
+        "viewId": "pleading",
+        "requiresConfirmation": true,
+        "confirmationLabel": "仅生成官方模板本地工作稿；请复核来源、缺项、管辖、救济和签署，不自动递交或外发。"
+      },
+      {
+        "id": "case-law.refresh",
+        "label": "从官方来源更新案例库",
+        "operation": "run",
+        "viewId": "case-law",
+        "requiresConfirmation": true,
+        "confirmationLabel": "宿主将访问官方案例来源；更新失败时保留上一有效版本。"
+      },
+      {
+        "id": "matters.summary",
+        "label": "刷新案件与成果状态",
+        "operation": "run",
+        "viewId": "matter"
+      },
+      {
+        "id": "review.apply",
+        "label": "提交人工复核决定",
+        "operation": "review",
+        "viewId": "review",
+        "requiresConfirmation": true,
+        "confirmationLabel": "复核决定会改变来源指纹并保留理由。"
+      },
+      {
+        "id": "intake.revise",
+        "label": "创建不可变修订版本",
+        "operation": "revise",
+        "viewId": "revision",
+        "requiresConfirmation": true,
+        "confirmationLabel": "生成独立新版本，不覆盖原始材料和历史成果。"
+      },
+      {
+        "id": "post-decision.reconcile",
+        "executionId": "post-decision.reconcile",
+        "label": "重算判后义务与履行回收",
+        "operation": "run",
+        "viewId": "post-decision",
+        "requiresConfirmation": true,
+        "confirmationLabel": "仅生成匿名聚合和复核工作稿，不自动上诉或申请执行。"
+      },
+      {
+        "id": "post-decision.review",
+        "executionId": "post-decision.review",
+        "label": "提交判后当前指纹复核",
+        "operation": "review",
+        "viewId": "post-decision-review",
+        "requiresConfirmation": true,
+        "confirmationLabel": "复核决定绑定当前 issue、revision 和 fingerprint。"
+      },
+      {
+        "id": "post-decision.revise",
+        "executionId": "post-decision.revise",
+        "label": "创建判后不可变修订",
+        "operation": "revise",
+        "viewId": "post-decision-revision",
+        "requiresConfirmation": true,
+        "confirmationLabel": "旧复核失效，历史 revision 不覆盖。"
+      },
+      {
+        "id": "post-decision.delivery",
+        "executionId": "post-decision.delivery",
+        "label": "生成判后普通本地成果",
+        "operation": "deliver",
+        "viewId": "post-decision-delivery",
+        "requiresConfirmation": true,
+        "confirmationLabel": "只发布本地文件，不上诉、不申请执行、不外发。"
+      },
+      {
+        "id": "post-decision.sensitive-detail",
+        "executionId": "post-decision.sensitive-detail",
+        "label": "独立授权判后敏感明细",
+        "operation": "deliver",
+        "viewId": "post-decision-sensitive",
+        "requiresConfirmation": true,
+        "confirmationLabel": "敏感明细单独归档，授权不得沿用到其他 revision。"
+      },
+      {
+        "id": "delivery.run",
+        "executionId": "delivery.run",
+        "label": "按所选模式生成交付包",
+        "operation": "deliver",
+        "viewId": "artifacts",
+        "requiresConfirmation": true,
+        "confirmationLabel": "宿主将生成真实文件；final 会重新检查当前复核和法条精确核验，draft 明确保留工作草稿标识；不会自动发送。"
+      },
+      {
+        "id": "hearing.build",
+        "label": "生成开庭策略和双方工作稿",
+        "operation": "run",
+        "viewId": "hearing",
+        "requiresConfirmation": true,
+        "confirmationLabel": "仅供承办律师内部复核，不是出庭定稿。"
+      },
+      {
+        "id": "contract-disposition.run",
+        "executionId": "contract-disposition.run",
+        "label": "生成合同逐项处置清单",
+        "operation": "run",
+        "viewId": "contract-disposition",
+        "requiresConfirmation": true,
+        "confirmationLabel": "宿主将冻结并解析两份合同；仅覆盖当前结构化条款，不宣称全文完整审查。"
+      },
+      {
+        "id": "contract-disposition.revise",
+        "executionId": "contract-disposition.revise",
+        "label": "提交逐项律师处置",
+        "operation": "revise",
+        "viewId": "contract-disposition-revision",
+        "requiresConfirmation": true,
+        "confirmationLabel": "生成独立 revision 并保存原值和理由；旧复核将失效。"
+      },
+      {
+        "id": "contract-disposition.review",
+        "executionId": "contract-disposition.review",
+        "label": "复核当前合同处置指纹",
+        "operation": "review",
+        "viewId": "contract-disposition-review",
+        "requiresConfirmation": true,
+        "confirmationLabel": "复核仅绑定当前事项和指纹；待决、暂缓或来源不完整不能被批准。"
+      },
+      {
+        "id": "contract-disposition.deliver",
+        "executionId": "contract-disposition.deliver",
+        "label": "生成合同处置工作底稿",
+        "operation": "deliver",
+        "viewId": "contract-disposition-delivery",
+        "requiresConfirmation": true,
+        "confirmationLabel": "生成真实本地文件，不形成生效合同，不自动签署、上传或外发。"
+      }
+    ],
+    "chat": {
+      "executionId": "intake.synthesize",
+      "actionId": "intake.synthesize",
+      "attachments": true,
+      "urls": true
+    }
+  },
+  "executions": [
+    {
+      "id": "intake-preflight",
+      "operation": "run",
+      "purpose": "preflight",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查律师材料受理授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "task-begin",
+          "title": "创建可恢复材料预检任务",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "task"
+        },
+        {
+          "id": "documents-parse",
+          "title": "读取、哈希、解析文件并记录失败",
+          "kind": "capability",
+          "capabilityId": "documents.parse",
+          "input": {
+            "kind": "step",
+            "stepId": "task-begin",
+            "path": "$"
+          },
+          "outputKey": "documents"
+        },
+        {
+          "id": "web-capture",
+          "title": "固化网页正文、快照和最终地址",
+          "kind": "capability",
+          "capabilityId": "network.capture",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-parse",
+            "path": "$"
+          },
+          "outputKey": "captured"
+        },
+        {
+          "id": "intake.classify-many",
+          "title": "按律师包规则分类已固化材料",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "web-capture",
+            "path": "$"
+          },
+          "outputKey": "classified"
+        },
+        {
+          "id": "intake-preflight",
+          "title": "仅合成材料预检结果并保留缺失与冲突",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "intake.classify-many",
+            "path": "$"
+          },
+          "outputKey": "preflight"
+        }
+      ]
+    },
+    {
+      "id": "intake.synthesize",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查律师材料受理授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "task-begin",
+          "title": "创建可恢复材料受理任务",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "task"
+        },
+        {
+          "id": "documents-parse",
+          "title": "读取、哈希、解析文件并记录失败",
+          "kind": "capability",
+          "capabilityId": "documents.parse",
+          "input": {
+            "kind": "step",
+            "stepId": "task-begin",
+            "path": "$"
+          },
+          "outputKey": "documents"
+        },
+        {
+          "id": "web-capture",
+          "title": "固化网页正文、快照和最终地址",
+          "kind": "capability",
+          "capabilityId": "network.capture",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-parse",
+            "path": "$"
+          },
+          "outputKey": "captured"
+        },
+        {
+          "id": "intake.classify-many",
+          "title": "按律师包规则分类已固化材料",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "web-capture",
+            "path": "$"
+          },
+          "outputKey": "classified"
+        },
+        {
+          "id": "case-index-read",
+          "title": "读取当前案例索引及只读种子回退",
+          "kind": "capability",
+          "capabilityId": "case-library.read",
+          "input": {
+            "kind": "step",
+            "stepId": "intake.classify-many",
+            "path": "$"
+          },
+          "outputKey": "case-index"
+        },
+        {
+          "id": "intake.synthesize",
+          "title": "合成案件并识别待核验法条",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "case-index-read",
+            "path": "$"
+          },
+          "outputKey": "draft-computation"
+        },
+        {
+          "id": "authority-fetch",
+          "title": "联网核验待核查法条并保留快照",
+          "kind": "capability",
+          "capabilityId": "authority.fetch",
+          "input": {
+            "kind": "step",
+            "stepId": "intake.synthesize",
+            "path": "$"
+          },
+          "outputKey": "verified-authorities"
+        },
+        {
+          "id": "intake.synthesize-verified",
+          "title": "按法条核验结果重算案件和全部报告",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "authority-fetch",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "律师复核矛盾、缺失和起诉状 QA",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "intake.synthesize-verified",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "documents-render",
+          "title": "按导出请求生成真实 DOCX 和 XLSX",
+          "kind": "capability",
+          "capabilityId": "documents.render",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "artifacts"
+        },
+        {
+          "id": "evidence-register",
+          "title": "登记来源材料和真实导出成果",
+          "kind": "capability",
+          "capabilityId": "evidence.register",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-render",
+            "path": "$"
+          },
+          "outputKey": "evidence"
+        },
+        {
+          "id": "task-complete",
+          "title": "原子保存检查点和真实任务成果",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "evidence-register",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "intake.revise",
+      "operation": "revise",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查修订授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "base-checkpoint",
+          "title": "读取冻结材料、历史修订和有效法条",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "base"
+        },
+        {
+          "id": "intake.revise",
+          "title": "创建带原值和理由的独立修订",
+          "kind": "engine",
+          "operation": "revise",
+          "input": {
+            "kind": "step",
+            "stepId": "base-checkpoint",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "复核修订值及重新生成的全部数据",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "intake.revise",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "documents-render",
+          "title": "在新目录生成修订成果",
+          "kind": "capability",
+          "capabilityId": "documents.render",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "artifacts"
+        },
+        {
+          "id": "task-complete",
+          "title": "保存新版本且不覆盖历史任务",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-render",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "review.apply",
+      "operation": "review",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查复核授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "source-checkpoint",
+          "title": "读取父结果并绑定当前来源指纹",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "source"
+        },
+        {
+          "id": "review.apply",
+          "title": "应用复核决定并重算来源指纹",
+          "kind": "engine",
+          "operation": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "source-checkpoint",
+            "path": "$"
+          },
+          "outputKey": "computation"
+        },
+        {
+          "id": "review-commit",
+          "title": "在完成任务上原子提交复核决定",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "review.apply",
+            "path": "$"
+          },
+          "outputKey": "committed"
+        }
+      ]
+    },
+    {
+      "id": "pro.analyze",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.analyze",
+          "title": "生成要件、证明责任和证据缺口",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "analysis"
+        }
+      ]
+    },
+    {
+      "id": "pro.calculate-loss",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.calculate-loss",
+          "title": "精确计算损失情景和公式",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "loss"
+        }
+      ]
+    },
+    {
+      "id": "pro.deadline",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.deadline",
+          "title": "按历法和工作日规则计算期限",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "deadline"
+        }
+      ]
+    },
+    {
+      "id": "pro.playbook",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "semantic-diff",
+          "title": "由宿主生成有锚点的合同语义差异",
+          "kind": "capability",
+          "capabilityId": "semantic.diff",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "diff"
+        },
+        {
+          "id": "pro.playbook",
+          "title": "映射合同类型检查项和证据要求",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "semantic-diff",
+            "path": "$"
+          },
+          "outputKey": "assessment",
+          "requiresReview": true
+        }
+      ]
+    },
+    {
+      "id": "pro.verify-authority",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "authority-fetch",
+          "title": "获取官方法规元数据和正文快照",
+          "kind": "capability",
+          "capabilityId": "authority.fetch",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "snapshot"
+        },
+        {
+          "id": "pro.verify-authority",
+          "title": "精确核对法名、条号、原文和效力",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "authority-fetch",
+            "path": "$"
+          },
+          "outputKey": "authority"
+        }
+      ]
+    },
+    {
+      "id": "pro.draft",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.draft",
+          "title": "生成文书底稿、JSON 和 QA",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "work",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "复核主体、管辖、金额、法条和证据",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "pro.draft",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "documents-render",
+          "title": "生成真实 DOCX 工作包",
+          "kind": "capability",
+          "capabilityId": "documents.render",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "artifact"
+        }
+      ]
+    },
+    {
+      "id": "case-law.search",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "case-index-read",
+          "title": "读取并校验案例索引",
+          "kind": "capability",
+          "capabilityId": "case-library.read",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "case-index"
+        },
+        {
+          "id": "case-law.search",
+          "title": "分层排序类案并生成报告数据",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "case-index-read",
+            "path": "$"
+          },
+          "outputKey": "case-law"
+        }
+      ]
+    },
+    {
+      "id": "case-law.refresh",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查案例库更新授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "case-index-read",
+          "title": "读取当前有效案例版本",
+          "kind": "capability",
+          "capabilityId": "case-library.read",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "case-index"
+        },
+        {
+          "id": "case-capture",
+          "title": "从官方来源固化案例正文和快照",
+          "kind": "capability",
+          "capabilityId": "case-library.refresh",
+          "input": {
+            "kind": "step",
+            "stepId": "case-index-read",
+            "path": "$"
+          },
+          "outputKey": "captures"
+        },
+        {
+          "id": "case-law.refresh-merge",
+          "title": "校验新正文并保留更新失败时的旧版本",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "case-capture",
+            "path": "$"
+          },
+          "outputKey": "merged"
+        },
+        {
+          "id": "case-index-write",
+          "title": "原子保存新案例索引",
+          "kind": "capability",
+          "capabilityId": "case-library.write",
+          "input": {
+            "kind": "step",
+            "stepId": "case-law.refresh-merge",
+            "path": "$"
+          },
+          "outputKey": "saved"
+        }
+      ]
+    },
+    {
+      "id": "pleading.fill",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "ordinary",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查要素式起诉状出稿授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "source-checkpoint",
+          "title": "读取当前案件或结构化输入并核对来源指纹",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "source"
+        },
+        {
+          "id": "pleading.fill",
+          "title": "生成官方要素式起诉状草稿和单项发布计划",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "source-checkpoint",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "复核当事人、管辖、诉讼请求、事实、缺项和签署边界",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "pleading.fill",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "documents-render",
+          "title": "按官方模板生成真实要素式起诉状 DOCX",
+          "kind": "capability",
+          "capabilityId": "documents.render",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "rendered"
+        },
+        {
+          "id": "archive.create",
+          "title": "创建含 DOCX、字段来源 QA 和 manifest 的草稿 ZIP",
+          "kind": "capability",
+          "capabilityId": "archive.create",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-render",
+            "path": "delivery.archive"
+          },
+          "outputKey": "archived"
+        },
+        {
+          "id": "publish-artifacts",
+          "title": "不可变发布本地草稿，不自动签署、递交或外发",
+          "kind": "capability",
+          "capabilityId": "publish.artifacts",
+          "input": {
+            "kind": "step",
+            "stepId": "archive.create",
+            "path": "$"
+          },
+          "outputKey": "published"
+        },
+        {
+          "id": "pleading.record-publication",
+          "title": "按真实发布回执登记当前来源成果",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "publish-artifacts",
+            "path": "$"
+          },
+          "outputKey": "recorded"
+        },
+        {
+          "id": "task-complete",
+          "title": "原子保存出稿检查点和真实下载成果",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "pleading.record-publication",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "hearing.build",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查开庭准备授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "source-checkpoint",
+          "title": "核验来源任务和来源指纹",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "source"
+        },
+        {
+          "id": "hearing.build",
+          "title": "生成中性开庭计划和双方工作稿",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "source-checkpoint",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "复核开庭 QA、未决矛盾和备位意见",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "hearing.build",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "documents-render",
+          "title": "生成开庭 DOCX、阅读版 PDF 和来源 JSON",
+          "kind": "capability",
+          "capabilityId": "documents.render",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "artifacts"
+        },
+        {
+          "id": "task-complete",
+          "title": "发布同来源指纹的开庭任务成果",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-render",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "delivery.run",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "ordinary",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查交付授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "source-checkpoint",
+          "title": "冻结来源任务、修订和开庭成果版本",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "source"
+        },
+        {
+          "id": "delivery-preflight",
+          "title": "在新建 staging 前重算当前交付门禁",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "source-checkpoint",
+            "path": "$"
+          },
+          "outputKey": "preflight",
+          "requiresReview": true
+        },
+        {
+          "id": "delivery-prepare",
+          "title": "独占复制、渲染、汇编并哈希真实文件",
+          "kind": "capability",
+          "capabilityId": "delivery.prepare",
+          "input": {
+            "kind": "step",
+            "stepId": "delivery-preflight",
+            "path": "$"
+          },
+          "outputKey": "prepared"
+        },
+        {
+          "id": "delivery.plan",
+          "title": "生成同版本交付 manifest 数据",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "delivery-prepare",
+            "path": "$"
+          },
+          "outputKey": "manifest",
+          "requiresReview": true
+        },
+        {
+          "id": "lawyer-review",
+          "title": "确认交付清单和未决复核边界",
+          "kind": "review",
+          "input": {
+            "kind": "step",
+            "stepId": "delivery.plan",
+            "path": "$"
+          },
+          "outputKey": "review",
+          "requiresReview": true
+        },
+        {
+          "id": "delivery-publish",
+          "title": "独占写入 manifest、ZIP 并登记交付记录",
+          "kind": "capability",
+          "capabilityId": "delivery.publish",
+          "input": {
+            "kind": "step",
+            "stepId": "lawyer-review",
+            "path": "$"
+          },
+          "outputKey": "published"
+        },
+        {
+          "id": "task-complete",
+          "title": "原子完成任务且保留历史交付",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "delivery-publish",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "matters.summary",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "runtime-read",
+          "title": "读取案件任务和历史交付",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "tasks"
+        },
+        {
+          "id": "matters.summary",
+          "title": "生成案件首页、复核和成果新鲜度数据",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "runtime-read",
+            "path": "$"
+          },
+          "outputKey": "summary"
+        }
+      ]
+    },
+    {
+      "id": "role.eval",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "role.eval",
+          "title": "运行当前 RolePack 的确定性检查案例",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "evaluation"
+        }
+      ]
+    },
+    {
+      "id": "post-decision.reconcile",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "post-decision.reconcile",
+          "title": "重算判后义务、救济期限与履行回收守恒",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        }
+      ]
+    },
+    {
+      "id": "post-decision.review",
+      "operation": "review",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "authorize-post-decision-review",
+          "title": "确认当前判后 revision 的律师复核决定",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "decisions"
+          },
+          "outputKey": "approval",
+          "requiresReview": true
+        },
+        {
+          "id": "post-decision.review",
+          "title": "追加指纹化复核决定并保留普通安全投影",
+          "kind": "engine",
+          "operation": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "computation"
+        }
+      ]
+    },
+    {
+      "id": "post-decision.revise",
+      "operation": "revise",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "authorize-post-decision-revision",
+          "title": "确认判后结构化修订和旧复核失效",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "changes"
+          },
+          "outputKey": "approval",
+          "requiresReview": true
+        },
+        {
+          "id": "post-decision.revise",
+          "title": "追加独立判后 revision 并重算全部守恒",
+          "kind": "engine",
+          "operation": "revise",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "computation"
+        }
+      ]
+    },
+    {
+      "id": "post-decision.delivery",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "ordinary",
+      "steps": [
+        {
+          "id": "post-decision.delivery",
+          "title": "生成普通判后交付计划和当前复核门禁",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "prepared",
+          "requiresReview": true
+        },
+        {
+          "id": "render-document",
+          "title": "真实生成判后 DOCX 工作底稿",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "post-decision.delivery",
+            "path": "delivery.document"
+          },
+          "outputKey": "document"
+        },
+        {
+          "id": "render-pdf",
+          "title": "真实生成判后 PDF 阅读稿",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "post-decision.delivery",
+            "path": "delivery.pdf"
+          },
+          "outputKey": "pdf"
+        },
+        {
+          "id": "render-workbook",
+          "title": "真实生成判后 Decimal 聚合工作簿",
+          "kind": "capability",
+          "capabilityId": "workbook.create",
+          "input": {
+            "kind": "step",
+            "stepId": "post-decision.delivery",
+            "path": "delivery.workbook"
+          },
+          "outputKey": "workbook"
+        },
+        {
+          "id": "create-archive",
+          "title": "创建只含普通安全投影的判后 ZIP",
+          "kind": "capability",
+          "capabilityId": "archive.create",
+          "input": {
+            "kind": "step",
+            "stepId": "post-decision.delivery",
+            "path": "delivery.archive"
+          },
+          "outputKey": "archive"
+        },
+        {
+          "id": "publish-artifacts",
+          "title": "不可变发布本地 generation，不上诉、不申请执行、不外发",
+          "kind": "capability",
+          "capabilityId": "publish.artifacts",
+          "input": {
+            "kind": "step",
+            "stepId": "create-archive",
+            "path": "$"
+          },
+          "outputKey": "published"
+        },
+        {
+          "id": "post-decision.record-publication",
+          "title": "仅按真实宿主回执追加判后历史成果",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "publish-artifacts",
+            "path": "$"
+          },
+          "outputKey": "recorded"
+        }
+      ]
+    },
+    {
+      "id": "post-decision.sensitive-detail",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "sensitive",
+      "steps": [
+        {
+          "id": "authorize-sensitive-detail",
+          "title": "独立确认当前 revision 和来源指纹的敏感明细授权",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "sensitiveDetailAuthorization"
+          },
+          "outputKey": "authorization",
+          "requiresReview": true
+        },
+        {
+          "id": "post-decision.sensitive-detail",
+          "title": "生成独立授权敏感明细 ZIP 计划",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "prepared-sensitive"
+        },
+        {
+          "id": "create-sensitive-archive",
+          "title": "单独创建敏感明细 ZIP，不混入普通成果",
+          "kind": "capability",
+          "capabilityId": "archive.create",
+          "input": {
+            "kind": "step",
+            "stepId": "post-decision.sensitive-detail",
+            "path": "delivery.archive"
+          },
+          "outputKey": "sensitive-archive"
+        },
+        {
+          "id": "publish-sensitive-artifacts",
+          "title": "独立保存敏感 generation，不执行外部提交",
+          "kind": "capability",
+          "capabilityId": "publish.artifacts",
+          "input": {
+            "kind": "step",
+            "stepId": "create-sensitive-archive",
+            "path": "$"
+          },
+          "outputKey": "published-sensitive"
+        },
+        {
+          "id": "post-decision.record-sensitive-publication",
+          "title": "按真实回执登记独立敏感成果",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "publish-sensitive-artifacts",
+            "path": "$"
+          },
+          "outputKey": "recorded-sensitive"
+        }
+      ]
+    },
+    {
+      "id": "contract-disposition.run",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "entitlement",
+          "title": "检查合同逐项处置授权",
+          "kind": "capability",
+          "capabilityId": "entitlement.check",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "entitled"
+        },
+        {
+          "id": "task-begin",
+          "title": "创建独立合同处置任务",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "entitlement",
+            "path": "$"
+          },
+          "outputKey": "task"
+        },
+        {
+          "id": "documents-parse",
+          "title": "冻结、哈希并解析左右合同来源",
+          "kind": "capability",
+          "capabilityId": "documents.parse",
+          "input": {
+            "kind": "step",
+            "stepId": "task-begin",
+            "path": "$"
+          },
+          "outputKey": "documents"
+        },
+        {
+          "id": "semantic-diff",
+          "title": "生成有来源锚点的合同语义差异",
+          "kind": "capability",
+          "capabilityId": "semantic.diff",
+          "input": {
+            "kind": "step",
+            "stepId": "documents-parse",
+            "path": "$"
+          },
+          "outputKey": "diff"
+        },
+        {
+          "id": "contract-disposition.run",
+          "title": "生成当前结构化条款和 Playbook 处置清单",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "step",
+            "stepId": "semantic-diff",
+            "path": "$"
+          },
+          "outputKey": "computation",
+          "requiresReview": true
+        },
+        {
+          "id": "task-complete",
+          "title": "持久化独立合同处置 checkpoint",
+          "kind": "capability",
+          "capabilityId": "runtime.tasks",
+          "input": {
+            "kind": "step",
+            "stepId": "contract-disposition.run",
+            "path": "$"
+          },
+          "outputKey": "completed"
+        }
+      ]
+    },
+    {
+      "id": "contract-disposition.review",
+      "operation": "review",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "authorize-contract-disposition-review",
+          "title": "确认当前合同处置 revision 的律师复核",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "decisions"
+          },
+          "outputKey": "approval",
+          "requiresReview": true
+        },
+        {
+          "id": "contract-disposition.review",
+          "title": "追加当前条款指纹复核决定",
+          "kind": "engine",
+          "operation": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "computation"
+        }
+      ]
+    },
+    {
+      "id": "contract-disposition.revise",
+      "operation": "revise",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "authorize-contract-disposition-revision",
+          "title": "确认逐项处置和旧复核失效",
+          "kind": "review",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "changes"
+          },
+          "outputKey": "approval",
+          "requiresReview": true
+        },
+        {
+          "id": "contract-disposition.revise",
+          "title": "追加不可变合同处置 revision",
+          "kind": "engine",
+          "operation": "revise",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "computation"
+        }
+      ]
+    },
+    {
+      "id": "contract-disposition.deliver",
+      "operation": "deliver",
+      "purpose": "delivery",
+      "deliveryScope": "ordinary",
+      "steps": [
+        {
+          "id": "contract-disposition.deliver",
+          "title": "在文件 staging 前核验当前处置与 final 门禁",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "prepared",
+          "requiresReview": true
+        },
+        {
+          "id": "render-contract-disposition-document",
+          "title": "真实生成逐项处置 DOCX",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "contract-disposition.deliver",
+            "path": "delivery.document"
+          },
+          "outputKey": "document"
+        },
+        {
+          "id": "render-contract-disposition-pdf",
+          "title": "真实生成逐项处置 PDF",
+          "kind": "capability",
+          "capabilityId": "document.create",
+          "input": {
+            "kind": "step",
+            "stepId": "contract-disposition.deliver",
+            "path": "delivery.pdf"
+          },
+          "outputKey": "pdf"
+        },
+        {
+          "id": "render-contract-disposition-workbook",
+          "title": "真实生成逐项处置 XLSX",
+          "kind": "capability",
+          "capabilityId": "workbook.create",
+          "input": {
+            "kind": "step",
+            "stepId": "contract-disposition.deliver",
+            "path": "delivery.workbook"
+          },
+          "outputKey": "workbook"
+        },
+        {
+          "id": "create-contract-disposition-archive",
+          "title": "创建含最小化 run.json 的真实 ZIP",
+          "kind": "capability",
+          "capabilityId": "archive.create",
+          "input": {
+            "kind": "step",
+            "stepId": "contract-disposition.deliver",
+            "path": "delivery.archive"
+          },
+          "outputKey": "archive"
+        },
+        {
+          "id": "publish-contract-disposition-artifacts",
+          "title": "不可变发布本地合同处置 generation",
+          "kind": "capability",
+          "capabilityId": "publish.artifacts",
+          "input": {
+            "kind": "step",
+            "stepId": "create-contract-disposition-archive",
+            "path": "$"
+          },
+          "outputKey": "published"
+        },
+        {
+          "id": "contract-disposition.record-publication",
+          "title": "仅按真实宿主回执追加历史成果",
+          "kind": "engine",
+          "operation": "deliver",
+          "input": {
+            "kind": "step",
+            "stepId": "publish-contract-disposition-artifacts",
+            "path": "$"
+          },
+          "outputKey": "recorded"
+        }
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "documents.parse",
+      "apiVersion": "1.0.0",
+      "permission": "files.read"
+    },
+    {
+      "id": "network.capture",
+      "apiVersion": "1.0.0",
+      "permission": "network.read",
+      "hosts": [
+        "flk.npc.gov.cn",
+        "www.gov.cn",
+        "www.court.gov.cn",
+        "court.gov.cn"
+      ]
+    },
+    {
+      "id": "authority.fetch",
+      "apiVersion": "1.0.0",
+      "permission": "network.read",
+      "hosts": [
+        "flk.npc.gov.cn",
+        "www.gov.cn",
+        "www.court.gov.cn"
+      ]
+    },
+    {
+      "id": "case-library.read",
+      "apiVersion": "1.0.0",
+      "permission": "tools.invoke"
+    },
+    {
+      "id": "case-library.write",
+      "apiVersion": "1.0.0",
+      "permission": "tools.invoke"
+    },
+    {
+      "id": "case-library.refresh",
+      "apiVersion": "1.0.0",
+      "permission": "network.read",
+      "hosts": [
+        "www.court.gov.cn",
+        "court.gov.cn"
+      ]
+    },
+    {
+      "id": "documents.render",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "delivery.prepare",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "delivery.publish",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "evidence.register",
+      "apiVersion": "1.0.0",
+      "permission": "tools.invoke"
+    },
+    {
+      "id": "runtime.tasks",
+      "apiVersion": "1.0.0",
+      "permission": "tools.invoke"
+    },
+    {
+      "id": "entitlement.check",
+      "apiVersion": "1.0.0",
+      "permission": "tools.invoke"
+    },
+    {
+      "id": "semantic.diff",
+      "apiVersion": "1.0.0",
+      "permission": "files.read"
+    },
+    {
+      "id": "document.create",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "workbook.create",
+      "apiVersion": "1.0.0",
+      "permission": "documents.write"
+    },
+    {
+      "id": "archive.create",
+      "apiVersion": "1.0.0",
+      "permission": "files.write"
+    },
+    {
+      "id": "publish.artifacts",
+      "apiVersion": "1.0.0",
+      "permission": "files.write"
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "size": 7583,
+      "sha256": "43265e19d0ad2dfd14728ce572f5068db0ca7be6f29d06d3c828901d5c868427"
+    },
+    {
+      "path": "capabilities.json",
+      "size": 1643,
+      "sha256": "b1b54a476aa37f3b7085ec6ed7c6473499875194a36f5f26d9bd92320b0d0b6d"
+    },
+    {
+      "path": "executions.json",
+      "size": 28801,
+      "sha256": "f58339eccec45c056de61b6479b85441f3065265bbc1d576114c65ee832087c9"
+    },
+    {
+      "path": "history/releases.json",
+      "size": 6045,
+      "sha256": "b0256499a71a29098e33d63b6ec5355c4a38deb9019ae163c3f21ea45da3e4db"
+    },
+    {
+      "path": "history/role-packs/1.0.0.json",
+      "size": 28704,
+      "sha256": "8d8fbc1207f2b6a2afb6eb87f117b4944bb420429fcb573697f723678e2a81f4"
+    },
+    {
+      "path": "history/role-packs/1.10.0.json",
+      "size": 43621,
+      "sha256": "3a0513423c54d9757fed4577cd14e978442c687e2a1b19123844d727acf5fdc4"
+    },
+    {
+      "path": "history/role-packs/1.11.0.json",
+      "size": 49730,
+      "sha256": "ae2ca4d84a3400133060697162204dc0ae1bd97c959f7adf38262ac4eb7a5cb6"
+    },
+    {
+      "path": "history/role-packs/1.12.0.json",
+      "size": 55648,
+      "sha256": "09006a4d3a66218acdc182e7f49b0ac03f295d473cf575c72febae452e03e710"
+    },
+    {
+      "path": "history/role-packs/1.12.1.json",
+      "size": 55648,
+      "sha256": "f8322029b0ad697efca14747a22bda55bc54ac9a55a0d9456f8eb1ae1bd96c66"
+    },
+    {
+      "path": "history/role-packs/1.13.0.json",
+      "size": 55648,
+      "sha256": "be3d116dc14feb456bb688c06411c45a1b13e46c72b68e3e0533535eba4f395a"
+    },
+    {
+      "path": "history/role-packs/1.3.0.json",
+      "size": 32452,
+      "sha256": "010087844e7de0af3900580e0b91d42b29ce95aab2f4b1186ddfea06864c80aa"
+    },
+    {
+      "path": "history/role-packs/1.4.0.json",
+      "size": 35877,
+      "sha256": "f41fc4d515f141313d619d7fd356d7c71ef32cd2fce43bc3670b24cd10a01b17"
+    },
+    {
+      "path": "history/role-packs/1.5.0.json",
+      "size": 37393,
+      "sha256": "9da2823a0372ba269a29a0561f35fe70cfdad786d7f8ef3269015e1db9d29065"
+    },
+    {
+      "path": "history/role-packs/1.6.0.json",
+      "size": 38601,
+      "sha256": "6aa373577da0405feb8fec67b2d09f56812e73a486d7995168246b8cb0131305"
+    },
+    {
+      "path": "history/role-packs/1.7.0.json",
+      "size": 40644,
+      "sha256": "421aa03cb0c4d9656670c2ed5b6331ffee15d2db239bc13468e397a2f8c326e3"
+    },
+    {
+      "path": "history/role-packs/1.8.0.json",
+      "size": 43343,
+      "sha256": "993b6413854dd3347eb20695784dde7c8a71d77d9f61e56236c12555c41c527e"
+    },
+    {
+      "path": "history/role-packs/1.8.1.json",
+      "size": 43343,
+      "sha256": "56eccc88bff7b93667b4c1ecb00382589831c0ce0b02df2a2eebfe6e6f063679"
+    },
+    {
+      "path": "history/role-packs/1.8.2.json",
+      "size": 43343,
+      "sha256": "86b2993fa6137546d46faa654542e6b80e3d65595839f7e584eb4845e60cbf36"
+    },
+    {
+      "path": "history/role-packs/1.8.3.json",
+      "size": 43343,
+      "sha256": "652816754acf2d46f644ed09079cc0dda8f95b2ab64eeea9498ba1c91b289d4c"
+    },
+    {
+      "path": "history/role-packs/1.8.4.json",
+      "size": 43343,
+      "sha256": "78aed5ffea277d591bace4f7e26f36a854c4ddd024c9068cb294ef38f83ee329"
+    },
+    {
+      "path": "history/role-packs/1.8.5.json",
+      "size": 43343,
+      "sha256": "70413b7de0061c5dc02ef911b34774750345ceeabc59c3afea4c5dadc7b4150f"
+    },
+    {
+      "path": "history/role-packs/1.8.6.json",
+      "size": 43343,
+      "sha256": "4c063be71c625a10c5fefdd51f2064c87ae2ede5ffc721d6f17fb221e6ebd3f6"
+    },
+    {
+      "path": "history/role-packs/1.8.7.json",
+      "size": 43343,
+      "sha256": "27f251a1ba30f1b64083739c9eab52d0ddfef369a4e205a2707047b0d30b56ed"
+    },
+    {
+      "path": "history/role-packs/1.9.0.json",
+      "size": 43728,
+      "sha256": "64b830788544fbe184fcf13d5a48f2edbd1dd496a6df5b0c6de7bb42f7139540"
+    },
+    {
+      "path": "host-contract.json",
+      "size": 15178,
+      "sha256": "2f525090c46685c4d5ba5f498e4b5e6553ab937c30cd850542bc1ed4a4641706"
+    },
+    {
+      "path": "resources/legal-case-law/seed-v1.json",
+      "size": 53162,
+      "sha256": "0a299519166066dfbf8278a844f916b352043fe5dfe141f41d3f8e2e775164fe"
+    },
+    {
+      "path": "resources/legal-forms/sale-contract/complaint-template.docx",
+      "size": 34313,
+      "sha256": "643e71e164e093f0e9d413ac58a128e89ab5b02fe4b34207a688081f25278517"
+    },
+    {
+      "path": "resources/legal-forms/sale-contract/complaint-template.json",
+      "size": 762,
+      "sha256": "7032585da33815defdbaf4897b899328f9c71aea69b007964659418f5731e83c"
+    },
+    {
+      "path": "role-pack.json",
+      "size": 56817,
+      "sha256": "8a3cc15d9813542ed0d53ea4210b20507fad7cd272193ec4f999b9aacbd8749a"
+    },
+    {
+      "path": "runtime/engine.js",
+      "size": 468387,
+      "sha256": "83888de9dccc74b5dcfc49548dd51bbdc67ad3178190fc99f4e174a403323a5f"
+    },
+    {
+      "path": "workspace.json",
+      "size": 59076,
+      "sha256": "4f04e9945c0b2fbe307e88617a79c8926fe397c9b1a0076186f774900c0f7a1e"
+    }
+  ]
+}

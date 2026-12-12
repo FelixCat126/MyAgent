@@ -1,4 +1,4 @@
-import type { Message, WebSearchProvider, ModelConfig } from '../types';
+import type { Message, WebSearchProvider, ModelConfig, MessageKnowledge } from '../types';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useKnowledgeStore } from '../store/knowledgeStore';
 import { getWebSearchQueryIfTriggered } from '../utils/webSearchTrigger';
@@ -9,6 +9,10 @@ import type { Locale } from '../i18n/types';
 import { resolveSessionProjectContext } from '../features/personal/context';
 import { useChatStore } from '../store/chatStore';
 import { withoutGeneratedRuntimeContext } from '../utils/runtimeContext';
+import { useMemoryStore } from '../features/memory/store';
+import { buildMemorySystemText } from '../features/memory/context';
+import { injectRolePackMessages } from './rolePackContext';
+import { injectGlobalMemory } from '../features/memory/globalMemoryInjection';
 
 function userQueryTextForRag(m: Message): string {
   const t = (m.content || '').trim();
@@ -25,13 +29,15 @@ export type VectorRagSendHint =
   | { kind: 'empty' }
   | { kind: 'error'; message: string };
 
+export type KnowledgeSendContext = Pick<MessageKnowledge, 'root' | 'sources' | 'retrievedCount'>;
+
 /** 工作区向量索引：按用户问题检索相关片段（不落盘到聊天记录）。不设关键词门控；是否注入由主进程嵌入 + 相关度阈值决定。 */
 async function maybeInjectVectorRag(
   sessionMessages: Message[],
   userMessage: Message,
   skip?: boolean,
   rootOverride?: string
-): Promise<{ messages: Message[]; ragHint: VectorRagSendHint }> {
+): Promise<{ messages: Message[]; ragHint: VectorRagSendHint; knowledge?: KnowledgeSendContext }> {
   if (skip) {
     return { messages: [...sessionMessages, userMessage], ragHint: { kind: 'skipped' } };
   }
@@ -80,7 +86,8 @@ async function maybeInjectVectorRag(
       role: 'system',
       content:
         '【工作区向量检索·相关素材片段】\n' +
-        '以下片段由本地向量索引按语义选出，与本次用户问题最相关。请仅在不与后文其他系统说明冲突时参考；若片段不足，请向用户说明可补充的文档或重新建索引。\n\n' +
+        '以下片段由本地向量索引按语义选出，与本次用户问题最相关。请仅在不与后文其他系统说明冲突时参考；若片段不足，请向用户说明可补充的文档或重新建索引。\n' +
+        '使用片段支持事实性段落时，请在段末保留对应编号，如 [K1] 或 [K1,K2]；只能使用实际提供的编号，不得创造来源。\n\n' +
         r.text,
       timestamp: Date.now(),
       model: 'vector-rag',
@@ -88,6 +95,13 @@ async function maybeInjectVectorRag(
     return {
       messages: [inj, ...sessionMessages, userMessage],
       ragHint: { kind: 'injected', usedChunks: used, totalChunks: total },
+      ...(r.root && r.hits?.length ? {
+        knowledge: {
+          root: r.root,
+          sources: r.hits,
+          retrievedCount: r.meta?.retrievedChunks ?? used,
+        },
+      } : {}),
     };
   } catch (e) {
     console.warn('[RAG] search failed', e);
@@ -124,6 +138,19 @@ async function maybeInjectWorkspaceMessages(
   } catch {
     return [...sessionMessages, userMessage];
   }
+}
+
+function maybeInjectMemoryMessages(sessionMessages: Message[], userMessage: Message, skip: boolean): Message[] {
+  if (skip) return [...sessionMessages, userMessage];
+  const content = buildMemorySystemText(useMemoryStore.getState().cards);
+  if (!content) return [...sessionMessages, userMessage];
+  return [{
+    id: `memory-${Date.now()}`,
+    role: 'system',
+    content,
+    timestamp: Date.now(),
+    model: 'myagent-memory',
+  }, ...sessionMessages, userMessage];
 }
 
 /** 发送给模型时可选注入联网摘要（不写回聊天记录）；仅关键词命中或 /web 前缀时才请求检索 */
@@ -221,23 +248,41 @@ export async function buildOutgoingChain(
   historyWithoutUser: Message[],
   userMessage: Message,
   web: { enabled: boolean; provider: WebSearchProvider; apiKey: string },
-  opts?: { skipContextInject?: boolean; sessionId?: string }
-): Promise<{ chain: Message[]; ragHint: VectorRagSendHint }> {
+  opts?: {
+    skipContextInject?: boolean;
+    sessionId?: string;
+    knowledgeMode?: 'off' | 'workspace' | 'vector';
+    knowledgeRootPath?: string;
+    /** Tool tasks may opt into bounded memory without enabling workspace/RAG context. */
+    allowGlobalMemory?: boolean;
+    contextLimitChars?: number;
+  }
+): Promise<{ chain: Message[]; ragHint: VectorRagSendHint; knowledge?: KnowledgeSendContext }> {
   const skip = opts?.skipContextInject === true;
   const sessionId = opts?.sessionId ?? useChatStore.getState().sessions.find((session) =>
     session.messages.some((message) => message.id === userMessage.id)
   )?.id ?? useChatStore.getState().currentSessionId;
   const context = resolveSessionProjectContext(sessionId);
   const history = withoutGeneratedRuntimeContext(historyWithoutUser);
-  const vec = await maybeInjectVectorRag(history, userMessage, skip, context.rootPath);
+  const knowledgeRoot = opts?.knowledgeMode && opts.knowledgeMode !== 'off'
+    ? (opts.knowledgeRootPath ?? '')
+    : context.rootPath;
+  const vectorSkip = skip || opts?.knowledgeMode === 'off' || opts?.knowledgeMode === 'workspace';
+  const workspaceSkip = skip || opts?.knowledgeMode === 'off' || opts?.knowledgeMode === 'vector';
+  const vec = await maybeInjectVectorRag(history, userMessage, vectorSkip, knowledgeRoot);
   const withVec = vec.messages;
   const hist0 = withVec.slice(0, -1);
   const last0 = withVec[withVec.length - 1];
-  const withWs = await maybeInjectWorkspaceMessages(hist0, last0, skip, context.rootPath);
+  const withWs = await maybeInjectWorkspaceMessages(hist0, last0, workspaceSkip, knowledgeRoot);
   const hist = withWs.slice(0, -1);
   const last = withWs[withWs.length - 1];
-  const chain = await buildMessagesWithOptionalWebSearch(hist, last, web);
-  return { chain, ragHint: vec.ragHint };
+  const withMemory = maybeInjectMemoryMessages(hist, last, skip);
+  const withRoles = await injectRolePackMessages(withMemory.slice(0, -1), sessionId, skip);
+  const existingChain = await buildMessagesWithOptionalWebSearch(withRoles, withMemory[withMemory.length - 1], web);
+  const chain = (opts?.allowGlobalMemory ?? !skip)
+    ? injectGlobalMemory(existingChain, userMessage, { sessionId, contextLimitChars: opts?.contextLimitChars })
+    : existingChain;
+  return { chain, ragHint: vec.ragHint, knowledge: vec.knowledge };
 }
 
 export function formatVectorRagHint(

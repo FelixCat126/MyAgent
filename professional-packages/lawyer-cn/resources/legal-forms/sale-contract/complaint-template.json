@@ -1,0 +1,12 @@
+{
+  "id": "sale-contract-elements-2025",
+  "name": "民事起诉状（买卖合同纠纷）",
+  "version": "2025-07-14",
+  "kind": "official",
+  "sourcePage": "https://www.gdqyfy.gov.cn/qyzynet/ssws/16811.jhtml",
+  "sourceFile": "https://www.gdqyfy.gov.cn/qyzynet/u/cms/www/202507/23094407aaov.docx",
+  "authority": "广东省清远市中级人民法院；最高人民法院、司法部、中华全国律师协会推广示范文本",
+  "sourceSha256": "354b1d0b52576d743609104294728ac5a0f01a285a9bc3f6b56cd0ed43b1dc82",
+  "templateSha256": "643e71e164e093f0e9d413ac58a128e89ab5b02fe4b34207a688081f25278517",
+  "notes": "仅保留空白民事起诉状及前六个表格；答辩状和填写实例已移除。字段在表格内填充，不改变要素结构。"
+}
