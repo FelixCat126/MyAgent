@@ -118,15 +118,22 @@ try {
   const slashOk = await evaluate(`!!document.querySelector('[data-testid="slash-command-menu"]') && document.querySelectorAll('[data-testid="slash-command-menu"] [role="option"]').length >= 13`);
   check('输入框斜杠指令菜单(>=13项)', slashOk);
 
-  // 5. Verify all 4 bundled 2.0.0 professional packs seeded in real Electron main process
+  // 5. Verify all 4 bundled 2.0.0 professional packs seeded AND rolePacks:list succeeds in real Electron main process
   const packCheck = await evaluate(`(async () => {
     const state = await window.electron.professionalPackStates();
     const list = Array.isArray(state) ? state : (state?.states ?? state?.packs ?? []);
-    return list.map(p => ({ id: p.packId || p.id, version: p.active?.version || p.version }));
+    const rolePacks = await window.electron.rolePacksList();
+    return {
+      states: list.map(p => ({ id: p.packId || p.id, version: p.active?.version || p.version })),
+      rolePacks: Array.isArray(rolePacks) ? rolePacks.map(r => ({ id: r.id, activeVersion: r.activeVersion })) : [],
+    };
   })()`);
   const expectedIds = ['finance-cn', 'ip-cn', 'lawyer-cn', 'medical-research-cn'];
-  const all20 = expectedIds.every((id) => packCheck.some((p) => p.id === id && p.version === '2.0.0'));
-  check('四大职业包实机自动播种2.0.0', all20, packCheck);
+  const all20 = expectedIds.every((id) =>
+    packCheck.states.some((p) => p.id === id && p.version === '2.0.0')
+    && packCheck.rolePacks.some((r) => r.id === id && r.activeVersion === '2.0.0'),
+  );
+  check('四大职业包实机自动播种2.0.0及rolePacks:list验签', all20, packCheck);
 
   // 6. Verify renderer heap memory stays well under 250 MB
   await send('Performance.enable');

@@ -471,6 +471,8 @@ export class ProfessionalPackRepository {
     const root = this.packRoot(packId);
     if (!await exists(root)) return [];
     await assertDirectory(root);
+    const state = await this.readState(packId);
+    const activeOrigin = state.active;
     const output: LoadedProfessionalPack[] = [];
     for (const versionEntry of await fs.readdir(root, { withFileTypes: true })) {
       if (versionEntry.name === 'active.json' || versionEntry.name.startsWith('.active-')) continue;
@@ -479,11 +481,56 @@ export class ProfessionalPackRepository {
       for (const digestEntry of await fs.readdir(versionRoot, { withFileTypes: true })) {
         if (!digestEntry.isDirectory() || digestEntry.isSymbolicLink() || !isSha256(digestEntry.name)) throw new Error(`Invalid pack digest directory: ${digestEntry.name}`);
         const expected = { packId, version: versionEntry.name, releaseDigest: digestEntry.name };
-        output.push(await this.loadRelease(path.join(versionRoot, digestEntry.name), expected));
+        const releaseDir = path.join(versionRoot, digestEntry.name);
+        const isActive = Boolean(activeOrigin && activeOrigin.version === expected.version && activeOrigin.releaseDigest === expected.releaseDigest);
+        if (isActive) {
+          output.push(await this.loadRelease(releaseDir, expected));
+        } else {
+          try {
+            output.push(await this.loadRelease(releaseDir, expected));
+          } catch {
+            // Historical inactive releases signed by rotated keys or superseded contracts must not break active listing.
+          }
+        }
       }
     }
     output.sort((left, right) => compareRolePackVersions(right.manifest.version, left.manifest.version) || left.releaseDigest.localeCompare(right.releaseDigest));
     return output;
+  }
+
+  /** Removes inactive historical release directories that fail verification under the current keyring/host contract. */
+  async pruneInactiveUnverifiableReleases(packId: string): Promise<number> {
+    return this.serialized(packId, async () => {
+      const root = this.packRoot(packId);
+      if (!await exists(root)) return 0;
+      await assertDirectory(root);
+      const state = await this.readState(packId);
+      const activeOrigin = state.active;
+      let removed = 0;
+      for (const versionEntry of await fs.readdir(root, { withFileTypes: true })) {
+        if (versionEntry.name === 'active.json' || versionEntry.name.startsWith('.active-')) continue;
+        if (!versionEntry.isDirectory() || versionEntry.isSymbolicLink() || versionEntry.name.length > 64 || !parseRolePackSemver(versionEntry.name)) continue;
+        const versionRoot = path.join(root, versionEntry.name);
+        for (const digestEntry of await fs.readdir(versionRoot, { withFileTypes: true })) {
+          if (!digestEntry.isDirectory() || digestEntry.isSymbolicLink() || !isSha256(digestEntry.name)) continue;
+          const expected = { packId, version: versionEntry.name, releaseDigest: digestEntry.name };
+          const isActive = Boolean(activeOrigin && activeOrigin.version === expected.version && activeOrigin.releaseDigest === expected.releaseDigest);
+          if (isActive) continue;
+          const releaseDir = path.join(versionRoot, digestEntry.name);
+          try {
+            await this.loadRelease(releaseDir, expected);
+          } catch {
+            await fs.rm(releaseDir, { recursive: true, force: true }).catch(() => undefined);
+            removed += 1;
+          }
+        }
+        const remaining = await fs.readdir(versionRoot).catch(() => ['keep']);
+        if (remaining.length === 0) {
+          await fs.rm(versionRoot, { recursive: true, force: true }).catch(() => undefined);
+        }
+      }
+      return removed;
+    });
   }
 
   async listReleases(packId: string): Promise<LoadedProfessionalPack[]> {

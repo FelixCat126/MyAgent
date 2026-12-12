@@ -129,15 +129,24 @@ export async function seedBundledProfessionalPacks(
       const packId = manifest.packId;
       const digest = professionalPackReleaseDigest(manifest);
       const current = await repository.getState(packId);
-      const needsInstall = !current.active || (!current.pinned && (
+      let activeHealthy = Boolean(current.active);
+      if (current.active) {
+        try {
+          await repository.readActive(packId);
+        } catch {
+          activeHealthy = false;
+        }
+      }
+      const needsInstall = !current.active || !activeHealthy || (!current.pinned && (
         compareRolePackVersions(manifest.version, current.active.version) > 0
         || (manifest.version === current.active.version && current.active.releaseDigest !== digest)
       ));
       if (needsInstall) {
         const previousVersion = current.active?.version ?? 'none';
-        await repository.install(envelope, archive);
+        await repository.install(envelope, archive, !activeHealthy ? { ignorePin: true, allowDowngrade: true } : undefined);
         console.info(`[ProfessionalPacks] Seeded ${packId}: ${previousVersion} -> ${manifest.version}`);
       }
+      await repository.pruneInactiveUnverifiableReleases(packId);
       seeded.push(packId);
     } catch (error) {
       console.error(`[ProfessionalPacks] Failed to seed bundled pack ${fileName}:`, error);
@@ -180,14 +189,19 @@ export async function bootstrapProfessionalPackHost(): Promise<void> {
     registerOfficialRolePackProvider(async () => {
       const states = await repository.listStates();
       const records = await Promise.all(states.filter((state) => allowedOfficialPackIds.has(state.packId) && state.active && state.status !== 'revoked' && state.status !== 'disabled').map(async (state) => {
-        const active = await repository.readActive(state.packId);
-        if (!active) return undefined;
-        const versions = await repository.listReleases(state.packId);
-        return {
-          id: state.packId, activeVersion: active.manifest.version, manifest: active.manifest.rolePack,
-          source: 'official' as const, versionCount: versions.length, installedAt: state.updatedAt,
-          updatedAt: state.updatedAt, grantedPermissions: [],
-        };
+        try {
+          const active = await repository.readActive(state.packId);
+          if (!active) return undefined;
+          const versions = await repository.listReleases(state.packId).catch(() => [active]);
+          return {
+            id: state.packId, activeVersion: active.manifest.version, manifest: active.manifest.rolePack,
+            source: 'official' as const, versionCount: Math.max(1, versions.length), installedAt: state.updatedAt,
+            updatedAt: state.updatedAt, grantedPermissions: [],
+          };
+        } catch (error) {
+          console.error(`[ProfessionalPacks] Skipping unreadable official pack ${state.packId}:`, error);
+          return undefined;
+        }
       }));
       return records.filter((record) => record !== undefined);
     });

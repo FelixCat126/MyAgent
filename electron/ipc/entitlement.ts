@@ -139,26 +139,28 @@ export async function entitlementPortal(): Promise<{ ok: boolean; url?: string; 
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
 }
 
-ipcMain.handle('entitlement:get', async (_event, code: EntitlementFeature) => entitlementSnapshot(code));
-ipcMain.handle('entitlement:get-many', async (_event, codes: EntitlementFeature[]) => {
-  await initialize();
-  if (!Array.isArray(codes)) throw new Error('授权查询格式无效');
-  if (initializationError) return codes.map((code) => unavailable(code));
-  return service!.snapshotMany(codes);
-});
-ipcMain.handle('entitlement:device-id', async () => entitlementDeviceId());
-ipcMain.handle('entitlement:activate', async (_event, input: unknown, targetCode?: EntitlementFeature) => entitlementActivate(input, targetCode));
-ipcMain.handle('entitlement:refresh', async (_event, targetCode?: EntitlementFeature) => entitlementRefresh(targetCode));
-ipcMain.handle('entitlement:clear', async () => { await initialize(); await service!.clear(); return { ok: true as const }; });
-ipcMain.handle('entitlement:authorize-role-pack', async (_event, id: string) => {
-  const snapshot = await entitlementSnapshot(packEntitlementCode(id));
-  return { ok: snapshot.active, ...(snapshot.active ? {} : { error: snapshot.message }), snapshot };
-});
-ipcMain.handle('entitlement:portal', async () => entitlementPortal());
-ipcMain.handle('entitlement:mode', async () => {
-  await initialize();
-  return { mode: process.env.MYAGENT_ENTITLEMENT_MODE === 'subscription' ? 'subscription' : 'community', serviceConfigured: Boolean(client) };
-});
+if (ipcMain?.handle) {
+  ipcMain.handle('entitlement:get', async (_event, code: EntitlementFeature) => entitlementSnapshot(code));
+  ipcMain.handle('entitlement:get-many', async (_event, codes: EntitlementFeature[]) => {
+    await initialize();
+    if (!Array.isArray(codes)) throw new Error('授权查询格式无效');
+    if (initializationError) return codes.map((code) => unavailable(code));
+    return service!.snapshotMany(codes);
+  });
+  ipcMain.handle('entitlement:device-id', async () => entitlementDeviceId());
+  ipcMain.handle('entitlement:activate', async (_event, input: unknown, targetCode?: EntitlementFeature) => entitlementActivate(input, targetCode));
+  ipcMain.handle('entitlement:refresh', async (_event, targetCode?: EntitlementFeature) => entitlementRefresh(targetCode));
+  ipcMain.handle('entitlement:clear', async () => { await initialize(); await service!.clear(); return { ok: true as const }; });
+  ipcMain.handle('entitlement:authorize-role-pack', async (_event, id: string) => {
+    const snapshot = await entitlementSnapshot(packEntitlementCode(id));
+    return { ok: snapshot.active, ...(snapshot.active ? {} : { error: snapshot.message }), snapshot };
+  });
+  ipcMain.handle('entitlement:portal', async () => entitlementPortal());
+  ipcMain.handle('entitlement:mode', async () => {
+    await initialize();
+    return { mode: process.env.MYAGENT_ENTITLEMENT_MODE === 'subscription' ? 'subscription' : 'community', serviceConfigured: Boolean(client) };
+  });
+}
 
 export function resetEntitlementServiceForTests(): void {
   service = undefined;

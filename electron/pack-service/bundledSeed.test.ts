@@ -57,4 +57,47 @@ describe('bundled full-edition professional pack auto-seeding', () => {
     const second = await seedBundledProfessionalPacks(repository, bundledDir);
     expect(second).toEqual(['finance-cn', 'ip-cn', 'lawyer-cn', 'medical-research-cn']);
   });
+
+  it('ignores and prunes stale historical releases signed by a rotated key without breaking listReleases or active 2.0.0', async () => {
+    const keyring = await loadProfessionalPackKeyring(process.cwd());
+    const repository = new ProfessionalPackRepository({
+      root,
+      keyring,
+      hostVersion: '1.5.0',
+      hostApiVersion: '1.0.0',
+      allowedCapabilityIds: [...PACK_CAPABILITY_ADAPTER_IDS, ...LEGAL_PACK_CAPABILITY_ADAPTER_IDS],
+    });
+    const bundledDir = path.join(process.cwd(), 'resources', 'bundled-packs');
+    await seedBundledProfessionalPacks(repository, bundledDir);
+
+    // Simulate a legacy 1.12.0 release directory left over from an older rotated keypair sharing the same keyId
+    const active20 = (await repository.readActive('finance-cn'))!;
+    const staleDigest = 'c9ed7c8e45da91b328e97b0e662c6181936a5411a882be52db64e3fb50e5fc01';
+    const staleDir = path.join(root, 'finance-cn', '1.12.0', staleDigest);
+    await fs.mkdir(staleDir, { recursive: true });
+    const invalidEnvelope = {
+      ...active20.envelope,
+      manifest: {
+        ...active20.manifest,
+        version: '1.12.0',
+        rolePack: { ...active20.manifest.rolePack, version: '1.12.0' },
+      },
+      // Signature no longer matches 1.12.0 manifest (rotated key / mismatched signature)
+    };
+    await fs.writeFile(path.join(staleDir, 'envelope.json'), JSON.stringify(invalidEnvelope));
+    await fs.writeFile(path.join(staleDir, 'ready.json'), JSON.stringify({
+      schemaVersion: 1,
+      releaseId: active20.manifest.releaseId,
+      origin: { packId: 'finance-cn', version: '1.12.0', releaseDigest: staleDigest, checkpointVersion: 1 },
+    }));
+
+    // Even before pruning, listReleases must skip the unverifiable inactive historical release rather than throwing
+    const listedBeforePrune = await repository.listReleases('finance-cn');
+    expect(listedBeforePrune.map((r) => r.manifest.version)).toEqual(['2.0.0']);
+
+    // Startup seeding prunes the unverifiable inactive historical directory automatically
+    await seedBundledProfessionalPacks(repository, bundledDir);
+    await expect(fs.stat(path.join(root, 'finance-cn', '1.12.0'))).rejects.toThrow();
+    expect((await repository.readActive('finance-cn'))?.manifest.version).toBe('2.0.0');
+  });
 });
