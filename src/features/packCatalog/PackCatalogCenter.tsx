@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FiAlertTriangle, FiCheck, FiDownload, FiLock, FiPackage, FiRefreshCw, FiRotateCcw } from 'react-icons/fi';
+import { FiAlertTriangle, FiCheck, FiDownload, FiGlobe, FiLock, FiPackage, FiRefreshCw, FiRotateCcw, FiUploadCloud } from 'react-icons/fi';
+import { useSettingStore } from '../../store/settingStore';
 import type {
   PackCatalogItem,
   PackCatalogResponse,
@@ -73,6 +74,22 @@ const STATUS_LABELS: Record<PackInstallStatus, string> = {
   revoked: '已撤回',
 };
 
+const STATUS_LABELS_EN: Record<PackInstallStatus, string> = {
+  'not-installed': 'Not installed',
+  checking: 'Checking',
+  available: 'Available',
+  downloading: 'Downloading',
+  verifying: 'Verifying',
+  staging: 'Staging',
+  activating: 'Activating',
+  installed: 'Installed',
+  'update-available': 'Update available',
+  'awaiting-permission': 'Permission required',
+  failed: 'Failed',
+  disabled: 'Disabled',
+  revoked: 'Revoked',
+};
+
 const ACTION_LABELS: Record<PackAction, string> = {
   install: '安装',
   update: '更新',
@@ -118,6 +135,9 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
   renderPackSubscription,
 }) => {
   const api = packApi();
+  const locale = useSettingStore((state) => state.locale);
+  const zh = locale !== 'en';
+  const statusLabel = (value: PackInstallStatus) => (zh ? STATUS_LABELS[value] : STATUS_LABELS_EN[value]);
   const storeSnapshot = useEntitlementStore((state) => state.snapshot);
   const storeSnapshots = useEntitlementStore((state) => state.snapshots);
   const storeLoaded = useEntitlementStore((state) => state.loaded);
@@ -146,6 +166,11 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
   const [importNotice, setImportNotice] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const [feedUrl, setFeedUrl] = useState('');
+  const [feedSaving, setFeedSaving] = useState(false);
+  const [feedMessage, setFeedMessage] = useState('');
+  const [feedError, setFeedError] = useState('');
   const [expandedSubscriptions, setExpandedSubscriptions] = useState<Record<string, boolean>>({});
 
   const refreshStates = useCallback(async (): Promise<void> => {
@@ -195,6 +220,13 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
+    if (typeof api.professionalPackFeedGet !== 'function') return;
+    void api.professionalPackFeedGet().then((res) => {
+      if (res?.ok) setFeedUrl(res.feedUrl);
+    }).catch(() => undefined);
+  }, [api]);
+
+  useEffect(() => {
     if (typeof api.onProfessionalPackChanged !== 'function') return undefined;
     return api.onProfessionalPackChanged(() => { void load(); });
   }, [api, load]);
@@ -227,20 +259,60 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
     return cards;
   }, [catalog, states, localPacks]);
 
-  const importLocal = async (): Promise<void> => {
+  const importLocal = async (droppedFilePath?: string): Promise<void> => {
     if (importing) return;
     setImporting(true);
     setImportError('');
     setImportNotice('');
     try {
-      const result = await api.professionalPackImportLocal();
+      const result = droppedFilePath
+        ? await api.professionalPackImportLocal(droppedFilePath)
+        : await api.professionalPackImportLocal();
       if (!result.ok) { setImportError(result.error); return; }
       if (result.canceled) return;
-      setImportNotice('职业包已安装。请在对应卡片中管理“允许新选择”，再到当前对话手动选择使用。');
+      setImportNotice(zh
+        ? '职业包已安装。请在对应卡片中管理“允许新选择”，再到当前对话手动选择使用。'
+        : 'Pack installed. Manage "Allow selection" on its card and select it manually in your chat.');
       await load();
     } catch (reason) {
       setImportError(errorText(reason));
     } finally { setImporting(false); }
+  };
+
+  const handleDropPack = (event: React.DragEvent<HTMLElement>): void => {
+    event.preventDefault();
+    setDragOver(false);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    const candidate = files.find((file) => file.name.toLowerCase().endsWith('.myagentpack')) as (File & { path?: string }) | undefined;
+    if (!candidate) {
+      setImportError(zh ? '请拖入 .myagentpack 格式的已签名职业包文件' : 'Please drop a signed .myagentpack file');
+      return;
+    }
+    const droppedPath = typeof candidate.path === 'string' && candidate.path ? candidate.path : undefined;
+    void importLocal(droppedPath);
+  };
+
+  const saveFeedUrl = async (nextUrl: string): Promise<void> => {
+    if (typeof api.professionalPackFeedSet !== 'function' || feedSaving) return;
+    setFeedSaving(true);
+    setFeedError('');
+    setFeedMessage('');
+    try {
+      const result = await api.professionalPackFeedSet(nextUrl);
+      if (!result.ok) {
+        setFeedError(result.error);
+        return;
+      }
+      setFeedUrl(result.feedUrl);
+      setFeedMessage(result.feedUrl
+        ? (zh ? '已保存在线更新源并刷新目录。' : 'Online feed URL saved and catalog refreshed.')
+        : (zh ? '已清除在线更新源，恢复为本地目录模式。' : 'Online feed URL cleared; switched back to local catalog.'));
+      await load();
+    } catch (reason) {
+      setFeedError(errorText(reason));
+    } finally {
+      setFeedSaving(false);
+    }
   };
 
   const toggleNewSelection = (
@@ -305,22 +377,67 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
     }
   };
 
-  return <section className="min-w-0 space-y-5" data-testid="pack-catalog-center" aria-label="职业包目录与安装">
+  return <section
+    className={`min-w-0 space-y-5 rounded-xl transition-colors ${dragOver ? 'ring-2 ring-cyan-500/70 bg-cyan-50/30 dark:bg-cyan-950/20' : ''}`}
+    data-testid="pack-catalog-center"
+    aria-label={zh ? '职业包目录与安装' : 'Professional pack catalog'}
+    onDragOver={(event) => { event.preventDefault(); if (!dragOver) setDragOver(true); }}
+    onDragLeave={() => setDragOver(false)}
+    onDrop={handleDropPack}
+  >
     <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-4">
       <div className="min-w-0 flex-1 basis-56">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-stone-900 dark:text-slate-100"><FiPackage className="text-cyan-700 dark:text-cyan-400" />职业包目录</h2>
-        <p className="mt-2 text-xs leading-5 text-stone-500 dark:text-slate-400">统一管理授权、安装、更新与“允许新选择”。当前对话使用仍由你在对话中手动选择，本页不会自动切换。</p>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-stone-900 dark:text-slate-100"><FiPackage className="text-cyan-700 dark:text-cyan-400" />{zh ? '职业包目录' : 'Professional Packs'}</h2>
+        <p className="mt-2 text-xs leading-5 text-stone-500 dark:text-slate-400">{zh ? '统一管理授权、安装、更新与“允许新选择”。支持将 .myagentpack 拖拽到此区域完成本地热升级。' : 'Manage subscriptions, installs, updates, and selection preferences. Drop a signed .myagentpack here to upgrade locally.'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         {headerActions}
-        <button type="button" className={buttonClass} disabled={importing} onClick={() => void importLocal()}><FiDownload />{importing ? '正在安装…' : '安装本地职业包'}</button>
-        <button type="button" className={buttonClass} disabled={catalogLoading} onClick={() => void load()}><FiRefreshCw />{catalogLoading ? '刷新中…' : '刷新目录'}</button>
+        <button type="button" className={buttonClass} disabled={importing} onClick={() => void importLocal()}><FiDownload />{importing ? (zh ? '正在安装…' : 'Installing…') : (zh ? '安装本地职业包' : 'Import local pack')}</button>
+        <button type="button" className={buttonClass} disabled={catalogLoading} onClick={() => void load()}><FiRefreshCw />{catalogLoading ? (zh ? '刷新中…' : 'Refreshing…') : (zh ? '刷新目录' : 'Refresh catalog')}</button>
       </div>
     </header>
 
+    {dragOver ? (
+      <div data-testid="pack-dropzone-active" className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-cyan-500 bg-cyan-50/70 px-4 py-6 text-xs font-medium text-cyan-800 dark:bg-cyan-950/30 dark:text-cyan-200">
+        <FiUploadCloud size={18} />
+        {zh ? '松开鼠标以校验并安装 .myagentpack 职业包' : 'Release to verify and install .myagentpack'}
+      </div>
+    ) : null}
+
+    {typeof api.professionalPackFeedSet === 'function' ? (
+      <details className="rounded-lg border border-stone-200/70 bg-stone-50/60 px-4 py-3 text-xs dark:border-slate-700/70 dark:bg-slate-900/25">
+        <summary className="flex cursor-pointer select-none items-center gap-1.5 font-medium text-stone-600 dark:text-slate-300">
+          <FiGlobe size={13} />
+          {zh ? '在线更新源配置（主程序不发版即可热升级职业包）' : 'Online pack feed settings (hot-upgrade packs without reinstalling app)'}
+        </summary>
+        <div className="mt-3 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="url"
+              aria-label={zh ? '在线职业包更新源地址' : 'Online pack feed URL'}
+              className={`${inputClass} flex-1 basis-56`}
+              value={feedUrl}
+              onChange={(event) => setFeedUrl(event.target.value)}
+              placeholder="https://packs.example.com"
+            />
+            <button type="button" className={primaryButtonClass} disabled={feedSaving} onClick={() => void saveFeedUrl(feedUrl)}>
+              {feedSaving ? (zh ? '保存中…' : 'Saving…') : (zh ? '保存并检查更新' : 'Save & check updates')}
+            </button>
+            {feedUrl ? (
+              <button type="button" className={buttonClass} disabled={feedSaving} onClick={() => void saveFeedUrl('')}>
+                {zh ? '清除' : 'Clear'}
+              </button>
+            ) : null}
+          </div>
+          {feedError ? <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-300">{feedError}</p> : null}
+          {feedMessage ? <p role="status" className="text-[11px] text-emerald-700 dark:text-emerald-300">{feedMessage}</p> : null}
+        </div>
+      </details>
+    ) : null}
+
     {localOnly ? <div role="status" className="rounded-lg bg-stone-50 px-4 py-4 text-xs leading-5 text-stone-600 dark:bg-slate-900/25 dark:text-slate-300">
-      <p className="font-medium">在线职业包目录尚未开放</p>
-      <p className="mt-1 text-stone-500 dark:text-slate-400">可通过“安装本地职业包”导入独立的 .myagentpack 文件，安装后再允许新选择，并在当前对话中手动使用。</p>
+      <p className="font-medium">{zh ? '在线职业包目录尚未开放' : 'Online pack catalog is not configured'}</p>
+      <p className="mt-1 text-stone-500 dark:text-slate-400">{zh ? '可通过“安装本地职业包”或直接拖入 .myagentpack 文件导入独立职业包，也可在上方配置 HTTPS 在线更新源。' : 'Import signed .myagentpack files via the button or drag-and-drop, or configure an HTTPS feed URL above.'}</p>
     </div> : null}
     {importError ? <p role="alert" className="break-words rounded-lg bg-rose-50 p-4 text-xs leading-5 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">本地职业包安装失败：{importError}</p> : null}
     {importNotice ? <p role="status" className="break-words rounded-lg bg-emerald-50 p-4 text-xs leading-5 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">{importNotice}</p> : null}
@@ -370,7 +487,7 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
               <h3 className="break-words text-sm font-semibold text-stone-900 dark:text-slate-100">{pack.name}</h3>
               <p className="mt-2 break-words text-xs leading-5 text-stone-500 dark:text-slate-400">{pack.description}</p>
             </div>
-            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium ${status === 'failed' || status === 'revoked' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300' : status === 'awaiting-permission' || status === 'update-available' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300' : 'bg-stone-100 text-stone-600 dark:bg-slate-800 dark:text-slate-300'}`} data-testid={`pack-install-status-${packId}`}>{STATUS_LABELS[status]}</span>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium ${status === 'failed' || status === 'revoked' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300' : status === 'awaiting-permission' || status === 'update-available' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300' : 'bg-stone-100 text-stone-600 dark:bg-slate-800 dark:text-slate-300'}`} data-testid={`pack-install-status-${packId}`}>{statusLabel(status)}</span>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2 text-[10px]">

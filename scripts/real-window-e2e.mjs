@@ -135,7 +135,30 @@ try {
   );
   check('四大职业包实机自动播种2.0.0及rolePacks:list验签', all20, packCheck);
 
-  // 6. Verify renderer heap memory stays well under 250 MB
+  // 6. Verify Settings -> Independent per-pack subscription panels -> Global Model & Token Metrics panel
+  await evaluate(`window.dispatchEvent(new CustomEvent('myagent-open-settings'));true`);
+  await sleep(300);
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.innerText.includes('职业能力'))?.click();true`);
+  await sleep(450);
+  const settingsPackOk = await evaluate(`(() => {
+    const cards = ['finance-cn', 'ip-cn', 'lawyer-cn', 'medical-research-cn'].every((id) => !!document.querySelector('[data-testid="pack-catalog-' + id + '"]'));
+    const financeCard = document.querySelector('[data-testid="pack-catalog-finance-cn"]');
+    const btn = financeCard && [...financeCard.querySelectorAll('button')].find((b) => b.innerText.includes('订阅与许可证管理'));
+    btn?.click();
+    return { cards, clickedFinanceSub: Boolean(btn) };
+  })()`);
+  await sleep(150);
+  const financeInlineSubOk = await evaluate(`!!document.querySelector('[data-testid="pack-subscription-panel-finance-cn"]')`);
+  await evaluate(`[...document.querySelectorAll('button')].find((b) => b.innerText.includes('全局模型与 Token 计量'))?.click();true`);
+  await sleep(350);
+  const metricsCardOk = await evaluate(`!!document.querySelector('[data-testid="metrics-total-tokens"]')`);
+  check('设置页各职业包独立订阅面板及全局Token计量', settingsPackOk.cards && settingsPackOk.clickedFinanceSub && financeInlineSubOk && metricsCardOk, {
+    ...settingsPackOk,
+    financeInlineSubOk,
+    metricsCardOk,
+  });
+
+  // 7. Verify renderer heap memory stays well under 250 MB
   await send('Performance.enable');
   const metrics = await send('Performance.getMetrics');
   const heap = metrics?.metrics?.find((m) => m.name === 'JSHeapUsedSize')?.value ?? 0;

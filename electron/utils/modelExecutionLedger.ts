@@ -10,6 +10,7 @@ type ExecutionInput = {
   taskId?: string;
   parentTaskId?: string;
   kind?: ModelExecutionRecord['kind'];
+  rolePackId?: string;
   budget?: { monthly: number; hard: boolean; currency: string };
 };
 
@@ -109,6 +110,7 @@ export async function beginModelExecution(config: ModelConfig, input: ExecutionI
     taskId: input.taskId,
     parentTaskId: input.parentTaskId,
     kind: input.kind ?? 'chat',
+    ...(input.rolePackId ? { rolePackId: input.rolePackId } : {}),
     modelId: config.id,
     modelName: config.name,
     status: 'running',

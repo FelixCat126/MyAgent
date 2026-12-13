@@ -34,6 +34,10 @@ export interface RegisterProfessionalPacksIpcOptions {
   sourceService?: ProfessionalPackSourceService;
   workbookDiscoveryService?: ProfessionalPackWorkbookDiscoveryService;
   localImportService?: Pick<ProfessionalPackLocalImportService, 'importLocal'>;
+  feedConfigService?: {
+    getFeedUrl: () => Promise<string>;
+    setFeedUrl: (url: string) => Promise<string>;
+  };
   draftService?: ProfessionalPackDraftService;
   /** Injectable for focused tests; production defaults to Electron ipcMain. */
   ipc?: ProfessionalPackIpcMain;
@@ -75,11 +79,21 @@ export function registerProfessionalPacksIpc(options: RegisterProfessionalPacksI
 
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.catalog, result(async () => ({ ok: true, catalog: await options.catalogService.catalog() })));
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.states, result(async () => ({ ok: true, states: await options.catalogService.listStates() })));
-  handle(PROFESSIONAL_PACK_IPC_CHANNELS.importLocal, result(async () => {
+  handle(PROFESSIONAL_PACK_IPC_CHANNELS.importLocal, result(async (filePath?: string) => {
     if (!options.localImportService) throw new Error('本地职业包导入服务尚未就绪');
-    const imported = await options.localImportService.importLocal();
+    const imported = await options.localImportService.importLocal(typeof filePath === 'string' ? filePath : undefined);
     if ('state' in imported) changed();
     return imported;
+  }));
+  handle(PROFESSIONAL_PACK_IPC_CHANNELS.feedGet, result(async () => ({
+    ok: true,
+    feedUrl: options.feedConfigService ? await options.feedConfigService.getFeedUrl() : '',
+  })));
+  handle(PROFESSIONAL_PACK_IPC_CHANNELS.feedSet, result(async (url: string) => {
+    if (!options.feedConfigService) throw new Error('职业包在线更新源配置服务尚未就绪');
+    const feedUrl = await options.feedConfigService.setFeedUrl(url);
+    changed();
+    return { ok: true, feedUrl };
   }));
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.install, result(async (arg: PackReleaseRequest) => {
     const state = await options.catalogService.install(arg);

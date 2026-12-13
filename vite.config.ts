@@ -205,9 +205,6 @@ export default defineConfig({
           if (id.includes('node_modules/react-icons') || id.includes('node_modules/lucide-react')) {
             return 'vendor-icons';
           }
-          if (id.includes('node_modules/antd') || id.includes('node_modules/@ant-design') || id.includes('node_modules/rc-')) {
-            return 'vendor-antd';
-          }
           if (id.includes('node_modules/highlight.js') || id.includes('node_modules/prismjs')) {
             return 'vendor-highlight';
           }

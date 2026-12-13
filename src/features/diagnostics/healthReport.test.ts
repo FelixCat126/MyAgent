@@ -30,5 +30,16 @@ describe('R7 & R9: XSS-safe HTML export & desktop health report', () => {
     expect(md).toContain('v1.5.0');
     expect(md).toContain('12 个');
     expect(md).toContain('4 个（财税 / 知识产权 / 法律 / 医学循证 2.0）');
+
+    const enMd = buildDesktopHealthReportMarkdown({
+      appVersion: '1.5.0',
+      sessionCount: 5,
+      modelCount: 2,
+      activeModelId: 'gpt-5',
+      online: true,
+      locale: 'en',
+    });
+    expect(enMd).toContain('# MyAgent Desktop Environment Health Report');
+    expect(enMd).toContain('**App Version**: v1.5.0');
   });
 });

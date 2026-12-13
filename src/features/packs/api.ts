@@ -11,6 +11,8 @@ export const PROFESSIONAL_PACK_IPC_CHANNELS = {
   states: 'professional-packs:states',
   install: 'professional-packs:install',
   importLocal: 'professional-packs:import-local',
+  feedGet: 'professional-packs:feed-get',
+  feedSet: 'professional-packs:feed-set',
   update: 'professional-packs:update',
   approveUpdate: 'professional-packs:approve-update',
   rollback: 'professional-packs:rollback',
@@ -33,6 +35,7 @@ export type PackCatalogResult = { ok: true; catalog: PackCatalogResponse } | Pac
 export type PackStateResult = { ok: true; state: PackInstallState } | PackManagerFailure;
 export type PackStatesResult = { ok: true; states: PackInstallState[] } | PackManagerFailure;
 export type PackLocalImportResult = { ok: true; canceled: true } | { ok: true; canceled?: false; state: PackInstallState } | PackManagerFailure;
+export type PackFeedConfigResult = { ok: true; feedUrl: string } | PackManagerFailure;
 
 export interface PackReleaseRequest {
   packId: string;
@@ -181,8 +184,10 @@ export interface ProfessionalPackRendererAPI {
   professionalPackCatalog(): Promise<PackCatalogResult>;
   professionalPackStates(): Promise<PackStatesResult>;
   professionalPackInstall(input: PackReleaseRequest): Promise<PackStateResult>;
-  /** Main selects and verifies a signed .myagentpack; the renderer supplies no path. */
-  professionalPackImportLocal(): Promise<PackLocalImportResult>;
+  /** Main verifies a signed .myagentpack (from native file picker or drag-and-drop) and requires explicit OS confirmation. */
+  professionalPackImportLocal(filePath?: string): Promise<PackLocalImportResult>;
+  professionalPackFeedGet?(): Promise<PackFeedConfigResult>;
+  professionalPackFeedSet?(url: string): Promise<PackFeedConfigResult>;
   professionalPackUpdate(input: PackReleaseRequest): Promise<PackStateResult>;
   professionalPackApproveUpdate(input: PackReleaseRequest): Promise<PackStateResult>;
   professionalPackRollback(input: PackRollbackRequest): Promise<PackStateResult>;

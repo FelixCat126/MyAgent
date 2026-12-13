@@ -75,15 +75,19 @@ export class ProfessionalPackLocalImportService {
   private pending: Promise<ImportSuccess> | undefined;
   constructor(private readonly options: LocalImportOptions) {}
 
-  importLocal(): Promise<ImportSuccess> {
-    if (!this.pending) this.pending = this.performImport().finally(() => { this.pending = undefined; });
+  importLocal(droppedFilePath?: string): Promise<ImportSuccess> {
+    if (!this.pending) this.pending = this.performImport(droppedFilePath).finally(() => { this.pending = undefined; });
     return this.pending;
   }
 
-  private async performImport(): Promise<ImportSuccess> {
-    const selected = await this.options.chooseFile();
-    if (selected.canceled || !selected.filePath) return { ok: true, canceled: true };
-    const bytes = await readLocalPackFile(selected.filePath, this.options.maxBytes);
+  private async performImport(droppedFilePath?: string): Promise<ImportSuccess> {
+    let filePath = typeof droppedFilePath === 'string' && droppedFilePath.trim() ? droppedFilePath.trim() : undefined;
+    if (!filePath) {
+      const selected = await this.options.chooseFile();
+      if (selected.canceled || !selected.filePath) return { ok: true, canceled: true };
+      filePath = selected.filePath;
+    }
+    const bytes = await readLocalPackFile(filePath, this.options.maxBytes);
     const bundle = readPortalBundle(bytes);
     // No repository write or entitlement registration may precede trusted identity.
     const verified = verifyProfessionalPackEnvelope(bundle.envelope, this.options.keyring, this.options.validationOptions);

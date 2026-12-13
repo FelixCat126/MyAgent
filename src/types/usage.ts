@@ -32,6 +32,7 @@ export interface ModelExecutionRecord {
   taskId?: string;
   parentTaskId?: string;
   kind: 'chat' | 'compare' | 'judge' | 'agent' | 'image' | 'video' | 'export';
+  rolePackId?: string;
   modelId: string;
   modelName: string;
   status: ModelExecutionStatus;

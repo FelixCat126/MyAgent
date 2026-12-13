@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FiCheckCircle, FiCreditCard, FiExternalLink, FiFileText, FiLock, FiRefreshCw, FiTrash2 } from 'react-icons/fi';
+import { useSettingStore } from '../../store/settingStore';
 import type { EntitlementMode, EntitlementSnapshot, SubscriptionPlan } from './types';
 
 const planLabels: Record<SubscriptionPlan, string> = {
@@ -7,6 +8,12 @@ const planLabels: Record<SubscriptionPlan, string> = {
   yearly: '按年订阅',
   perpetual: '永久授权',
   trial: '试用授权',
+};
+const planLabelsEn: Record<SubscriptionPlan, string> = {
+  monthly: 'Monthly subscription',
+  yearly: 'Yearly subscription',
+  perpetual: 'Perpetual license',
+  trial: 'Trial license',
 };
 const inputClass = 'min-w-0 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
 const buttonClass = 'inline-flex min-h-8 max-w-full items-center justify-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-700 disabled:opacity-45';
@@ -56,27 +63,29 @@ export const PackSubscriptionPanel: React.FC<PackSubscriptionPanelProps> = ({
   onPortal,
   onClear,
 }) => {
+  const locale = useSettingStore((state) => state.locale);
+  const zh = locale !== 'en';
   const active = Boolean(snapshot?.active);
   const expired = snapshot?.status === 'expired';
   const [showLicense, setShowLicense] = useState(false);
 
   const plan = mode === 'community'
-    ? '社区版包含'
+    ? (zh ? '社区版包含' : 'Included in Community')
     : snapshot?.plan
-      ? planLabels[snapshot.plan]
+      ? (zh ? planLabels[snapshot.plan] : planLabelsEn[snapshot.plan])
       : expired
-        ? '订阅已到期'
-        : '尚未开通';
+        ? (zh ? '订阅已到期' : 'Subscription expired')
+        : (zh ? '尚未开通' : 'Not activated');
 
   const readiness = !installationLoaded
-    ? '正在读取安装状态'
+    ? (zh ? '正在读取安装状态' : 'Loading install state')
     : !active
-      ? expired ? '需续期或重新激活' : '未订阅'
+      ? expired ? (zh ? '需续期或重新激活' : 'Renewal required') : (zh ? '未订阅' : 'Unsubscribed')
       : !packVersion
-        ? '已授权待安装'
+        ? (zh ? '已授权待安装' : 'Authorized · Not installed')
         : !packSelectable
-          ? '已暂停新选择'
-          : '已开通可用';
+          ? (zh ? '已暂停新选择' : 'Selection paused')
+          : (zh ? '已开通可用' : 'Active & ready');
 
   const detail = !installationLoaded
     ? '正在读取本机职业包安装状态…'

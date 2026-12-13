@@ -258,6 +258,8 @@ const INVOKE_CHANNELS = {
   professionalPackCatalog: 'professional-packs:catalog',
   professionalPackStates: 'professional-packs:states',
   professionalPackInstall: 'professional-packs:install',
+  professionalPackFeedGet: 'professional-packs:feed-get',
+  professionalPackFeedSet: 'professional-packs:feed-set',
   professionalPackUpdate: 'professional-packs:update',
   professionalPackApproveUpdate: 'professional-packs:approve-update',
   professionalPackRollback: 'professional-packs:rollback',
@@ -345,7 +347,7 @@ for (const [method, channel] of Object.entries(INVOKE_CHANNELS)) {
 }
 
 Object.assign(api, require('./preload-runtime.cjs').createRuntimeApi(ipcRenderer), require('./preload-voice-quick.cjs').createVoiceQuickApi(ipcRenderer), require('./preload-media.cjs').createMediaWorkbenchApi(ipcRenderer), require('./preload-documents.cjs').createDocumentWorkbenchApi(ipcRenderer), {
-  professionalPackImportLocal: () => ipcRenderer.invoke('professional-packs:import-local'),
+  professionalPackImportLocal: (filePath) => ipcRenderer.invoke('professional-packs:import-local', typeof filePath === 'string' ? filePath : undefined),
   onProfessionalPackChanged: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('professional-packs:changed', listener);

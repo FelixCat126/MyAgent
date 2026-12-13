@@ -31,7 +31,7 @@ export interface PackPortalManagerOptions {
   repository: ProfessionalPackRepository;
   hostVersion: string;
   hostApiVersion?: string;
-  allowedDownloadHosts: readonly string[];
+  allowedDownloadHosts: readonly string[] | (() => readonly string[]);
   fetchImpl?: typeof fetch;
   now?: () => number;
   downloadTimeoutMs?: number;
@@ -84,7 +84,7 @@ export class PackPortalManager {
   private readonly repository: ProfessionalPackRepository;
   private readonly hostVersion: string;
   private readonly hostApiVersion: string;
-  private readonly allowedDownloadHosts: ReadonlySet<string>;
+  private readonly allowedDownloadHostsSource: readonly string[] | (() => readonly string[]);
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly downloadTimeoutMs: number | undefined;
@@ -96,7 +96,7 @@ export class PackPortalManager {
     this.repository = options.repository;
     this.hostVersion = options.hostVersion;
     this.hostApiVersion = options.hostApiVersion ?? '1.0.0';
-    this.allowedDownloadHosts = normalizeAllowedDownloadHosts(options.allowedDownloadHosts);
+    this.allowedDownloadHostsSource = options.allowedDownloadHosts;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? Date.now;
     this.downloadTimeoutMs = options.downloadTimeoutMs;
@@ -257,7 +257,11 @@ export class PackPortalManager {
       downloadUrl: ticket.downloadUrl,
       archiveBytes: ticket.archiveBytes,
       archiveSha256: ticket.archiveSha256,
-      allowedDownloadHosts: this.allowedDownloadHosts,
+      allowedDownloadHosts: normalizeAllowedDownloadHosts(
+        typeof this.allowedDownloadHostsSource === 'function'
+          ? this.allowedDownloadHostsSource()
+          : this.allowedDownloadHostsSource,
+      ),
       fetchImpl: this.fetchImpl,
       ...(this.downloadTimeoutMs !== undefined ? { timeoutMs: this.downloadTimeoutMs } : {}),
     });

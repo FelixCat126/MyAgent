@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FiBarChart2 } from 'react-icons/fi';
+import { useSettingStore } from '../../store/settingStore';
 import { PackSubscriptionPanel } from './LawyerSubscriptionPanel';
 import { professionalPackAvailability } from './packAccess';
 import { entitlementSnapshotForPack, useEntitlementStore } from './store';
@@ -25,6 +26,8 @@ const EMPTY_FEEDBACK: PackActionFeedback = {
 };
 
 export const EntitlementCenter: React.FC = () => {
+  const locale = useSettingStore((state) => state.locale);
+  const zh = locale !== 'en';
   const { snapshot, snapshots, mode, serviceConfigured, refresh } = useEntitlementStore();
   const [globalError, setGlobalError] = useState('');
   const [feedbackByPack, setFeedbackByPack] = useState<Record<string, PackActionFeedback>>({});
@@ -162,18 +165,18 @@ export const EntitlementCenter: React.FC = () => {
   };
 
   return (
-    <section className="min-w-0 space-y-5" data-testid="entitlement-center" aria-label="职业能力配置">
+    <section className="min-w-0 space-y-5" data-testid="entitlement-center" aria-label={zh ? '职业能力配置' : 'Professional capabilities'}>
       <PackCatalogCenter
         localPacks={packList}
         headerActions={(
           <button
             type="button"
             className={headerButtonClass}
-            title="查看整个应用的全部大模型请求、累计 Token 用量与估算费用（非单个职业包统计）"
+            title={zh ? '查看整个应用的全部大模型请求、累计 Token 用量与估算费用（非单个职业包统计）' : 'View global LLM requests, cumulative tokens, and estimated costs across the app'}
             onClick={() => window.dispatchEvent(new CustomEvent('myagent-open-metrics'))}
           >
             <FiBarChart2 />
-            全局模型与 Token 计量
+            {zh ? '全局模型与 Token 计量' : 'Global Model & Token Metrics'}
           </button>
         )}
         renderPackSubscription={renderPackSubscription}
@@ -186,7 +189,9 @@ export const EntitlementCenter: React.FC = () => {
       ) : null}
 
       <p className="text-[11px] leading-5 text-stone-500 dark:text-slate-400">
-        各职业包的订阅授权、安装版本与启用开关完全独立管理。通用基础版始终可用；单个职业包暂停新选择或授权到期仅停止该职业包的新任务，历史会话、案件材料、已生成文书和通用对话始终可查看、下载和导出。
+        {zh
+          ? '各职业包的订阅授权、安装版本与启用开关完全独立管理。通用基础版始终可用；单个职业包暂停新选择或授权到期仅停止该职业包的新任务，历史会话、案件材料、已生成文书和通用对话始终可查看、下载和导出。'
+          : 'Each professional pack manages its own subscription, installed version, and selection switch independently. The general base edition always remains available, and historical sessions or generated files are never deleted.'}
       </p>
     </section>
   );

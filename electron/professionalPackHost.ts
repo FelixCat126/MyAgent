@@ -25,6 +25,7 @@ import {
 } from './pack-service';
 import { ProfessionalPackCatalogService } from './pack-service/catalogService';
 import { ProfessionalPackLocalImportService } from './pack-service/localImport';
+import { getCachedPackFeedUrl, readPackFeedUrl, savePackFeedUrl } from './pack-service/feedConfig';
 import { loadProfessionalPackKeyring } from './pack-service/localKeyring';
 import { registerProfessionalPacksIpc } from './ipc/professionalPacks';
 import { registerOfficialRolePackProvider } from './ipc/rolePacks';
@@ -43,22 +44,24 @@ function outputRootFor(packId: string, releaseDigest: string): string {
 function downloadHosts(): string[] {
   const hosts = (process.env.MYAGENT_PACK_DOWNLOAD_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean);
   if (process.env.MYAGENT_ENTITLEMENT_SERVICE_URL) hosts.push(new URL(process.env.MYAGENT_ENTITLEMENT_SERVICE_URL).hostname);
-  if (process.env.MYAGENT_PACK_FEED_URL) hosts.push(new URL(process.env.MYAGENT_PACK_FEED_URL).hostname);
+  const feedUrl = getCachedPackFeedUrl();
+  if (feedUrl) hosts.push(new URL(feedUrl).hostname);
   return [...new Set(hosts)];
 }
 
-function staticPackFeedReaders(): Pick<ConstructorParameters<typeof PackPortalManager>[0], 'catalogReader' | 'ticketReader'> | undefined {
-  const rawBase = process.env.MYAGENT_PACK_FEED_URL?.trim();
-  if (!rawBase) return undefined;
-  const baseUrl = rawBase.replace(/\/+$/, '');
+function dynamicPackFeedReaders(): Pick<ConstructorParameters<typeof PackPortalManager>[0], 'catalogReader' | 'ticketReader'> {
   return {
     catalogReader: async () => {
+      const baseUrl = await readPackFeedUrl();
+      if (!baseUrl) return { generatedAt: new Date().toISOString(), packs: [], source: 'local' };
       const response = await fetch(`${baseUrl}/catalog.json`);
       if (!response.ok) throw new Error(`职业包在线目录请求失败（HTTP ${response.status}）`);
       const parsed = await response.json() as PackCatalogResponse;
       return { ...parsed, source: 'remote' };
     },
     ticketReader: async (packId, releaseId) => {
+      const baseUrl = await readPackFeedUrl();
+      if (!baseUrl) throw new Error('尚未配置职业包在线更新源地址');
       const response = await fetch(`${baseUrl}/catalog.json`);
       if (!response.ok) throw new Error(`职业包在线目录请求失败（HTTP ${response.status}）`);
       const catalog = await response.json() as PackCatalogResponse;
@@ -179,10 +182,11 @@ export async function bootstrapProfessionalPackHost(): Promise<void> {
       root: packsRoot(), keyring, ...validationOptions,
     });
     await seedBundledProfessionalPacks(repository);
+    await readPackFeedUrl();
     const portal = new PackPortalManager({
-      repository, hostVersion: app.getVersion(), hostApiVersion: '1.0.0', allowedDownloadHosts: downloadHosts(),
+      repository, hostVersion: app.getVersion(), hostApiVersion: '1.0.0', allowedDownloadHosts: downloadHosts,
       licenseId: entitlementLicenseId, deviceId: entitlementDeviceId,
-      ...(staticPackFeedReaders() ?? {}),
+      ...(process.env.MYAGENT_ENTITLEMENT_SERVICE_URL ? {} : dynamicPackFeedReaders()),
     });
     portalManager = portal;
     const allowedOfficialPackIds = new Set<string>(SUBSCRIPTION_PACK_IDS);
@@ -357,7 +361,9 @@ export async function bootstrapProfessionalPackHost(): Promise<void> {
       },
     });
     registerProfessionalPacksIpc({
-      taskService: tasks, catalogService: catalog, sourceService: sources, workbookDiscoveryService: workbookDiscovery, localImportService: localImport, draftService,
+      taskService: tasks, catalogService: catalog, sourceService: sources, workbookDiscoveryService: workbookDiscovery, localImportService: localImport,
+      feedConfigService: { getFeedUrl: readPackFeedUrl, setFeedUrl: savePackFeedUrl },
+      draftService,
       notifyChanged: () => { notifyPackChanged(); notifyRuntimeChanged(); },
     });
     notifyPackChanged();
