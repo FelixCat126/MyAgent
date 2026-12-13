@@ -24,6 +24,17 @@ export interface PackCatalogLocalPack {
   description: string;
 }
 
+export interface PackSubscriptionSlotContext {
+  packId: string;
+  packName: string;
+  installedVersion?: string;
+  accessLocked: boolean;
+  selectionEnabled: boolean;
+  hasInstalled: boolean;
+  expanded: boolean;
+  toggleExpanded: () => void;
+}
+
 export interface PackCatalogCenterProps {
   /** Installed role-pack records are merged into catalog cards instead of rendering a second list. */
   localPacks?: readonly PackCatalogLocalPack[];
@@ -34,6 +45,10 @@ export interface PackCatalogCenterProps {
   /** Primarily useful when snapshots are supplied by a host that is still loading them. */
   entitlementLoaded?: boolean;
   onManageSubscription?: (packId: string) => void;
+  /** Optional extra global action buttons in the catalog header (e.g. global Token metrics). */
+  headerActions?: React.ReactNode;
+  /** Optional per-pack independent subscription/license renderer embedded directly inside each pack card. */
+  renderPackSubscription?: (context: PackSubscriptionSlotContext) => React.ReactNode;
 }
 
 type PackAction = 'install' | 'update' | 'approve' | 'rollback' | 'pin';
@@ -99,6 +114,8 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
   snapshots: snapshotAlias,
   entitlementLoaded,
   onManageSubscription,
+  headerActions,
+  renderPackSubscription,
 }) => {
   const api = packApi();
   const storeSnapshot = useEntitlementStore((state) => state.snapshot);
@@ -129,6 +146,7 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
   const [importNotice, setImportNotice] = useState('');
+  const [expandedSubscriptions, setExpandedSubscriptions] = useState<Record<string, boolean>>({});
 
   const refreshStates = useCallback(async (): Promise<void> => {
     setStatesLoading(true);
@@ -294,6 +312,7 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
         <p className="mt-2 text-xs leading-5 text-stone-500 dark:text-slate-400">统一管理授权、安装、更新与“允许新选择”。当前对话使用仍由你在对话中手动选择，本页不会自动切换。</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {headerActions}
         <button type="button" className={buttonClass} disabled={importing} onClick={() => void importLocal()}><FiDownload />{importing ? '正在安装…' : '安装本地职业包'}</button>
         <button type="button" className={buttonClass} disabled={catalogLoading} onClick={() => void load()}><FiRefreshCw />{catalogLoading ? '刷新中…' : '刷新目录'}</button>
       </div>
@@ -339,6 +358,12 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
         const rollbackVersion = (rollbackVersions[packId] ?? '').trim();
         const installedVersion = state.active?.version ?? (hasInstalled ? pack.local?.version : undefined);
         const releaseRequest = { packId, releaseId: remote?.latest.releaseId };
+        const subscriptionEligible = isSubscriptionPack(packId);
+        const subscriptionExpanded = subscriptionEligible && (expandedSubscriptions[packId] ?? access.locked);
+        const toggleSubscriptionExpanded = () => {
+          setExpandedSubscriptions((current) => ({ ...current, [packId]: !subscriptionExpanded }));
+          onManageSubscription?.(packId);
+        };
         return <article key={packId} className="flex min-w-0 flex-col px-4 py-5 sm:px-5" data-testid={`pack-catalog-${packId}`} data-status={status} data-entitlement={access.state} aria-label={pack.name}>
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0 flex-1 basis-52">
@@ -355,7 +380,17 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
             {!remote ? <span className="text-stone-500 dark:text-slate-400">本机版本</span> : null}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            {onManageSubscription && isSubscriptionPack(packId) ? <button type="button" className="self-start text-left text-[11px] text-cyan-700 hover:underline dark:text-cyan-300" onClick={() => onManageSubscription(packId)}>管理订阅</button> : null}
+            {(renderPackSubscription || onManageSubscription) && subscriptionEligible ? (
+              <button
+                type="button"
+                className="self-start text-left text-[11px] font-medium text-cyan-700 hover:underline dark:text-cyan-300"
+                onClick={toggleSubscriptionExpanded}
+              >
+                {renderPackSubscription
+                  ? (subscriptionExpanded ? '收起订阅与许可证' : (access.locked ? '订阅与激活' : '订阅与许可证管理'))
+                  : '管理订阅'}
+              </button>
+            ) : null}
             <label className="inline-flex items-center gap-1.5 text-[11px] text-cyan-700 dark:text-cyan-300"><input type="checkbox" aria-label={`允许新选择${pack.name}`} checked={selectable} disabled={access.locked || !hasInstalled || unavailable} onChange={(event) => toggleNewSelection(pack, event.target.checked, access, hasInstalled, unavailable)} />允许新选择</label>
           </div>
           <p className={`mt-3 break-words text-[11px] leading-5 ${selectable ? 'text-emerald-700 dark:text-emerald-300' : 'text-stone-500 dark:text-slate-400'}`}>
@@ -366,6 +401,21 @@ export const PackCatalogCenter: React.FC<PackCatalogCenterProps> = ({
                     : !selectionEnabled ? '已安装，已暂停新选择；开启后可在当前对话中手动选择使用。'
                       : '已安装并允许新选择；请在当前对话中手动选择使用，本页不会自动切换。'}
           </p>
+
+          {renderPackSubscription && subscriptionEligible && subscriptionExpanded ? (
+            <div className="mt-4">
+              {renderPackSubscription({
+                packId,
+                packName: pack.name,
+                installedVersion,
+                accessLocked: access.locked,
+                selectionEnabled,
+                hasInstalled,
+                expanded: subscriptionExpanded,
+                toggleExpanded: toggleSubscriptionExpanded,
+              })}
+            </div>
+          ) : null}
 
           {PROGRESS_STATUSES.has(state.status) ? <div className="mt-4 flex items-center gap-2 text-[11px] text-cyan-700 dark:text-cyan-300">
             <progress className="h-1.5 min-w-0 flex-1" max={100} value={state.progress ?? 0} aria-label={`${pack.name} 安装进度`} />
