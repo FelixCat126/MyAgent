@@ -51,6 +51,9 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
       taskId?: string;
       kind?: 'chat' | 'compare' | 'judge' | 'agent';
       fallbackModels?: ModelConfig[];
+      rolePackId?: string;
+      privacyRedaction?: boolean;
+      privacyCustomTerms?: string[];
     }
   ) => Promise<{
     content: string;
@@ -61,6 +64,7 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
     modelName?: string;
     executionId?: string;
     fallbackFromModelId?: string;
+    privacyProtectedCount?: number;
   }>;
   /** OpenAI / Anthropic 兼容与 Ollama：使用 subscribeModelStream 流式，须配合 closeModelStream 与事件监听 */
   subscribeModelStream: (
@@ -76,10 +80,14 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
         modelId: string;
         modelName: string;
         fallbackFromModelId?: string;
+        privacyProtectedCount?: number;
       }) => void;
       requestId?: string;
       taskId?: string;
       kind?: 'chat' | 'compare' | 'judge' | 'agent';
+      rolePackId?: string;
+      privacyRedaction?: boolean;
+      privacyCustomTerms?: string[];
       fallbackModels?: ModelConfig[];
       onEnd: () => void;
       onError: (m: string) => void;

@@ -3,10 +3,14 @@ import type { AgentToolCall } from '../parseAgentTools';
 import type { FileInfo } from '../../types';
 import type { McpCallResult } from '../../features/runtime/api';
 import { createAgentCancelledError } from '../browser/agentBrowserController';
+import { executeProfessionalPackTool } from './professionalPackTool';
 /** 批准已过期后，主进程仍在执行时的额外等待上限（主进程单次调用超时 30 秒） */
 const APPROVED_CALL_GRACE_MS = 40_000;
 /** notExecuted：外部工具确定未执行（拒绝、超时未批准、调用前失败），可安全重试 */
 export async function executeExtendedTool(call:AgentToolCall,shouldCancel?:()=>boolean,ctx?:AgentLocalToolContext):Promise<{text:string;files:FileInfo[];notExecuted?:boolean}> {
+ if(call.tool==='professional_pack_run'){
+  return executeProfessionalPackTool({ packId: call.packId, executionId: call.executionId, input: call.input }, shouldCancel);
+ }
  if(call.tool==='data_calculate'){
   const requestId=crypto.randomUUID();const poll=window.setInterval(()=>{if(shouldCancel?.())window.electron.cancelDocumentOperation(requestId);},100);
   try{const result=await window.electron.calculateDocumentData({...call.calculation,requestId,scope:ctx?{scoped:ctx.scopeRoot!==undefined,root:ctx.scopeRoot,deniedPaths:ctx.deniedPaths,attachmentPaths:ctx.attachmentPaths}:undefined});if(!result.ok)return {text:`错误：${result.error}`,files:[]};return {text:JSON.stringify({source:result.result.source,columns:result.result.columns,rows:result.result.rows.slice(0,200),totalRows:result.result.rows.length,warnings:result.result.warnings,files:result.result.files}),files:result.result.files};}finally{window.clearInterval(poll);}

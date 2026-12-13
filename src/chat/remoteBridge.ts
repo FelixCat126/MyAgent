@@ -223,6 +223,7 @@ export function installRemoteChatBridge(opts: {
           hasImages: attachments.some((f) => f.type?.startsWith('image/')),
           privacyMode: modelState.routingPrivacyMode,
           kind: rolePackRouteKind(sess.rolePackIds, textContent, false),
+          rolePackId: sess.rolePackIds?.[0],
         });
         const webOn = effectiveWebEnabled(sess, useWebSearchStore.getState().enabled);
         await commitUserMessageAndReply({

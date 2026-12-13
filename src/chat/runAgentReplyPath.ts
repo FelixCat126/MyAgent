@@ -81,6 +81,12 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
     });
     await reasoningStream.finish();
     if (agentOut.handled && agentOut.displayText !== undefined) {
+      if (agentOut.privacyProtectedCount && agentOut.privacyProtectedCount > 0) {
+        const existing = useChatStore.getState().sessions.find((s) => s.id === sendSessionId)?.messages.find((m) => m.id === assistantId)?.meta;
+        useChatStore.getState().updateMessage(sendSessionId, assistantId, {
+          meta: { ...existing, privacyProtectedCount: agentOut.privacyProtectedCount },
+        });
+      }
       if (agentOut.reasoning) {
         const sess = useChatStore.getState().sessions.find((s) => s.id === sendSessionId);
         const msg = sess?.messages.find((m) => m.id === assistantId);

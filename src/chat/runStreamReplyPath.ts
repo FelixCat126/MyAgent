@@ -98,10 +98,17 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
       });
     },
     onModelMeta: (meta) => {
-      ui.updateMessage(sendSessionId, assistantId, { model: meta.modelName });
+      const existing = useChatStore.getState().sessions.find((s) => s.id === sendSessionId)?.messages.find((m) => m.id === assistantId)?.meta;
+      ui.updateMessage(sendSessionId, assistantId, {
+        model: meta.modelName,
+        ...(meta.privacyProtectedCount ? { meta: { ...existing, privacyProtectedCount: meta.privacyProtectedCount } } : {}),
+      });
     },
     requestId: runId,
     kind: 'chat',
+    rolePackId: useChatStore.getState().sessions.find((s) => s.id === sendSessionId)?.rolePackIds?.[0],
+    privacyRedaction: useSettingStore.getState().privacyGatewayEnabled,
+    privacyCustomTerms: useSettingStore.getState().privacyCustomTerms,
     fallbackModels,
     locale: ui.locale,
     onEnd: () => {
@@ -257,10 +264,17 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
       });
     },
     onModelMeta: (meta) => {
-      ui.updateMessage(sendSessionId, assistantId, { model: meta.modelName });
+      const existing = useChatStore.getState().sessions.find((s) => s.id === sendSessionId)?.messages.find((m) => m.id === assistantId)?.meta;
+      ui.updateMessage(sendSessionId, assistantId, {
+        model: meta.modelName,
+        ...(meta.privacyProtectedCount ? { meta: { ...existing, privacyProtectedCount: meta.privacyProtectedCount } } : {}),
+      });
     },
     requestId: runId,
     kind: 'chat',
+    rolePackId: useChatStore.getState().sessions.find((s) => s.id === sendSessionId)?.rolePackIds?.[0],
+    privacyRedaction: useSettingStore.getState().privacyGatewayEnabled,
+    privacyCustomTerms: useSettingStore.getState().privacyCustomTerms,
     fallbackModels,
     locale: ui.locale,
     onEnd: () => {

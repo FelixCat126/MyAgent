@@ -60,8 +60,15 @@ export class RuntimeScheduler {
         await this.ledger.step({taskId:task.id,key:'monitor-check',title:'检查变化',status:'completed',result:{changed,checkedAt:schedule.lastCheckedAt}});
         await this.ledger.finish(task.id,{changed,baseline:!changed});
         if(changed){
-          this.notify('发现变化',schedule.title);
-          emitAgentEvent({type:'web-changed',path:schedule.url,text:`${schedule.title}\n${schedule.url ?? ''}`,fingerprint:`${schedule.id}:${fingerprint}`});
+          const packLabels: Record<string, string> = { 'finance-cn': '财税一体职业包', 'ip-cn': '知识产权职业包', 'lawyer-cn': '法律职业包', 'medical-research-cn': '医学研究职业包' };
+          const packHint = schedule.kind === 'directory-monitor' && schedule.packId ? `（可前往${packLabels[schedule.packId] ?? schedule.packId}工作区执行预检）` : '';
+          this.notify('发现变化', `${schedule.title}${packHint}`);
+          emitAgentEvent({
+            type: schedule.kind === 'directory-monitor' ? 'file-changed' : 'web-changed',
+            path: schedule.directory ?? schedule.url,
+            text: `${schedule.title}${packHint}\n${schedule.directory ?? schedule.url ?? ''}`,
+            fingerprint: `${schedule.id}:${fingerprint}`,
+          });
         }
         await this.ledger.save();
       }

@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   pickModelId,
+  pickHybridModelId,
   matchesRule,
   detectContainsCode,
   isLongContext,
@@ -129,5 +130,43 @@ describe('isLongContext', () => {
   it('默认阈值 1200：30 × 100 = 3000 满足；30 × 30 = 900 不满足', () => {
     expect(isLongContext(ctx({ messagesLen: 30, averageMessageLen: 100 }))).toBe(true);
     expect(isLongContext(ctx({ messagesLen: 30, averageMessageLen: 30 }))).toBe(false);
+  });
+});
+
+describe('pickHybridModelId', () => {
+  const localOllama: ModelConfig = { ...mk('local-qwen', 'Qwen Local'), provider: 'ollama', isLocal: true };
+  const cloudFlagship: ModelConfig = { ...mk('cloud-pro', 'Flagship Cloud'), pricing: { currency: 'USD', inputPerMillion: 5, outputPerMillion: 15 } };
+  const cloudCheap: ModelConfig = { ...mk('cloud-mini', 'Mini Cloud'), pricing: { currency: 'USD', inputPerMillion: 0.2, outputPerMillion: 0.6 } };
+
+  it('routes lightweight general/summarize tasks to local Ollama model when available', () => {
+    const decision = pickHybridModelId({
+      ctx: ctx({ kind: 'summarize', messagesLen: 2, averageMessageLen: 180 }),
+      models: [cloudFlagship, localOllama],
+      activeModelId: cloudFlagship.id,
+    });
+    expect(decision?.modelId).toBe('local-qwen');
+    expect(decision?.tier).toBe('local-fast');
+  });
+
+  it('routes professional pack tasks to flagship cloud model', () => {
+    const decision = pickHybridModelId({
+      ctx: ctx({ kind: 'chat', messagesLen: 2, averageMessageLen: 200 }),
+      models: [localOllama, cloudFlagship],
+      activeModelId: localOllama.id,
+      rolePackId: 'lawyer-cn',
+    });
+    expect(decision?.modelId).toBe('cloud-pro');
+    expect(decision?.tier).toBe('cloud-flagship');
+  });
+
+  it('automatically downgrades when monthly budget ratio reaches 90%', () => {
+    const decision = pickHybridModelId({
+      ctx: ctx({ kind: 'chat', messagesLen: 4, averageMessageLen: 300 }),
+      models: [cloudFlagship, cloudCheap],
+      activeModelId: cloudFlagship.id,
+      monthlyBudgetRatio: 0.92,
+    });
+    expect(decision?.modelId).toBe('cloud-mini');
+    expect(decision?.tier).toBe('budget-downgrade');
   });
 });

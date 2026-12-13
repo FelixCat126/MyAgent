@@ -83,6 +83,12 @@ export const AppSection: React.FC<AppSectionProps> = ({
     setAgentBrowserEnabled,
     agentDeniedPaths,
     setAgentDeniedPaths,
+    privacyGatewayEnabled,
+    setPrivacyGatewayEnabled,
+    privacyCustomTerms,
+    setPrivacyCustomTerms,
+    hybridAutoRoutingEnabled,
+    setHybridAutoRoutingEnabled,
   } = useSettingStore();
   const { rootPath, maxChars, setRootPath, setMaxChars } = useWorkspaceStore();
 
@@ -372,6 +378,42 @@ export const AppSection: React.FC<AppSectionProps> = ({
             <p className="text-[10px] leading-relaxed text-stone-600 dark:text-slate-500">
               {t('settings.privacyDesc')}
             </p>
+            <div className="mt-2.5 space-y-2 border-t border-stone-200/70 pt-2.5 dark:border-white/10">
+              <label className="flex cursor-pointer items-start gap-2 text-[11px] text-stone-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  data-testid="privacy-gateway-toggle"
+                  className="mt-0.5 accent-cyan-600"
+                  checked={privacyGatewayEnabled}
+                  onChange={(e) => setPrivacyGatewayEnabled(e.target.checked)}
+                />
+                <span>
+                  <strong>本地可逆隐私脱敏网关</strong>（调用云端模型时自动将身份证/手机/银行卡/信用代码/自定义词替换为占位符，回传本机实时还原；本地 Ollama 直通）
+                </span>
+              </label>
+              {privacyGatewayEnabled ? (
+                <textarea
+                  aria-label="自定义隐私脱敏词"
+                  rows={2}
+                  className="w-full rounded-md border border-stone-300/70 bg-white px-2 py-1 text-[11px] text-stone-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                  value={privacyCustomTerms.join('\n')}
+                  onChange={(e) => setPrivacyCustomTerms(e.target.value.split(/\r?\n/))}
+                  placeholder="每行一个自定义敏感词（如客户公司名、项目代号）"
+                />
+              ) : null}
+              <label className="flex cursor-pointer items-start gap-2 text-[11px] text-stone-700 dark:text-slate-200">
+                <input
+                  type="checkbox"
+                  data-testid="hybrid-routing-toggle"
+                  className="mt-0.5 accent-cyan-600"
+                  checked={hybridAutoRoutingEnabled}
+                  onChange={(e) => setHybridAutoRoutingEnabled(e.target.checked)}
+                />
+                <span>
+                  <strong>混合算力自动分层路由</strong>（轻量摘要优先走本地模型，职业包与复杂推理走旗舰云端，预算接近上限自动降级）
+                </span>
+              </label>
+            </div>
             <button
               type="button"
               onClick={async () => {

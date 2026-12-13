@@ -12,7 +12,8 @@ export type AgentLocalToolName =
   | 'web_eval'
   | 'web_close'
   | 'data_calculate'
-  | 'mcp_call';
+  | 'mcp_call'
+  | 'professional_pack_run';
 
 export type AgentToolCall =
   | { tool: 'local_search'; query: string; mode?: 'semantic' | 'filename' | 'image'; limit?: number; raw: string }
@@ -30,7 +31,8 @@ export type AgentToolCall =
   | { tool: 'web_eval'; js: string; raw: string }
   | { tool: 'web_close'; raw: string }
   | { tool: 'data_calculate'; calculation: DataCalculationRequest; raw: string }
-  | { tool: 'mcp_call'; connectionId: string; name: string; args: Record<string,unknown>; raw: string };
+  | { tool: 'mcp_call'; connectionId: string; name: string; args: Record<string,unknown>; raw: string }
+  | { tool: 'professional_pack_run'; packId: string; executionId?: string; input: Record<string, unknown>; raw: string };
 
 const LOCAL_TOOL_NAMES = new Set<string>([
   'local_search',
@@ -43,12 +45,13 @@ const LOCAL_TOOL_NAMES = new Set<string>([
   'web_close',
   'data_calculate',
   'mcp_call',
+  'professional_pack_run',
 ]);
 
 function collectLocalToolJsonSpans(text: string): { start: number; end: number; raw: string }[] {
   const spans: { start: number; end: number; raw: string }[] = [];
   const seen = new Set<string>();
-  const re = /"myagent_tool"\s*:\s*"(local_search|local_list|local_read|local_export|web_open|web_read|web_eval|web_close|data_calculate|mcp_call)"/gi;
+  const re = /"myagent_tool"\s*:\s*"(local_search|local_list|local_read|local_export|web_open|web_read|web_eval|web_close|data_calculate|mcp_call|professional_pack_run)"/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const keyPos = m.index;
@@ -118,6 +121,8 @@ export function toolCallSignature(call: AgentToolCall): string {
       return `data_calculate:${JSON.stringify(call.calculation)}`;
     case 'mcp_call':
       return `mcp_call:${call.connectionId}:${call.name}:${JSON.stringify(call.args)}`;
+    case 'professional_pack_run':
+      return `professional_pack_run:${call.packId}:${call.executionId ?? ''}:${JSON.stringify(call.input)}`;
     default:
       return 'unknown';
   }
@@ -143,6 +148,11 @@ export function parseLocalToolCall(raw: string): AgentToolCall | null {
   if (tool === 'mcp_call') {
     if(typeof obj.connectionId!=='string'||typeof obj.name!=='string'||!obj.args||typeof obj.args!=='object'||Array.isArray(obj.args))return null;
     return {tool,connectionId:obj.connectionId,name:obj.name,args:obj.args as Record<string,unknown>,raw};
+  }
+  if (tool === 'professional_pack_run') {
+    if (typeof obj.packId !== 'string' || !obj.input || typeof obj.input !== 'object' || Array.isArray(obj.input)) return null;
+    const executionId = typeof obj.executionId === 'string' && obj.executionId.trim() ? obj.executionId.trim() : undefined;
+    return { tool, packId: obj.packId.trim(), ...(executionId ? { executionId } : {}), input: obj.input as Record<string, unknown>, raw };
   }
   if (tool === 'local_search') {
     const query = typeof obj.query === 'string' ? obj.query.trim() : '';
@@ -226,7 +236,7 @@ export function extractAgentLocalToolCalls(text: string): AgentToolCall[] {
 /** 去掉助手可见正文中的本机/浏览器工具 JSON */
 export function stripAgentLocalToolArtifacts(text: string): string {
   let out = text.replace(/```(?:json)?\s*\n?([\s\S]*?)```/gi, (full, inner) => {
-    if (/\"myagent_tool\"\s*:\s*\"(local_|web_|data_calculate|mcp_call)/.test(inner)) return '';
+    if (/\"myagent_tool\"\s*:\s*\"(local_|web_|data_calculate|mcp_call|professional_pack_run)/.test(inner)) return '';
     return full;
   });
 

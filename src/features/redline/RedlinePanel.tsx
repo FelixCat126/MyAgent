@@ -36,6 +36,7 @@ import type { SourceAnchor } from '../semanticDiff/types';
 import { registerEvidenceBundle } from '../evidenceGraph/store';
 import { useMatterStore } from '../matters/store';
 import { registerRedlineReport } from './reportStore';
+import { SideBySideReviewPanel } from './SideBySideReviewPanel';
 
 const inputClass = 'rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900';
 const englishStatusLabels: Record<ReviewStatus, string> = {
@@ -73,6 +74,7 @@ export const RedlinePanel: React.FC = () => {
   const [report, setReport] = useState<RedlineReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'side-by-side'>('list');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const decisionsByReport = useRedlineReviewStore((state) => state.decisions);
@@ -145,14 +147,24 @@ export const RedlinePanel: React.FC = () => {
     }
   };
 
-  const exportDocx = async (): Promise<void> => {
+  const exportDocx = async (mode: 'visual' | 'track-changes' = 'visual'): Promise<void> => {
     if (!report) return;
     setExporting(true);
     setError('');
     try {
-      const response = await redlineExportDocx({ report, decisions: decisions || {} });
-      if (response.ok && response.path) setNotice(`${zh ? '已导出视觉红线 DOCX' : 'Visual-redline DOCX exported'}：${response.path}`);
-      else if (!response.canceled) setError(response.error || (zh ? 'DOCX 导出失败' : 'DOCX export failed'));
+      const response = await redlineExportDocx({
+        report,
+        decisions: decisions || {},
+        ...(mode === 'track-changes' ? { mode: 'track-changes' as const } : {}),
+      });
+      if (response.ok && response.path) {
+        const label = mode === 'track-changes'
+          ? (zh ? '已导出 Word 原生修订批注版 DOCX' : 'Track-Changes DOCX exported')
+          : (zh ? '已导出视觉红线 DOCX' : 'Visual-redline DOCX exported');
+        setNotice(`${label}：${response.path}`);
+      } else if (!response.canceled) {
+        setError(response.error || (zh ? 'DOCX 导出失败' : 'DOCX export failed'));
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -206,7 +218,14 @@ export const RedlinePanel: React.FC = () => {
       {report ? <section className="space-y-4 rounded-xl border border-stone-200 p-3 dark:border-slate-700" data-testid="redline-report">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><h4 className="text-sm font-medium">{zh ? '审查报告' : 'Review report'}</h4><p className="mt-1 text-[10px] text-stone-500">{report.id} · {zh ? '人工决定会持久化，重新打开仍为待审查/已人工处理状态。' : 'Human decisions persist across sessions.'}</p></div>
-          <div className="flex gap-1.5"><button type="button" className={inputClass} onClick={() => void exportMarkdown()}><FiDownload className="mr-1 inline" />Markdown</button><button type="button" disabled={exporting} className={inputClass} onClick={() => void exportDocx()}><FiDownload className="mr-1 inline" />{exporting ? (zh ? '导出中…' : 'Exporting…') : (zh ? 'Word 视觉红线' : 'Word visual redline')}</button></div>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={`${inputClass} ${viewMode === 'side-by-side' ? 'border-cyan-600 text-cyan-700 dark:text-cyan-300' : ''}`} onClick={() => setViewMode((v) => v === 'list' ? 'side-by-side' : 'list')}>
+              {viewMode === 'side-by-side' ? (zh ? '切换逐项列表' : 'List view') : (zh ? '原文双栏审阅' : 'Side-by-side review')}
+            </button>
+            <button type="button" className={inputClass} onClick={() => void exportMarkdown()}><FiDownload className="mr-1 inline" />Markdown</button>
+            <button type="button" disabled={exporting} className={inputClass} onClick={() => void exportDocx('visual')}><FiDownload className="mr-1 inline" />{exporting ? (zh ? '导出中…' : 'Exporting…') : (zh ? 'Word 视觉红线' : 'Word visual redline')}</button>
+            <button type="button" disabled={exporting} className={`${inputClass} border-cyan-700 text-cyan-700 dark:border-cyan-600 dark:text-cyan-300`} onClick={() => void exportDocx('track-changes')}><FiDownload className="mr-1 inline" />{zh ? 'Word 修订批注版' : 'Word Track Changes'}</button>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-2 text-center text-xs sm:grid-cols-4 lg:grid-cols-8">{[
           [zh ? '变化' : 'Changes', report.summary.totalChanges], [zh ? '改回' : 'Reverted', report.summary.revertedChanges],
@@ -221,7 +240,35 @@ export const RedlinePanel: React.FC = () => {
 
         <details><summary className="cursor-pointer text-sm font-medium">{zh ? '条款变化汇总' : 'Clause change summary'} ({report.clauseSummaries.length})</summary><div className="mt-2 space-y-1">{report.clauseSummaries.map((clause) => <p key={clause.key} className="rounded bg-stone-50 p-2 text-xs dark:bg-slate-900/60">{clause.label} · {zh ? '变化' : 'changes'} {clause.totalChanges} · {zh ? '改回' : 'reverted'} {clause.revertedChanges} · {clause.versionIndexes.map((index) => `V${index + 1}`).join(' → ')}</p>)}</div></details>
 
-        <details open><summary className="cursor-pointer text-sm font-medium">{zh ? '逐项人工审查' : 'Item-by-item human review'} ({report.changes.length})</summary><div className="mt-2 space-y-3">{report.changes.map((change) => {
+        {viewMode === 'side-by-side' ? (
+          <SideBySideReviewPanel
+            documentTitle={report.versions.map((v) => fileName(v.path)).join(' → ')}
+            clauses={report.changes.map((change) => ({
+              id: change.id,
+              label: change.clauseTitle || change.label,
+              locator: change.left?.anchor ? `V${change.fromVersionIndex + 1} · L${change.left.anchor.line}` : `V${change.toVersionIndex + 1}`,
+              text: change.left?.value || change.right?.value || '—',
+            }))}
+            findings={report.changes.map((change) => {
+              const decision = getReviewDecision(decisions, change.id);
+              return {
+                id: change.id,
+                anchorId: change.id,
+                severity: change.reverted || change.changeType === 'deleted' ? 'high' : change.changeType === 'modified' ? 'medium' : 'low',
+                title: `${change.label}（V${change.fromVersionIndex + 1} → V${change.toVersionIndex + 1}）`,
+                beforeText: change.left?.value,
+                afterText: change.right?.value,
+                comment: decision.note || `${REDLINE_CHANGE_KIND_LABELS[change.kind]} · ${REDLINE_CHANGE_TYPE_LABELS[change.changeType]}`,
+                decision: decision.status === 'accepted' || decision.status === 'rejected' ? decision.status : 'pending',
+              };
+            })}
+            onDecide={(findingId, nextStatus) => {
+              const cur = getReviewDecision(decisions, findingId);
+              setDecision(report.id, findingId, nextStatus, cur.note);
+            }}
+            onExportTrackChanges={() => void exportDocx('track-changes')}
+          />
+        ) : <details open><summary className="cursor-pointer text-sm font-medium">{zh ? '逐项人工审查' : 'Item-by-item human review'} ({report.changes.length})</summary><div className="mt-2 space-y-3">{report.changes.map((change) => {
           const decision = getReviewDecision(decisions, change.id);
           return <article key={change.id} className="rounded-lg border border-stone-200 p-3 text-xs dark:border-slate-700" data-testid={`redline-change-${change.id}`}>
             <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{change.label}</span><span>{REDLINE_CHANGE_KIND_LABELS[change.kind]} · {REDLINE_CHANGE_TYPE_LABELS[change.changeType]}</span><span className="text-stone-500">V{change.fromVersionIndex + 1} → V{change.toVersionIndex + 1}</span>{change.reverted && change.reversion ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">reverted · V{change.reversion.earlierVersionIndex + 1}</span> : null}</div>
@@ -229,7 +276,7 @@ export const RedlinePanel: React.FC = () => {
             {change.reversion ? <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{zh ? '早期值来源' : 'Earlier source'}: {formatRedlineAnchor(change.reversion.earlierValue.anchor, change.reversion.earlierVersionIndex)}</p> : null}
             <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr]"><label className="text-[11px]">{zh ? '人工决定（不会自动接受）' : 'Human decision (never auto-accepted)'}<select aria-label={`${zh ? '审查决定' : 'Review decision'} ${change.id}`} className={`${inputClass} mt-1 w-full`} value={decision.status} onChange={(event) => setDecision(report.id, change.id, event.target.value as ReviewStatus, decision.note)}>{(['pending', 'accepted', 'rejected', 'note'] as const).map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label><label className="text-[11px]">{zh ? '备注' : 'Note'}<input aria-label={`${zh ? '审查备注' : 'Review note'} ${change.id}`} className={`${inputClass} mt-1 w-full`} value={decision.note} placeholder={zh ? '可记录审查依据；保存备注不会自动接受变化' : 'Review rationale; a note never auto-accepts'} onChange={(event) => setNote(report.id, change.id, event.target.value)} /></label></div>
           </article>;
-        })}</div></details>
+        })}</div></details>}
       </section> : null}
     </div>
   );

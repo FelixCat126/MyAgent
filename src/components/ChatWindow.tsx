@@ -171,6 +171,7 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
         hasImages,
         privacyMode: routingPrivacyMode,
         kind: rolePackRouteKind(currentSession?.rolePackIds, userText, false),
+        rolePackId: currentSession?.rolePackIds?.[0],
       });
     },
     [getActiveModel, models, routingRules, routingPrivacyMode, currentSession?.rolePackIds]
@@ -311,13 +312,23 @@ const ChatWindow: React.FC<{ footerH?: number }> = ({ footerH = FOOTER_H_PX }) =
 
   useEffect(() => {
     const api = typeof window !== 'undefined' ? window.electron : undefined;
-    if (!api?.onMessage) return;
-    const off = api.onMessage('myagent-clipboard-paste', (clip: unknown) => {
-      const c = String(clip ?? '');
-      if (!c) return;
-      setInput((prev) => (prev ? `${prev}\n${c}` : c));
-    });
-    return off;
+    const offClip = api?.onMessage
+      ? api.onMessage('myagent-clipboard-paste', (clip: unknown) => {
+          const c = String(clip ?? '');
+          if (!c) return;
+          setInput((prev) => (prev ? `${prev}\n${c}` : c));
+        })
+      : undefined;
+    const onInject = (event: Event) => {
+      const text = (event as CustomEvent<{ text?: string }>).detail?.text;
+      if (!text || typeof text !== 'string') return;
+      setInput((prev) => (prev ? `${prev}\n\n${text}` : text));
+    };
+    window.addEventListener('myagent-inject-composer', onInject);
+    return () => {
+      offClip?.();
+      window.removeEventListener('myagent-inject-composer', onInject);
+    };
   }, []);
 
   useEffect(() => {

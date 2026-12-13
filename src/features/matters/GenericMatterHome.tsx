@@ -3,6 +3,9 @@ import { FiArrowRight, FiBriefcase, FiFileText, FiFolder, FiPlus } from 'react-i
 import type { RuntimeAPI, RuntimeSnapshot } from '../runtime/api';
 import { useMatterStore } from './store';
 import { useChatStore } from '../../store/chatStore';
+import { useRedlineReportStore } from '../redline/reportStore';
+import { injectPromptToChat } from '../../utils/workspaceNavigation';
+import { buildMatterPromptContext, collectCrossDocumentAlerts } from './matterContextBuilder';
 import { collectMatterArtifacts, filterMatterTasks } from './selectors';
 
 const emptyRuntime: RuntimeSnapshot = { tasks: [], schedules: [], connections: [] };
@@ -15,6 +18,7 @@ export const GenericMatterHome: React.FC<{ api?: RuntimeAPI; onOpenSession?: (se
   const todos = useMatterStore((state) => state.todos);
   const activeMatterId = useMatterStore((state) => state.activeMatterId);
   const sessions = useChatStore((state) => state.sessions);
+  const redlineRecords = useRedlineReportStore((state) => state.reports);
   const [selectedId, setSelectedId] = useState(activeMatterId ?? '');
   const [snapshot, setSnapshot] = useState<RuntimeSnapshot>(emptyRuntime);
   const [creating, setCreating] = useState(false);
@@ -31,6 +35,18 @@ export const GenericMatterHome: React.FC<{ api?: RuntimeAPI; onOpenSession?: (se
   const selected = active.find((matter) => matter.id === selectedId) ?? active[0];
   const tasks = useMemo(() => selected ? filterMatterTasks(snapshot.tasks, selected.id) : [], [snapshot.tasks, selected]);
   const artifacts = useMemo(() => collectMatterArtifacts(tasks), [tasks]);
+  const matterRedlineReports = useMemo(
+    () => (selected ? redlineRecords.filter((item) => item.matterId === selected.id).map((item) => item.report) : []),
+    [redlineRecords, selected],
+  );
+  const crossAlerts = useMemo(
+    () => (selected ? collectCrossDocumentAlerts({ matterId: selected.id, tasks, redlineReports: matterRedlineReports }) : []),
+    [selected, tasks, matterRedlineReports],
+  );
+  const matterContext = useMemo(
+    () => (selected ? buildMatterPromptContext({ matter: selected, tasks, redlineReports: matterRedlineReports }) : null),
+    [selected, tasks, matterRedlineReports],
+  );
   const pending = todos.filter((todo) => todo.matterId === selected?.id && !todo.done);
   const create = () => {
     if (!title.trim()) return;
@@ -51,8 +67,12 @@ export const GenericMatterHome: React.FC<{ api?: RuntimeAPI; onOpenSession?: (se
         {!selected ? <div className="rounded-xl border border-dashed border-stone-300 p-10 text-center dark:border-slate-700"><FiBriefcase className="mx-auto text-2xl text-stone-400" /><h3 className="mt-3 text-sm font-medium">选择或创建一个工作台</h3></div> : <>
           <h3 className="text-base font-semibold">{selected.title}</h3>
           <div className="grid gap-3 sm:grid-cols-3"><div className={cardClass}><span className="text-xs text-stone-500 dark:text-slate-400">待办</span><strong className="mt-1 block text-xl">{pending.length}</strong></div><div className={cardClass}><span className="text-xs text-stone-500 dark:text-slate-400">进行中</span><strong className="mt-1 block text-xl">{tasks.filter((task) => ['queued', 'running', 'awaiting_action', 'interrupted'].includes(task.status)).length}</strong></div><div className={cardClass}><span className="text-xs text-stone-500 dark:text-slate-400">成果</span><strong className="mt-1 block text-xl">{artifacts.length}</strong></div></div>
+          {crossAlerts.length ? <section className={cardClass} aria-label="跨文档冲突与待复核预警" data-testid="matter-home-cross-alerts"><h4 className="text-sm font-medium">跨文档冲突与待复核预警 ({crossAlerts.length})</h4><ul className="mt-2 space-y-1.5">{crossAlerts.slice(0, 4).map((alert) => <li key={alert.id} className="flex items-start gap-2 rounded-lg bg-stone-50 px-2.5 py-1.5 text-xs dark:bg-slate-900"><span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${alert.severity === 'high' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-200' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-200'}`}>{alert.severity === 'high' ? '高风险' : '待复核'}</span><span className="min-w-0 flex-1 truncate">{alert.title}</span></li>)}</ul></section> : null}
           <section className={cardClass}><h4 className="flex items-center gap-2 text-sm font-medium"><FiFileText />成果文件</h4>{artifacts.length ? <div className="mt-2 space-y-2">{artifacts.map((file) => <button key={file.path} type="button" className={`${buttonClass} w-full justify-start`} onClick={() => open(file.path)}><FiFolder />{file.name}</button>)}</div> : <p className="mt-2 text-xs text-stone-500 dark:text-slate-400">暂无成果文件；历史任务和会话仍会保留。</p>}</section>
-          <button type="button" className="text-xs text-cyan-700 dark:text-cyan-300" onClick={() => { useMatterStore.getState().selectMatter(selected.id); const id = sessions.find((session) => session.workspaceId === selected.id)?.id ?? useChatStore.getState().createSession(null, selected.id); onOpenSession?.(id); }}>进入关联对话<FiArrowRight className="ml-1 inline" /></button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="text-xs text-cyan-700 dark:text-cyan-300" onClick={() => { useMatterStore.getState().selectMatter(selected.id); const id = sessions.find((session) => session.workspaceId === selected.id)?.id ?? useChatStore.getState().createSession(null, selected.id); onOpenSession?.(id); }}>进入关联对话<FiArrowRight className="ml-1 inline" /></button>
+            {matterContext ? <button type="button" className={`${buttonClass} border-emerald-500 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200`} data-testid="matter-home-inject-context" onClick={() => { useMatterStore.getState().selectMatter(selected.id); injectPromptToChat(matterContext.markdown); const id = sessions.find((session) => session.workspaceId === selected.id)?.id ?? useChatStore.getState().createSession(null, selected.id); onOpenSession?.(id); }}>注入项目上下文到对话</button> : null}
+          </div>
         </>}
       </main>
     </div>

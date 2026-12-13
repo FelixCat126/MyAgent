@@ -98,6 +98,66 @@ export function isLongContext(ctx: RouteContext, threshold = 1200): boolean {
   return ctx.messagesLen * ctx.averageMessageLen > threshold;
 }
 
+export interface HybridRouteDecision {
+  modelId: string;
+  tier: 'local-fast' | 'cloud-flagship' | 'budget-downgrade' | 'default';
+  reason: string;
+}
+
+export interface HybridRouteInput {
+  ctx: RouteContext;
+  models: readonly ModelConfig[];
+  activeModelId: string | null;
+  rolePackId?: string;
+  /** Ratio of current monthly spend to budget (e.g. 0.92 means 92% spent). */
+  monthlyBudgetRatio?: number;
+}
+
+/**
+ * Complexity-tiered hybrid router:
+ * - Simple summarize / short general chat -> prefers configured local Ollama model (zero cost, zero data egress).
+ * - Professional domain packs / code / images / long context -> prefers flagship cloud model.
+ * - Budget >= 90% spent -> automatically downgrades to local or lower-priced model when available.
+ */
+export function pickHybridModelId(input: HybridRouteInput): HybridRouteDecision | null {
+  const chatModels = input.models.filter((m) => m.isChatModel !== false);
+  if (!chatModels.length) return null;
+  const localModel = chatModels.find((m) => m.isLocal || m.provider === 'ollama');
+  const cloudModels = chatModels.filter((m) => !m.isLocal && m.provider !== 'ollama');
+
+  if (typeof input.monthlyBudgetRatio === 'number' && input.monthlyBudgetRatio >= 0.9) {
+    if (localModel) {
+      return { modelId: localModel.id, tier: 'budget-downgrade', reason: '月度预算接近上限，已自动切换至本地零成本模型' };
+    }
+    const cheapestCloud = [...cloudModels].sort((a, b) =>
+      ((a.pricing?.inputPerMillion ?? Number.POSITIVE_INFINITY) + (a.pricing?.outputPerMillion ?? Number.POSITIVE_INFINITY))
+      - ((b.pricing?.inputPerMillion ?? Number.POSITIVE_INFINITY) + (b.pricing?.outputPerMillion ?? Number.POSITIVE_INFINITY)),
+    )[0];
+    if (cheapestCloud && cheapestCloud.id !== input.activeModelId) {
+      return { modelId: cheapestCloud.id, tier: 'budget-downgrade', reason: '月度预算接近上限，已自动降级至低成本备用模型' };
+    }
+  }
+
+  const isComplexProfessional = Boolean(input.rolePackId)
+    || input.ctx.containsCode
+    || input.ctx.hasImages
+    || input.ctx.kind === 'legal'
+    || input.ctx.kind === 'data'
+    || isLongContext(input.ctx, 1600);
+
+  if (!isComplexProfessional && localModel && (input.ctx.kind === 'summarize' || (input.ctx.messagesLen <= 6 && input.ctx.averageMessageLen <= 400))) {
+    return { modelId: localModel.id, tier: 'local-fast', reason: '轻量摘要/常规对话自动路由至本地模型（零成本、零外泄）' };
+  }
+
+  if (isComplexProfessional && cloudModels.length > 0) {
+    const activeIsCloud = cloudModels.some((m) => m.id === input.activeModelId);
+    const chosen = activeIsCloud ? cloudModels.find((m) => m.id === input.activeModelId)! : cloudModels[0];
+    return { modelId: chosen.id, tier: 'cloud-flagship', reason: '专业职业包或复杂推理任务路由至旗舰云端模型' };
+  }
+
+  return null;
+}
+
 /** 内置三条规则：长上下文→便宜模型；含代码→代码模型；含图片→vision 模型 */
 export const BUILTIN_ROUTING_RULES: RoutingRule[] = [
   {

@@ -68,6 +68,7 @@ export type AgentLoopResult = {
   displayText?: string;
   reasoning?: string;
   exportFiles?: FileInfo[];
+  privacyProtectedCount?: number;
 };
 
 export type RunAgentLoopArgs = {
@@ -368,6 +369,7 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
     if(descriptions.length)messages.unshift({id:'mcp-tools',role:'system',content:'可用外部工具：\n'+descriptions.join('\n')+'\n使用 mcp_call 原生工具，或输出 {myagent_tool:"mcp_call",connectionId,name,args}。数据计算用 {myagent_tool:"data_calculate",path,sheet,steps,chart}。工具声明并不授权写入，应用会请求单次批准。',timestamp:Date.now(),model:'agent-capability'});
   }
   const loopGuard = createAgentLoopGuard();
+  let maxPrivacyProtectedCount = 0;
   for (let round = 0; round < MAX_AGENT_ROUNDS; round++) {
     assertAgentNotCancelled(args.shouldCancel);
     const response = await callModelAgentRound(messages, args.model, args.locale, {
@@ -375,6 +377,9 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
       shouldCancel: args.shouldCancel,
       tools: availableNativeTools(),
     });
+    if (response.privacyProtectedCount && response.privacyProtectedCount > maxPrivacyProtectedCount) {
+      maxPrivacyProtectedCount = response.privacyProtectedCount;
+    }
     const content = String(response.content ?? '').trim();
     const reasoningIn = response.reasoning?.trim() ?? '';
     if (reasoningIn) {
@@ -510,6 +515,7 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
         displayText: displayText || content,
         reasoning: lastReasoning || undefined,
         exportFiles: allFiles.length ? allFiles : undefined,
+        ...(maxPrivacyProtectedCount > 0 ? { privacyProtectedCount: maxPrivacyProtectedCount } : {}),
       };
     }
 
@@ -597,6 +603,7 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
           displayText,
           reasoning: lastReasoning || undefined,
           exportFiles: allFiles.length ? allFiles : undefined,
+          ...(maxPrivacyProtectedCount > 0 ? { privacyProtectedCount: maxPrivacyProtectedCount } : {}),
         };
       }
       continue;
@@ -629,6 +636,7 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
     displayText,
     reasoning: lastReasoning || undefined,
     exportFiles: allFiles.length ? allFiles : undefined,
+    ...(maxPrivacyProtectedCount > 0 ? { privacyProtectedCount: maxPrivacyProtectedCount } : {}),
   };
   } catch (e) {
     if (isAgentCancelledError(e)) return cancelledResult();

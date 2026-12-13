@@ -25,11 +25,12 @@ const definitions: NativeToolDefinition[] = [
   { name: 'web_eval', description: 'Inspect DOM in the isolated browser for a user requested browser task.', parameters:schema({js:{...string,maxLength:20000}},['js']) },
   { name:'data_calculate', description:'Compute actual CSV or Excel rows: filter/select/dedupe/group (sum/avg/count/min/max), year-on-year growth and charts. Returns source sheet/range and real downloadable files; never estimate results.',parameters:schema({path:string,sheet:string,range:string,steps:{type:'array',items:{type:'object'},maxItems:MAX_DATA_STEPS},chart:{type:'object',properties:{type:{...string,enum:['bar','line']},x:string,y:string,title:string},required:['type','x','y'],additionalProperties:false}},['path','steps']) },
   { name:'mcp_call',description:'Call a connected external tool. Unknown or write operations require explicit single-use user approval.',parameters:schema({connectionId:string,name:string,args:{type:'object'}},['connectionId','name','args']) },
+  { name:'professional_pack_run',description:'Invoke one of the 4 signed local QuickJS professional packs (finance-cn, ip-cn, lawyer-cn, medical-research-cn) for zero-hallucination deterministic calculations, tax/reconciliation, IP claim/draft checks, legal deadlines/damages, or medical statistics. Read-only deterministic run only.',parameters:schema({packId:{...string,enum:['finance-cn','ip-cn','lawyer-cn','medical-research-cn']},executionId:string,input:{type:'object'}},['packId','input']) },
   { name: 'web_close', description: 'Close the isolated browser.', parameters:schema({}) },
 ];
 export function availableNativeTools(): NativeToolDefinition[] {
   const settings = useSettingStore.getState();
-  return definitions.filter(tool => tool.name==='mcp_call'?Boolean(mcpDescriptions):tool.name==='data_calculate'||tool.name.startsWith('local_')?settings.agentLocalToolsEnabled:settings.agentBrowserEnabled).map(tool=>tool.name==='mcp_call'?{...tool,description:tool.description+'\nConnected tools:\n'+mcpDescriptions}:tool);
+  return definitions.filter(tool => tool.name==='mcp_call'?Boolean(mcpDescriptions):tool.name==='data_calculate'||tool.name==='professional_pack_run'||tool.name.startsWith('local_')?settings.agentLocalToolsEnabled:settings.agentBrowserEnabled).map(tool=>tool.name==='mcp_call'?{...tool,description:tool.description+'\nConnected tools:\n'+mcpDescriptions}:tool);
 }
 /** Native and JSON fallback share one validation boundary. Invalid calls never execute. */
 export function validateAgentToolCall(call: AgentToolCall): void {

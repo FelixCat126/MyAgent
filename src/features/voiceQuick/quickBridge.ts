@@ -8,6 +8,7 @@ import {resolveSendModel} from '../../agent/resolveSendModel';
 import { rolePackRouteKind } from '../../chat/rolePackContext';
 import {getActiveMessages} from '../../utils/branchTree';
 import {waitForSessionTaskEnd} from '../personal/runtimeDispatcher';
+import {openPackWorkspace,injectPromptToChat} from '../../utils/workspaceNavigation';
 import type {VoiceQuickAPI,QuickRequest,QuickUpdate} from './api';
 export function installQuickChatBridge(options:{runModelReply:RunModelReplyFn;stopSession:(sessionId:string)=>void}):()=>void{
  const api=window.electron as unknown as VoiceQuickAPI;if(!api.onQuickSubmit)return()=>{};
@@ -23,7 +24,7 @@ export function installQuickChatBridge(options:{runModelReply:RunModelReplyFn;st
   if(!session)return;
   const sessionId=session.id;if(!tryClaimSessionSend(sessionId)){update({id:request.id,status:'failed',sessionId,error:'这个对话仍在处理上一条消息'});return;}
   active={id:request.id,sessionId,afterTimestamp:Date.now()};publish();
-  const locale=useSettingStore.getState().locale;const history=getActiveMessages(session.messages,session.activeLeafId);const model=resolveSendModel({models:modelState.models,activeModel:fallback,routingRules:modelState.routingRules,history,userText:request.text,hasImages:false,privacyMode:modelState.routingPrivacyMode,kind:rolePackRouteKind(session.rolePackIds,request.text,false)});
+  const locale=useSettingStore.getState().locale;const history=getActiveMessages(session.messages,session.activeLeafId);const model=resolveSendModel({models:modelState.models,activeModel:fallback,routingRules:modelState.routingRules,history,userText:request.text,hasImages:false,privacyMode:modelState.routingPrivacyMode,kind:rolePackRouteKind(session.rolePackIds,request.text,false),rolePackId:session.rolePackIds?.[0]});
   try{
    await commitUserMessageAndReply({sessionId,textContent:request.text,model,locale:locale==='en'?'en':'zh',summaryTitle:locale==='en'?'Conversation summary':'对话摘要',webEnabled:effectiveWebEnabled(session,useWebSearchStore.getState().enabled),attachmentTitle:'附件',newSessionTitle:'快捷对话',runModelReply:options.runModelReply});
    await waitForSessionTaskEnd(sessionId);if(!mounted)return;
@@ -36,5 +37,7 @@ export function installQuickChatBridge(options:{runModelReply:RunModelReplyFn;st
  const offSubmit=api.onQuickSubmit(request=>void send(request));
  const offCancel=api.onQuickCancel(id=>{if(active?.id===id){active.cancelled=true;const sessionId=active.sessionId;options.stopSession(sessionId);update({id,status:'cancelled',sessionId});}});
  const offOpen=api.onQuickOpenSession(sessionId=>{if(useChatStore.getState().sessions.some(s=>s.id===sessionId))useChatStore.getState().switchSession(sessionId);});
- return()=>{mounted=false;if(timer)clearTimeout(timer);offSubmit();offCancel();offOpen();unsubState();};
+ const offOpenPack=api.onQuickOpenPack?.(packId=>{if(packId)openPackWorkspace(packId);});
+ const offTransfer=api.onQuickTransfer?.(text=>{if(text?.trim())injectPromptToChat(text);});
+ return()=>{mounted=false;if(timer)clearTimeout(timer);offSubmit();offCancel();offOpen();offOpenPack?.();offTransfer?.();unsubState();};
 }

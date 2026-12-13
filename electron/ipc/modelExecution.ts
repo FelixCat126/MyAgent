@@ -9,6 +9,7 @@ import {
   finishModelExecution,
   markModelExecutionFirstContent,
 } from '../utils/modelExecutionLedger';
+import { PrivacyVault, shouldApplyPrivacyGateway } from '../utils/privacyGateway';
 
 export interface ModelRequestExecutionOptions {
   locale?: 'zh' | 'en';
@@ -18,6 +19,9 @@ export interface ModelRequestExecutionOptions {
   taskId?: string;
   parentTaskId?: string;
   kind?: 'chat' | 'compare' | 'judge' | 'agent';
+  rolePackId?: string;
+  privacyRedaction?: boolean;
+  privacyCustomTerms?: string[];
   fallbackModels?: ModelConfig[];
 }
 
@@ -30,6 +34,7 @@ export interface ModelRequestExecutionResult {
   modelName: string;
   executionId: string;
   fallbackFromModelId?: string;
+  privacyProtectedCount?: number;
 }
 
 type SingleRequest = (
@@ -66,6 +71,7 @@ export async function executeModelRequest(
           taskId: options.taskId,
           parentTaskId: options.parentTaskId,
           kind: options.kind,
+          rolePackId: options.rolePackId,
           budget: candidate.budget,
         });
       } catch (error) {
@@ -73,7 +79,17 @@ export async function executeModelRequest(
       }
 
       try {
-        const result = await single(messages, candidate, { ...options, preserveError: true });
+        const usePrivacy = shouldApplyPrivacyGateway(candidate, options.privacyRedaction);
+        const vault = usePrivacy ? new PrivacyVault(options.privacyCustomTerms) : undefined;
+        const outboundMessages = vault ? vault.redactMessages(messages) : messages;
+        const rawResult = await single(outboundMessages, candidate, { ...options, preserveError: true });
+        const result = vault
+          ? {
+            ...rawResult,
+            content: vault.restoreText(rawResult.content),
+            ...(rawResult.reasoning ? { reasoning: vault.restoreText(rawResult.reasoning) } : {}),
+          }
+          : rawResult;
         if (result.content || result.reasoning) markModelExecutionFirstContent(executionId);
         const emptyResponse = !result.content.trim();
         const retry = allowSameModelRetry && canRetrySameModelOnce({
@@ -96,6 +112,7 @@ export async function executeModelRequest(
           continue;
         }
         const usage = normalizeTokenUsage(result.usage);
+        const privacyProtectedCount = vault ? vault.summary().totalEntities : 0;
         return {
           ...result,
           usage,
@@ -103,6 +120,7 @@ export async function executeModelRequest(
           modelName: candidate.name,
           executionId,
           ...(fallbackFromModelId ? { fallbackFromModelId } : {}),
+          ...(privacyProtectedCount > 0 ? { privacyProtectedCount } : {}),
         };
       } catch (error) {
         lastError = error;

@@ -589,6 +589,15 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                     <MarkdownContent text={renderedMarkdownBody} copyCodeLabel={t('message.copyCodeBlock')} />
                   ) : null
                 )}
+                {message.meta?.privacyProtectedCount && message.meta.privacyProtectedCount > 0 ? (
+                  <div
+                    data-testid="privacy-protected-badge"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/35 dark:text-emerald-300"
+                    title="发送云端前已在本地自动脱敏并在回传时实时还原，本地不记录明文日志"
+                  >
+                    已本地脱敏保护 {message.meta.privacyProtectedCount} 项敏感实体
+                  </div>
+                ) : null}
                 {message.meta?.professionalPack ? <ProfessionalPackCard {...message.meta.professionalPack} /> : message.meta?.legalIntake ? <ProfessionalPackCard packId="lawyer-cn" taskId={message.meta.legalIntake.taskId} status={message.meta.legalIntake.status} currentStep={message.meta.legalIntake.currentStep} /> : null}
                 {message.knowledge ? <KnowledgeCitations knowledge={message.knowledge} /> : null}
                 <DocumentArtifactStatus message={message} />

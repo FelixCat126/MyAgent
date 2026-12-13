@@ -6,4 +6,6 @@ export interface VoiceQuickAPI {
   onQuickSubmit(callback:(request:QuickRequest)=>void):()=>void;
   onQuickCancel(callback:(id:string)=>void):()=>void;
   onQuickOpenSession(callback:(sessionId:string)=>void):()=>void;
+  onQuickOpenPack?(callback:(packId:string)=>void):()=>void;
+  onQuickTransfer?(callback:(text:string)=>void):()=>void;
 }

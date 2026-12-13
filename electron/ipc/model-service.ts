@@ -12,6 +12,20 @@ import { consumeSseLines } from '../utils/sseStreamCompletion';
 import { anthropicAgentMessages,openAiAgentMessages,nativeToolPayload,NativeModelAccumulator } from '../utils/nativeModelProtocol';
 import { isZhipuEndpoint, buildThinkingParams } from './openai-adapters';
 import { mapModelCallError } from '../../src/utils/modelErrors';
+import { PrivacyVault, shouldApplyPrivacyGateway } from '../utils/privacyGateway';
+
+function restoreJsonValue(value: unknown, vault: PrivacyVault): unknown {
+  if (typeof value === 'string') return vault.restoreText(value);
+  if (Array.isArray(value)) return value.map((item) => restoreJsonValue(item, vault));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = restoreJsonValue(v, vault);
+    }
+    return out;
+  }
+  return value;
+}
 
 const controllers=new Map<string,AbortController>();
 type RoundOptions={config:ModelConfig;messages:Message[];tools:NativeToolDefinition[];stream?:boolean;signal?:AbortSignal;onThinking?:(text:string)=>void;probe?:boolean};
@@ -157,10 +171,52 @@ export async function discoverServiceModels(config: DiscoveryConfig): Promise<Di
 }
 ipcMain.handle('model-service:discover', (_event, config: DiscoveryConfig) => discoverServiceModels(config));
 ipcMain.handle('model-service:diagnose',(_e,config:ModelConfig,checks?:DiagnosticCheck['kind'][])=>diagnoseModel(config,checks));
-ipcMain.handle('model-service:agent',async(event,arg:RoundOptions&{requestId:string})=>{
+ipcMain.handle('model-service:agent',async(event,arg:RoundOptions&{requestId:string;privacyRedaction?:boolean;privacyCustomTerms?:string[]})=>{
   if(typeof arg.requestId!=='string'||arg.requestId.length>160||arg.tools.length>128)throw new Error('无效工具请求');
   const key=`${event.sender.id}:${arg.requestId}`; controllers.get(key)?.abort(); const controller=new AbortController();controllers.set(key,controller);
-  try{return await requestNativeModelRound({...arg,signal:controller.signal,onThinking:text=>{if(!event.sender.isDestroyed())event.sender.send('model-agent-thinking',{requestId:arg.requestId,text});}});}
+  const usePrivacy = shouldApplyPrivacyGateway(arg.config, arg.privacyRedaction);
+  const vault = usePrivacy ? new PrivacyVault(arg.privacyCustomTerms) : undefined;
+  const thinkingRestorer = vault ? vault.createStreamingRestorer() : undefined;
+  const outboundMessages = vault ? vault.redactMessages(arg.messages) : arg.messages;
+  const emitThinking = (text: string) => {
+    if (!text || event.sender.isDestroyed()) return;
+    event.sender.send('model-agent-thinking', { requestId: arg.requestId, text });
+  };
+  try{
+    const rawResult = await requestNativeModelRound({
+      ...arg,
+      messages: outboundMessages,
+      signal: controller.signal,
+      onThinking: (text) => {
+        if (thinkingRestorer) {
+          const restored = thinkingRestorer.push(text);
+          if (restored) emitThinking(restored);
+        } else {
+          emitThinking(text);
+        }
+      },
+    });
+    if (thinkingRestorer) {
+      const tail = thinkingRestorer.flush();
+      if (tail) emitThinking(tail);
+    }
+    if (!vault) return rawResult;
+    const privacyProtectedCount = vault.summary().totalEntities;
+    return {
+      ...rawResult,
+      content: vault.restoreText(rawResult.content),
+      ...(rawResult.reasoning ? { reasoning: vault.restoreText(rawResult.reasoning) } : {}),
+      ...(rawResult.toolCalls?.length
+        ? {
+            toolCalls: rawResult.toolCalls.map((tc) => ({
+              ...tc,
+              arguments: restoreJsonValue(tc.arguments, vault) as Record<string, unknown>,
+            })),
+          }
+        : {}),
+      ...(privacyProtectedCount > 0 ? { privacyProtectedCount } : {}),
+    };
+  }
   catch(e){const status=(e as {response?:{status?:number}}).response?.status;
     const detail=JSON.stringify((e as {response?:{data?:unknown}}).response?.data||'');
     if(arg.tools.length && ((status===400||status===422)&&/tool|function|unsupported|not.?support/i.test(detail) || status===404))throw new Error('NATIVE_TOOLS_UNSUPPORTED');

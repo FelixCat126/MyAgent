@@ -160,6 +160,8 @@ export type RedlineRunResponse = RedlineRunSuccess | RedlineRunFailure;
 export interface RedlineExportRequest {
   report: RedlineReport;
   decisions?: ReviewDecisionMap;
+  /** 'visual' renders styled comparison cards; 'track-changes' generates native OOXML w:del/w:ins + comments. */
+  mode?: 'visual' | 'track-changes';
   /** Isolated release-tour only; production always uses the save dialog. */
   outputPath?: string;
 }

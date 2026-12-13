@@ -38,7 +38,7 @@ export async function executeDispatchedRuntimeTask(task: RuntimeTask, runModelRe
   const active = preferred ?? models.getActiveModel();
   if (!active) throw new Error(translate(locale, 'chat.configureModel'));
   const history = source ? getActiveMessages(session.messages, source.id).filter((message) => message.id !== source.id) : getActiveMessages(session.messages, session.activeLeafId);
-  const model = resolveSendModel({ models: models.models, activeModel: active, routingRules: models.routingRules, history, userText: prompt, hasImages: Boolean(source?.files?.some((file) => file.type.startsWith('image/'))), privacyMode: models.routingPrivacyMode, kind: rolePackRouteKind(session?.rolePackIds, prompt, false) });
+  const model = resolveSendModel({ models: models.models, activeModel: active, routingRules: models.routingRules, history, userText: prompt, hasImages: Boolean(source?.files?.some((file) => file.type.startsWith('image/'))), privacyMode: models.routingPrivacyMode, kind: rolePackRouteKind(session?.rolePackIds, prompt, false), rolePackId: session?.rolePackIds?.[0] });
   if (!model) throw new Error(translate(locale, 'chat.configureModel'));
   if (!tryClaimSessionSend(session.id)) throw new Error(translate(locale, 'chat.anotherConversationBusy'));
   bindSessionTask(session.id, task);

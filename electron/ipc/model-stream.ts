@@ -40,6 +40,7 @@ import {
   finishModelExecution,
   markModelExecutionFirstContent,
 } from '../utils/modelExecutionLedger';
+import { PrivacyVault, shouldApplyPrivacyGateway } from '../utils/privacyGateway';
 
 /** 键为 `${webContents.id}:${streamId}`；未带 streamId 的旧调用方共用 `legacy` 槽位，新流会顶替旧流 */
 const abortByStream = new Map<string, AbortController>();
@@ -52,18 +53,24 @@ type StreamTarget = {
   streamId: string;
   onContent?: () => void;
   onReasoning?: () => void;
+  transformContent?: (chunk: string) => string;
+  transformReasoning?: (chunk: string) => string;
 };
 
 function sendDelta(out: StreamTarget, text: string) {
   if (!text) return;
+  const emitted = out.transformContent ? out.transformContent(text) : text;
+  if (!emitted) return;
   out.onContent?.();
-  out.wc.send('model-stream-delta', text, out.streamId);
+  out.wc.send('model-stream-delta', emitted, out.streamId);
 }
 
 function sendThinkingDelta(out: StreamTarget, text: string) {
   if (!text) return;
+  const emitted = out.transformReasoning ? out.transformReasoning(text) : text;
+  if (!emitted) return;
   out.onReasoning?.();
-  out.wc.send('model-stream-thinking-delta', text, out.streamId);
+  out.wc.send('model-stream-thinking-delta', emitted, out.streamId);
 }
 
 function sendEnd(out: StreamTarget) {
@@ -353,6 +360,11 @@ function registerModelStreamIpc() {
               let executionId: string | undefined;
               let contentEmitted = false;
               let reasoningEmitted = false;
+              const usePrivacy = shouldApplyPrivacyGateway(candidate, (payload as { privacyRedaction?: boolean }).privacyRedaction);
+              const vault = usePrivacy ? new PrivacyVault((payload as { privacyCustomTerms?: string[] }).privacyCustomTerms) : undefined;
+              const outboundMessages = vault ? vault.redactMessages(messages) : messages;
+              const contentRestorer = vault?.createStreamingRestorer();
+              const reasoningRestorer = vault?.createStreamingRestorer();
               const attemptWc: StreamTarget = {
                 wc: sender,
                 streamId,
@@ -361,14 +373,18 @@ function registerModelStreamIpc() {
                   if (executionId) markModelExecutionFirstContent(executionId);
                 },
                 onReasoning: () => { reasoningEmitted = true; },
+                ...(contentRestorer ? { transformContent: (chunk: string) => contentRestorer.push(chunk) } : {}),
+                ...(reasoningRestorer ? { transformReasoning: (chunk: string) => reasoningRestorer.push(chunk) } : {}),
               };
               try {
                 executionId = await beginModelExecution(candidate, {
                   requestId: payload.requestId ?? streamId,
                   taskId: payload.taskId,
                   kind: payload.kind ?? 'chat',
+                  rolePackId: (payload as { rolePackId?: string }).rolePackId,
                   budget: candidate.budget,
                 });
+                const privacyProtectedCount = vault ? vault.summary().totalEntities : 0;
                 sender.send('model-stream-meta', {
                   streamId,
                   requestId: payload.requestId,
@@ -376,6 +392,7 @@ function registerModelStreamIpc() {
                   modelId: candidate.id,
                   modelName: candidate.name,
                   ...(fallbackFromModelId ? { fallbackFromModelId } : {}),
+                  ...(privacyProtectedCount > 0 ? { privacyProtectedCount } : {}),
                 });
                 const { provider } = candidate;
                 const isZhipu = isZhipuEndpoint(candidate.apiUrl, candidate.modelName);
@@ -384,7 +401,7 @@ function registerModelStreamIpc() {
 
                 if (provider === 'claude' || apiMode === 'anthropic') {
                   try {
-                    result = await streamAnthropicMessages({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                    result = await streamAnthropicMessages({ wc: attemptWc, ac, config: candidate, temperature, messages: outboundMessages });
                   } catch (anthropicErr: unknown) {
                     const status = (anthropicErr as AxiosError)?.response?.status;
                     if (anthropicErr instanceof DocumentLimitReached || !canFallbackAnthropicToOpenAi(candidate)) throw anthropicErr;
@@ -394,7 +411,7 @@ function registerModelStreamIpc() {
                         messagePrefix: anthropicErr instanceof Error ? anthropicErr.message.slice(0, 200) : String(anthropicErr).slice(0, 200),
                       });
                     }
-                    result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                    result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages: outboundMessages });
                   }
                 } else {
                   if (provider !== 'openai' && provider !== 'custom' && provider !== 'ollama' && !isZhipu) {
@@ -402,7 +419,22 @@ function registerModelStreamIpc() {
                       ? 'Gemini 暂不支持流式输出，请关闭「流式输出」后重试，或改用 OpenAI 兼容 / Ollama / 智谱。'
                       : '当前提供商不支持流式输出，请使用 OpenAI/兼容 或 Ollama，或关闭流式。');
                   }
-                  result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages });
+                  result = await streamOpenAiCompatible({ wc: attemptWc, ac, config: candidate, temperature, messages: outboundMessages });
+                }
+                if (reasoningRestorer) {
+                  const flushedReasoning = reasoningRestorer.flush();
+                  if (flushedReasoning) {
+                    reasoningEmitted = true;
+                    sender.send('model-stream-thinking-delta', flushedReasoning, streamId);
+                  }
+                }
+                if (contentRestorer) {
+                  const flushedContent = contentRestorer.flush();
+                  if (flushedContent) {
+                    contentEmitted = true;
+                    if (executionId) markModelExecutionFirstContent(executionId);
+                    sender.send('model-stream-delta', flushedContent, streamId);
+                  }
                 }
                 const emptyResponse = !contentEmitted;
                 const retry = allowSameModelRetry && canRetrySameModelOnce({

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildRedlineReportInWorker } from './documentAnalysisWorker';
 import { redlineToDocxBuffer } from '../../src/features/redline/docx';
+import { buildOoxmlTrackChangesDocx } from '../utils/ooxmlTrackChanges';
 import { REDLINE_IPC_CHANNELS } from '../../src/features/redline/api';
 import {
   REDLINE_MAX_VERSIONS,
@@ -55,12 +56,37 @@ export async function writeRedlineDocxFile(
   report: RedlineReport,
   outputPath: string,
   decisions: ReviewDecisionMap = {},
+  mode: 'visual' | 'track-changes' = 'visual',
 ): Promise<string> {
   const requested = String(outputPath || '').trim();
   if (!requested) throw new Error('DOCX 输出路径为空');
   const resolved = path.resolve(requested);
   const finalPath = path.extname(resolved).toLowerCase() === '.docx' ? resolved : `${resolved}.docx`;
-  const bytes = await redlineToDocxBuffer(report, decisions);
+  const bytes = mode === 'track-changes'
+    ? buildOoxmlTrackChangesDocx({
+      title: `多版本修订审阅稿（${report.versions.map((v) => path.basename(v.path)).join(' → ')}）`,
+      author: 'MyAgent Review',
+      introParagraphs: [
+        `报告指纹：${report.id} · 共 ${report.summary.totalChanges} 处变更（改回 ${report.summary.revertedChanges} 处）。`,
+        '本文件包含 Word 原生修订痕迹（Track Changes）与批注，可在 Microsoft Word 或 WPS 中直接接受或拒绝修订。',
+      ],
+      revisions: report.changes.map((change) => {
+        const decision = decisions[change.id];
+        const statusText = decision?.status === 'accepted' ? '【已人工采纳】' : decision?.status === 'rejected' ? '【已人工拒绝】' : '【待人工复核】';
+        const commentParts = [
+          `${statusText} V${change.fromVersionIndex + 1} → V${change.toVersionIndex + 1}`,
+          decision?.note ? `审查备注：${decision.note}` : '',
+        ].filter(Boolean);
+        return {
+          id: change.id,
+          clauseTitle: change.clauseTitle || change.label,
+          beforeText: change.left?.value,
+          afterText: change.right?.value,
+          comment: commentParts.join(' · '),
+        };
+      }),
+    })
+    : await redlineToDocxBuffer(report, decisions);
   if (bytes.byteLength === 0) throw new Error('DOCX 生成结果为空');
   await fs.writeFile(finalPath, bytes);
   return finalPath;
@@ -91,12 +117,13 @@ ipcMain.handle(
   async (_event, arg: RedlineExportRequest): Promise<RedlineExportResponse> => {
     if (!validReport(arg?.report)) return { ok: false, error: '红线报告无效，请重新运行多版本比较' };
     try {
+      const isTrackChanges = arg.mode === 'track-changes';
       const destination = process.env.MYAGENT_TEST_MODE === '1' && arg.outputPath ? arg.outputPath : await dialog.showSaveDialog({
-        defaultPath: 'redline-report.docx',
-        filters: [{ name: 'Word 视觉红线报告', extensions: ['docx'] }],
+        defaultPath: isTrackChanges ? 'redline-track-changes.docx' : 'redline-report.docx',
+        filters: [{ name: isTrackChanges ? 'Word 原生修订批注版 (.docx)' : 'Word 视觉红线报告', extensions: ['docx'] }],
       }).then((result) => result.canceled ? null : result.filePath);
       if (!destination) return { ok: false, canceled: true };
-      const outputPath = await writeRedlineDocxFile(arg.report, destination, arg.decisions || {});
+      const outputPath = await writeRedlineDocxFile(arg.report, destination, arg.decisions || {}, isTrackChanges ? 'track-changes' : 'visual');
       return { ok: true, path: outputPath };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };

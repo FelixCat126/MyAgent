@@ -1,4 +1,5 @@
 import { resolveModelConnection, hasCurrentCapability } from '../store/connectionStore';
+import { useSettingStore } from '../store/settingStore';
 import type { NativeToolDefinition, NativeToolCall } from '../features/connections/api';
 import type { Locale } from '../i18n/types';
 import type { Message, ModelConfig } from '../types';
@@ -20,6 +21,7 @@ export type AgentModelRoundResult = {
   toolCalls?: NativeToolCall[];
   nativeTools?: boolean;
   assistantBlocks?: Array<Record<string,unknown>>;
+  privacyProtectedCount?: number;
 };
 
 /** Agent 单轮调用强制低温，提高工具调用与摘录序列的确定性；与主聊天分离 */
@@ -47,7 +49,16 @@ export async function callModelAgentRound(
     });
     const poll = window.setInterval(() => { if (handlers?.shouldCancel?.()) window.electron.abortAgentModel(requestId); }, 100);
     try {
-      const result = await window.electron.callAgentModel({requestId, config:model, messages, tools, stream:canUseSseStream(model)});
+      const settings = useSettingStore.getState();
+      const result = await window.electron.callAgentModel({
+        requestId,
+        config: model,
+        messages,
+        tools,
+        stream: canUseSseStream(model),
+        privacyRedaction: settings.privacyGatewayEnabled,
+        privacyCustomTerms: settings.privacyCustomTerms,
+      });
       throwIfCancelled(handlers?.shouldCancel);
       return result;
     } catch (error) {
@@ -61,6 +72,7 @@ export async function callModelAgentRound(
     return new Promise((resolve, reject) => {
       let content = '';
       let reasoning = '';
+      let privacyProtectedCount = 0;
       let settled = false;
       const finish = (fn: () => void) => {
         if (settled) return;
@@ -71,6 +83,9 @@ export async function callModelAgentRound(
       const unsub = window.electron.subscribeModelStream(messages, model, {
         locale,
         temperature: AGENT_TEMPERATURE,
+        kind: 'agent',
+        privacyRedaction: useSettingStore.getState().privacyGatewayEnabled,
+        privacyCustomTerms: useSettingStore.getState().privacyCustomTerms,
         onDelta: (t) => {
           if (handlers?.shouldCancel?.()) {
             finish(() => {
@@ -87,6 +102,11 @@ export async function callModelAgentRound(
           reasoning += t;
           if (t) handlers?.onThinkingDelta?.(t);
         },
+        onModelMeta: (meta) => {
+          if (meta.privacyProtectedCount && meta.privacyProtectedCount > privacyProtectedCount) {
+            privacyProtectedCount = meta.privacyProtectedCount;
+          }
+        },
         onEnd: () => {
           finish(() => {
             unsub();
@@ -97,6 +117,7 @@ export async function callModelAgentRound(
             resolve({
               content: content.trim(),
               ...(reasoning.trim() ? { reasoning: reasoning.trim() } : {}),
+              ...(privacyProtectedCount > 0 ? { privacyProtectedCount } : {}),
             });
           });
         },
@@ -118,9 +139,12 @@ export async function callModelAgentRound(
   }
 
   throwIfCancelled(handlers?.shouldCancel);
+  const settings = useSettingStore.getState();
   const response = await window.electron.callModel(messages, model, {
     locale,
     temperature: AGENT_TEMPERATURE,
+    privacyRedaction: settings.privacyGatewayEnabled,
+    privacyCustomTerms: settings.privacyCustomTerms,
   });
   throwIfCancelled(handlers?.shouldCancel);
   const content = String(response.content ?? '').trim();
@@ -128,8 +152,13 @@ export async function callModelAgentRound(
     typeof (response as { reasoning?: unknown }).reasoning === 'string'
       ? String((response as { reasoning?: string }).reasoning).trim()
       : '';
+  const privacyProtectedCount =
+    typeof (response as { privacyProtectedCount?: unknown }).privacyProtectedCount === 'number'
+      ? Number((response as { privacyProtectedCount?: number }).privacyProtectedCount)
+      : 0;
   return {
     content,
     ...(reasoningIn ? { reasoning: reasoningIn } : {}),
+    ...(privacyProtectedCount > 0 ? { privacyProtectedCount } : {}),
   };
 }

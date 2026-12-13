@@ -135,9 +135,14 @@ try {
   );
   check('四大职业包实机自动播种2.0.0及rolePacks:list验签', all20, packCheck);
 
-  // 6. Verify Settings -> Independent per-pack subscription panels -> Global Model & Token Metrics panel
+  // 6. Verify Settings -> Privacy Gateway toggle + Independent per-pack subscription panels -> Global Model & Token Metrics panel
   await evaluate(`window.dispatchEvent(new CustomEvent('myagent-open-settings'));true`);
   await sleep(300);
+  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.innerText.includes('应用与隐私'))?.click();true`);
+  await sleep(200);
+  await evaluate(`document.querySelector('section[aria-labelledby="settings-app-heading"] button[aria-expanded="false"]')?.click();true`);
+  await sleep(150);
+  const privacyToggleOk = await evaluate(`!!document.querySelector('[data-testid="privacy-gateway-toggle"]') && !!document.querySelector('[data-testid="hybrid-routing-toggle"]')`);
   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.innerText.includes('职业能力'))?.click();true`);
   await sleep(450);
   const settingsPackOk = await evaluate(`(() => {
@@ -152,7 +157,8 @@ try {
   await evaluate(`[...document.querySelectorAll('button')].find((b) => b.innerText.includes('全局模型与 Token 计量'))?.click();true`);
   await sleep(350);
   const metricsCardOk = await evaluate(`!!document.querySelector('[data-testid="metrics-total-tokens"]')`);
-  check('设置页各职业包独立订阅面板及全局Token计量', settingsPackOk.cards && settingsPackOk.clickedFinanceSub && financeInlineSubOk && metricsCardOk, {
+  check('设置页隐私网关、各职业包独立订阅面板及全局Token计量', privacyToggleOk && settingsPackOk.cards && settingsPackOk.clickedFinanceSub && financeInlineSubOk && metricsCardOk, {
+    privacyToggleOk,
     ...settingsPackOk,
     financeInlineSubOk,
     metricsCardOk,

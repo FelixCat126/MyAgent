@@ -6,6 +6,8 @@ function createVoiceQuickApi(ipcRenderer) {
     onQuickSubmit: listen('quick-panel-submit'),
     onQuickCancel: listen('quick-panel-cancel'),
     onQuickOpenSession: listen('quick-panel-open-session'),
+    onQuickOpenPack: listen('quick-panel-open-pack'),
+    onQuickTransfer: listen('quick-panel-transfer'),
   };
 }
 module.exports = { createVoiceQuickApi };

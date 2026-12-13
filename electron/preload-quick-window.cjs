@@ -5,6 +5,8 @@ const quickAgent = {
   cancel: id => ipcRenderer.invoke('quick-panel-cancel', id),
   hide: () => ipcRenderer.invoke('quick-panel-hide'),
   open: sessionId => ipcRenderer.invoke('quick-panel-open', sessionId),
+  openPack: packId => ipcRenderer.invoke('quick-panel-open-pack', packId),
+  transferMain: text => ipcRenderer.invoke('quick-panel-transfer', text),
   onFocus: callback => listen('quick-panel-focus', callback),
   onUpdate: callback => listen('quick-panel-update', callback),
 };

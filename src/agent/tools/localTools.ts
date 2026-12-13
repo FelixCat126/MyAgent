@@ -312,7 +312,7 @@ export async function runAgentLocalToolBatch(
       continue;
     }
 
-    if(call.tool==='data_calculate'||call.tool==='mcp_call'){
+    if(call.tool==='data_calculate'||call.tool==='mcp_call'||call.tool==='professional_pack_run'){
       if(call.tool==='data_calculate' && !useSettingStore.getState().agentLocalToolsEnabled) {push('错误：数据文件工具未开启');notExecuted+=1;continue;}
       const result=await executeExtendedTool(call,opts?.shouldCancel,ctx);
       if(!result.text.startsWith('错误：'))executed?.set(sig,result.text);

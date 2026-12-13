@@ -36,6 +36,12 @@ interface SettingStore {
   agentBrowserEnabled: boolean;
   /** Agent 禁止访问的路径（非授权列表，每行一条；系统核心目录已内置禁止） */
   agentDeniedPaths: string[];
+  /** 本地可逆隐私脱敏网关：调用云端模型时自动脱敏并在本地实时还原（本地 Ollama 直通） */
+  privacyGatewayEnabled: boolean;
+  /** 自定义敏感词列表（如客户公司名、项目代号） */
+  privacyCustomTerms: string[];
+  /** 混合算力自动分层路由：简单任务优先走本地模型，复杂专业任务走云端模型 */
+  hybridAutoRoutingEnabled: boolean;
   setTheme: (theme: AppTheme) => void;
   setFontSize: (size: number) => void;
   setStreamResponses: (v: boolean) => void;
@@ -53,6 +59,9 @@ interface SettingStore {
   setAgentLocalToolsEnabled: (v: boolean) => void;
   setAgentBrowserEnabled: (v: boolean) => void;
   setAgentDeniedPaths: (paths: string[]) => void;
+  setPrivacyGatewayEnabled: (v: boolean) => void;
+  setPrivacyCustomTerms: (terms: string[]) => void;
+  setHybridAutoRoutingEnabled: (v: boolean) => void;
 }
 
 export const useSettingStore = create<SettingStore>()(
@@ -75,6 +84,9 @@ export const useSettingStore = create<SettingStore>()(
       agentLocalToolsEnabled: false,
       agentBrowserEnabled: true,
       agentDeniedPaths: [],
+      privacyGatewayEnabled: false,
+      privacyCustomTerms: [],
+      hybridAutoRoutingEnabled: false,
       setTheme: (theme: AppTheme) => {
         set({ theme });
         applyBodyClassForStoredTheme(theme);
@@ -104,6 +116,12 @@ export const useSettingStore = create<SettingStore>()(
         set({
           agentDeniedPaths: [...new Set(paths.map((p) => p.trim()).filter(Boolean))],
         }),
+      setPrivacyGatewayEnabled: (v: boolean) => set({ privacyGatewayEnabled: v }),
+      setPrivacyCustomTerms: (terms: string[]) =>
+        set({
+          privacyCustomTerms: [...new Set(terms.map((t) => t.trim()).filter((t) => t.length >= 2))],
+        }),
+      setHybridAutoRoutingEnabled: (v: boolean) => set({ hybridAutoRoutingEnabled: v }),
     }),
     {
       name: PERSIST_KEYS.setting,

@@ -1,13 +1,15 @@
 import { resolveModelConnection, hasCurrentCapability } from '../store/connectionStore';
+import { useSettingStore } from '../store/settingStore';
 import { localOnlyModelError, privacyCandidates, type RoutingPrivacyMode } from '../features/routing/privacyPolicy';
 /**
- * 发送前按路由规则挑选模型；未命中则回退 activeModel。
+ * 发送前按路由规则挑选模型；未命中则按混合算力策略或回退 activeModel。
  */
 
 import type { Message, ModelConfig } from '../types';
 import {
   BUILTIN_ROUTING_RULES,
   detectContainsCode,
+  pickHybridModelId,
   pickModelId,
   type RouteContext,
   type RouteKind,
@@ -43,6 +45,7 @@ export function resolveSendModel(opts: {
   hasImages: boolean;
   privacyMode?: RoutingPrivacyMode;
   kind?: RouteKind;
+  rolePackId?: string;
 }): ModelConfig {
   const rules = opts.routingRules.length > 0 ? opts.routingRules : BUILTIN_ROUTING_RULES;
   const msgs = [
@@ -69,6 +72,18 @@ export function resolveSendModel(opts: {
   const selectionPool = preferLocal ? local : candidates;
   const picked = pickModelId(rules, ctx, selectionPool);
   if (picked) return resolveModelConnection(opts.models.find((m) => m.id === picked) ?? opts.activeModel);
+  if (useSettingStore.getState().hybridAutoRoutingEnabled) {
+    const hybrid = pickHybridModelId({
+      ctx,
+      models: selectionPool,
+      activeModelId: opts.activeModel.id,
+      rolePackId: opts.rolePackId,
+    });
+    if (hybrid) {
+      const hybridModel = selectionPool.find((m) => m.id === hybrid.modelId);
+      if (hybridModel) return resolveModelConnection(hybridModel);
+    }
+  }
   const fallback = preferLocal && !opts.activeModel.isLocal ? local[0] : opts.activeModel;
   return resolveModelConnection(fallback);
 }

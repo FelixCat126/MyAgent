@@ -11,3 +11,13 @@ export function openPackWorkspace(packId?: string): void {
     }),
   );
 }
+
+/**
+ * Injects structured text (e.g. active Matter context snapshot) into the main chat composer.
+ */
+export function injectPromptToChat(text: string): void {
+  if (typeof window === 'undefined' || !text.trim()) return;
+  window.dispatchEvent(
+    new CustomEvent('myagent-inject-composer', { detail: { text: text.trim() } }),
+  );
+}
