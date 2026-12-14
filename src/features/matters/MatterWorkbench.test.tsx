@@ -170,4 +170,29 @@ describe('MatterWorkbench workspace data views', () => {
     expect(screen.getAllByText('研究来源').length).toBeGreaterThan(0);
     expect(screen.getByText('证据来源')).toBeInTheDocument();
   });
+
+  it('displays cross-document alerts and injects matter context snapshot into chat composer', async () => {
+    const matter = activeMatter();
+    const tasks = [
+      makeTask('review-needed', { title: '合同条款复核', workspaceId: matter.id, status: 'awaiting_action' }),
+    ];
+    vi.spyOn(window.electron, 'runtimeGetState').mockResolvedValue({ tasks, schedules: [], connections: [] });
+    const received: string[] = [];
+    const onInject = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string }>).detail;
+      if (detail?.text) received.push(detail.text);
+    };
+    window.addEventListener('myagent-inject-composer', onInject);
+    try {
+      render(<MatterWorkbench />);
+      const alertSection = await screen.findByTestId('matter-cross-alerts');
+      expect(alertSection).toHaveTextContent('合同条款复核');
+      fireEvent.click(screen.getByTestId('matter-inject-context'));
+      expect(received).toHaveLength(1);
+      expect(received[0]).toContain(matter.title);
+      expect(received[0]).toContain('合同条款复核');
+    } finally {
+      window.removeEventListener('myagent-inject-composer', onInject);
+    }
+  });
 });

@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   app: { getPath: (name: string) => name === 'documents' ? state.documents : state.userData },
   dialog: { showSaveDialog: state.saveDialog },
-  ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler) },
+  ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => state.handlers.set(channel, handler), on: vi.fn(), removeListener: vi.fn() },
 }));
 import { registerEvidenceRepositoryIpc } from './evidenceRepository';
 

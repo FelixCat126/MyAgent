@@ -73,6 +73,12 @@ describe('RedlinePanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Word 视觉红线' }));
     await waitFor(() => expect(exportDocx).toHaveBeenCalledWith({ report, decisions: expect.objectContaining({ [report.changes[0]?.id || '']: expect.objectContaining({ status: 'accepted', note: '人工复核依据' }) }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Word 修订批注版' }));
+    await waitFor(() => expect(exportDocx).toHaveBeenCalledWith(expect.objectContaining({ report, mode: 'track-changes' })));
+    fireEvent.click(screen.getByRole('button', { name: '原文双栏审阅' }));
+    expect(screen.getByTestId('side-by-side-review-panel')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '切换逐项列表' }));
+    expect(screen.queryByTestId('side-by-side-review-panel')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     await waitFor(() => expect(saveText).toHaveBeenCalledWith(expect.objectContaining({ defaultName: 'redline-report.md', content: expect.stringContaining('人工复核依据') })));
   });

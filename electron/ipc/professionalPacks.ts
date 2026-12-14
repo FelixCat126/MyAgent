@@ -81,7 +81,9 @@ export function registerProfessionalPacksIpc(options: RegisterProfessionalPacksI
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.states, result(async () => ({ ok: true, states: await options.catalogService.listStates() })));
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.importLocal, result(async (filePath?: string) => {
     if (!options.localImportService) throw new Error('本地职业包导入服务尚未就绪');
-    const imported = await options.localImportService.importLocal(typeof filePath === 'string' ? filePath : undefined);
+    const imported = typeof filePath === 'string' && filePath.trim()
+      ? await options.localImportService.importLocal(filePath)
+      : await options.localImportService.importLocal();
     if ('state' in imported) changed();
     return imported;
   }));

@@ -20,7 +20,7 @@ const electronState = vi.hoisted(() => ({ handlers: new Map<string, (...args: an
 vi.mock('electron', () => ({
   app: { getPath: () => '/unused' },
   dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
-  ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => electronState.handlers.set(channel, handler) },
+  ipcMain: { handle: (channel: string, handler: (...args: any[]) => any) => electronState.handlers.set(channel, handler), on: vi.fn(), removeListener: vi.fn() },
 }));
 import { MATTER_SECURITY_CHANNELS } from './matterSecurity';
 
