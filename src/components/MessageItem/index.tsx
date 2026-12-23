@@ -17,6 +17,7 @@ import {
   FiRefreshCw,
 } from 'react-icons/fi';
 import { useI18n } from '../../hooks/useI18n';
+import { formatElapsedDuration } from '../../utils/formatDuration';
 import { showError } from '../../store/errorStore';
 import MarkdownContent from '../MarkdownContent';
 import { markdownContainsPipeTable } from '../../utils/markdownTableDetect';
@@ -62,6 +63,8 @@ interface MessageItemProps {
   conversationStreaming?: boolean;
   /** 当前流式输出绑定的助手消息 id */
   streamingAssistantId?: string | null;
+  /** 本轮用户发送时间戳（ms），用于与等待占位无缝衔接思考耗时 */
+  replyStartedAt?: number;
   /** 流式已开始输出思考且正文仍未到时，在主气泡内显示「···」（避免下方再出现一个气泡） */
   showInlineStreamPlaceholder?: boolean;
   /** 当前会话内全部可预览图片（用于大图左右切换） */
@@ -126,12 +129,13 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
   onStartSelect,
   conversationStreaming = false,
   streamingAssistantId = null,
+  replyStartedAt,
   showInlineStreamPlaceholder = false,
   conversationGallery,
   onOpenConversationGallery,
   imageGenProgress,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const isUser = message.role === 'user';
   const [draftContent, setDraftContent] = useState(message.content ?? '');
   const [preview, setPreview] = useState<{
@@ -227,16 +231,14 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
       ? `${raw.slice(0, MAX_ASSISTANT_PREPROCESS_CHARS)}\n\n${t('message.contentTruncated')}`
       : raw;
 
-  /** 流式输出的助手正文：禁用 strip + Markdown，避免半截 JSON/remark-gfm 把界面卡死 */
+  /** 展示正文：流式与完成后均剔除生图工具 JSON 并走实时分块 Markdown 排版 */
   const assistantDisplayBody = useMemo(
     () => {
       if (message.role !== 'assistant') return '';
       const raw = message.content ?? '';
-      const capped = capAssistantText(raw);
-      if (isThoughtStreaming) return capped;
-      return stripGenerateImageArtifactsForDisplay(capped);
+      return stripGenerateImageArtifactsForDisplay(capAssistantText(raw));
     },
-    [message.role, message.id, message.content, isThoughtStreaming]
+    [message.role, message.id, message.content]
   );
   const assistantExportBody = useMemo(
     () => {
@@ -543,6 +545,10 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                   <AssistantReasoningCollapsible
                     reasoning={message.reasoning ?? ''}
                     isThoughtStreaming={isThoughtStreaming}
+                    hasAnswerContent={renderedMarkdownBody.trim().length > 0}
+                    startedAt={replyStartedAt ?? message.timestamp}
+                    totalElapsedMs={message.meta?.elapsedMs}
+                    locale={locale}
                     t={t}
                   />
                 ) : null}
@@ -556,18 +562,12 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                     {showDocumentGeneratingPlaceholder ? <DocumentGeneratingPlaceholder t={t} /> : null}
                   </div>
                 ) : null}
-                {showInlineStreamPlaceholder ? (
+                {showInlineStreamPlaceholder && !hasReasoningContent ? (
                   <div className="pt-0.5">
                     <InlineStreamDots />
                   </div>
                 ) : null}
-                {isThoughtStreaming &&
-                  !showInlineStreamPlaceholder &&
-                  !hideBodyForDocumentThinking ? (
-                  <div className="max-w-full whitespace-pre-wrap break-words pt-0.5 text-[13px] leading-relaxed text-stone-800 dark:text-slate-100">
-                    {markdownBody}
-                  </div>
-                ) : standaloneCode ? (
+                {standaloneCode ? (
                   <div className="overflow-hidden rounded-lg border border-stone-300/60 bg-codeLight shadow-inner dark:border-slate-600/50 dark:bg-slate-900/90">
                     <div className="flex items-center justify-between border-b border-stone-300/50 bg-stone-200/85 px-3 py-1.5 text-[11px] text-stone-600 dark:border-slate-600/50 dark:bg-slate-800/90 dark:text-slate-400">
                       <span className="font-medium opacity-90">{t('message.codeSnippetBadge')}</span>
@@ -586,7 +586,11 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                   </div>
                 ) : showInlineStreamPlaceholder || hideBodyForDocumentThinking ? null : (
                   renderedMarkdownBody ? (
-                    <MarkdownContent text={renderedMarkdownBody} copyCodeLabel={t('message.copyCodeBlock')} />
+                    <MarkdownContent
+                      text={renderedMarkdownBody}
+                      copyCodeLabel={t('message.copyCodeBlock')}
+                      streaming={isThoughtStreaming}
+                    />
                   ) : null
                 )}
                 {message.meta?.privacyProtectedCount && message.meta.privacyProtectedCount > 0 ? (
@@ -648,6 +652,17 @@ const MessageItemBase: React.FC<MessageItemProps> = ({
                 <div className="min-w-0 shrink-0 text-left">
                   <span className="shrink-0 tabular-nums">{formatMessageTime(message.timestamp)}</span>
                   {message.model && <span className="opacity-80"> · {message.model}</span>}
+                  {!hasReasoningContent &&
+                  !isThoughtStreaming &&
+                  typeof message.meta?.elapsedMs === 'number' &&
+                  Number.isFinite(message.meta.elapsedMs) ? (
+                    <span data-testid="reply-total-elapsed" className="tabular-nums opacity-80">
+                      {' · '}
+                      {t('chat.totalElapsed', {
+                        time: formatElapsedDuration(message.meta.elapsedMs, locale),
+                      })}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                   <button
@@ -739,6 +754,7 @@ const MessageItem = React.memo(MessageItemBase, (prev, next) => {
   if (prev.selectionMode !== next.selectionMode) return false;
   if (prev.conversationStreaming !== next.conversationStreaming) return false;
   if (prev.streamingAssistantId !== next.streamingAssistantId) return false;
+  if (prev.replyStartedAt !== next.replyStartedAt) return false;
   if (prev.showInlineStreamPlaceholder !== next.showInlineStreamPlaceholder) return false;
   if (prev.imageGenProgress !== next.imageGenProgress) return false;
   if (prev.conversationGallery !== next.conversationGallery) return false;

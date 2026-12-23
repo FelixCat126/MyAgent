@@ -65,7 +65,7 @@ export function ConnectionsSection({ cardShell, embedded = false }: { cardShell:
     if (!connection || connectionSignature(connection) !== discovery?.signature) return;
     for (const id of pendingIds) {
       if (useModelStore.getState().models.some(m => m.connectionId === connection.id && m.modelName.trim() === id)) continue;
-      addModel(resolveModelConnection({ id: crypto.randomUUID(), name: id, modelName: id, connectionId: connection.id, provider: connection.provider, apiUrl: connection.apiUrl, apiKey: connection.apiKey, chatApiMode: connection.chatApiMode, isLocal: connection.provider === 'ollama', maxTokens: 4096, isChatModel: true }));
+      addModel(resolveModelConnection({ id: crypto.randomUUID(), name: id, modelName: id, connectionId: connection.id, provider: connection.provider, apiUrl: connection.apiUrl, apiKey: connection.apiKey, chatApiMode: connection.chatApiMode, isLocal: connection.provider === 'ollama', maxTokens: 16384, isChatModel: true }));
     }
     back();
   };

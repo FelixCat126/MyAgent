@@ -55,6 +55,23 @@ export function takeCumulativeOrIncremental(prev: string, next: string): {
   return { emit: next, nextPrev: prev + next };
 }
 
+/** 将字符串或 [{ type: 'text', text }] 多模态分块数组提取为纯文本 */
+function extractContentText(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    return raw
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
+          return (part as { text: string }).text;
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
 /** 单行 JSON chunk；非 data 或解析失败返回空（无状态；不含累计差分 / think 标签） */
 export function extractContentAndReasoningFromSseDataLine(trimmedLine: string): {
   content: string;
@@ -74,12 +91,7 @@ export function extractContentAndReasoningFromSseDataLine(trimmedLine: string): 
       choices?: Array<{ delta?: ChatDelta & Record<string, unknown> }>;
     };
     const delta = j.choices?.[0]?.delta as (ChatDelta & Record<string, unknown>) | undefined;
-    let content = '';
-    if (typeof delta?.content === 'string') {
-      content = delta.content;
-    } else if (typeof j.message?.content === 'string') {
-      content = j.message.content;
-    }
+    const content = extractContentText(delta?.content) || extractContentText(j.message?.content);
     const reasoningFieldRaw =
       (delta &&
         ([

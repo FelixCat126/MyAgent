@@ -5,6 +5,7 @@ import { inferReplyExportHint } from '../utils/documentExportIntent';
 import {
   fulfillDocumentArtifact,
   mergeAssistantFiles,
+  mergeMessageElapsedMeta,
   markAssistantTaskError,
   resolveOrCreateAssistantBubble,
   runImagePostProcess,
@@ -98,6 +99,7 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
       });
       ui.updateMessage(sendSessionId, documentArtifactAssistantId, {
         knowledge: buildMessageKnowledge(knowledge, content0),
+        meta: mergeMessageElapsedMeta(sendSessionId, documentArtifactAssistantId, userMessage.timestamp),
       });
       return;
     }
@@ -129,6 +131,7 @@ export async function runSyncReplyPath(args: RunSyncReplyPathArgs): Promise<void
       ...(reasoningIn ? { reasoning: reasoningIn } : {}),
       ...(effectiveExportHint ? { exportHint: effectiveExportHint } : {}),
       knowledge: buildMessageKnowledge(knowledge, c),
+      meta: mergeMessageElapsedMeta(sendSessionId, assistantId, userMessage.timestamp),
       files: mergedFiles,
       imageGenProgress: undefined,
     });

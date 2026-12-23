@@ -22,9 +22,11 @@ import {
 } from './openai-adapters';
 import {
   canFallbackAnthropicToOpenAi,
+  thinkingFallbackCacheKey,
   withAnthropicThinkingFallback,
   withOpenAiCompatibleFallbacks,
 } from './openai-chat-retry';
+import { modelKeepAliveConfig } from '../utils/httpKeepAlive';
 import { StreamingDeltaSplitter } from '../utils/streamChatCompletionDelta';
 import { consumeSseLines } from '../utils/sseStreamCompletion';
 import {
@@ -126,7 +128,7 @@ async function streamAnthropicMessages(opts: {
   config: ModelConfig;
   temperature: number | undefined;
   messages: Message[];
-}): Promise<{ usage?: unknown }> {
+}): Promise<{ usage?: unknown; truncated?: boolean; finishReason?: string }> {
   const { wc, ac, config, temperature, messages } = opts;
   const { apiUrl, apiKey, modelName, maxTokens, provider } = config;
   const url = resolveAnthropicMessagesUrl(apiUrl);
@@ -153,6 +155,7 @@ async function streamAnthropicMessages(opts: {
       ...(temperature !== undefined ? { temperature } : {}),
     };
     return axios.post(url, body, {
+      ...modelKeepAliveConfig,
       headers,
       responseType: 'stream',
       timeout: MODEL_STREAM_IDLE_TIMEOUT_MS,
@@ -163,6 +166,7 @@ async function streamAnthropicMessages(opts: {
 
   const response = await withAnthropicThinkingFallback({
     thinkingParams: thinking,
+    cacheKey: thinkingFallbackCacheKey(apiUrl, modelName),
     request: postStream,
     onFallback: () => {
       if (process.env.MYAGENT_DEBUG) {
@@ -178,6 +182,8 @@ async function streamAnthropicMessages(opts: {
   };
 
   let usage: unknown;
+  let truncated = false;
+  let finishReason: string | undefined;
   const handleSseLine = (line: string) => {
     const trimmed = line.replace(/\r$/, '').trim();
     if (!trimmed.startsWith('data:')) return;
@@ -185,9 +191,10 @@ async function streamAnthropicMessages(opts: {
     if (!raw || raw === '[DONE]') return;
     let j: {
       type?: string;
-      delta?: { type?: string; thinking?: string; text?: string };
+      delta?: { type?: string; thinking?: string; text?: string; stop_reason?: string };
+      content_block?: { type?: string; text?: string; thinking?: string };
       usage?: unknown;
-      message?: { usage?: unknown };
+      message?: { usage?: unknown; stop_reason?: string };
     };
     try {
       j = JSON.parse(raw) as typeof j;
@@ -197,11 +204,22 @@ async function streamAnthropicMessages(opts: {
     reportDocumentLimit(wc, messages, raw);
     if (j.usage) usage = j.usage;
     if (j.message?.usage) usage = j.message.usage;
+    if (completionWasTruncated(j)) truncated = true;
+    const stopReason = j.delta?.stop_reason ?? j.message?.stop_reason;
+    if (typeof stopReason === 'string' && stopReason) finishReason = stopReason;
+    if (j.type === 'content_block_start' && j.content_block) {
+      if (j.content_block.type === 'text' && typeof j.content_block.text === 'string' && j.content_block.text) {
+        sendDelta(wc, j.content_block.text);
+      } else if (j.content_block.type === 'thinking' && typeof j.content_block.thinking === 'string' && j.content_block.thinking) {
+        sendThinkingDelta(wc, j.content_block.thinking);
+      }
+      return;
+    }
     if (j.type !== 'content_block_delta' || !j.delta) return;
     const dt = j.delta.type;
     if (dt === 'thinking_delta' && typeof j.delta.thinking === 'string' && j.delta.thinking) {
       sendThinkingDelta(wc, j.delta.thinking);
-    } else if (dt === 'text_delta' && typeof j.delta.text === 'string' && j.delta.text) {
+    } else if ((dt === 'text_delta' || dt === 'text') && typeof j.delta.text === 'string' && j.delta.text) {
       sendDelta(wc, j.delta.text);
     }
   };
@@ -215,7 +233,7 @@ async function streamAnthropicMessages(opts: {
   } finally {
     stopIdleWatch();
   }
-  return { usage };
+  return { usage, ...(truncated ? { truncated: true } : {}), ...(finishReason ? { finishReason } : {}) };
 }
 
 async function streamOpenAiCompatible(opts: {
@@ -224,7 +242,7 @@ async function streamOpenAiCompatible(opts: {
   config: ModelConfig;
   temperature: number | undefined;
   messages: Message[];
-}): Promise<{ usage?: unknown }> {
+}): Promise<{ usage?: unknown; truncated?: boolean; finishReason?: string }> {
   const { wc, ac, config, temperature, messages } = opts;
   const { provider, apiUrl, apiKey, modelName, maxTokens } = config;
   const apiBase = resolveOpenAiCompatibleBaseUrl(apiUrl, provider);
@@ -256,6 +274,7 @@ async function streamOpenAiCompatible(opts: {
       ...(withThinking ? thinkingParams : {}),
     };
     return axios.post(`${apiBase}/chat/completions`, body, {
+      ...modelKeepAliveConfig,
       headers,
       responseType: 'stream',
       timeout: MODEL_STREAM_IDLE_TIMEOUT_MS,
@@ -268,6 +287,7 @@ async function streamOpenAiCompatible(opts: {
     messages,
     messagesHaveImages: messagesHaveImageFiles(messages),
     errorIndicatesImageUnsupported,
+    cacheKey: thinkingFallbackCacheKey(apiUrl, modelName),
     request: (mode, withThinking) =>
       doStream(mode === 'multimodal' ? formattedMultimodal : formattedText, withThinking),
     onImageFallback: () => {
@@ -286,6 +306,8 @@ async function streamOpenAiCompatible(opts: {
 
   const splitter = new StreamingDeltaSplitter();
   let usage: unknown;
+  let truncated = false;
+  let finishReason: string | undefined;
   const stopIdleWatch = watchStreamIdle(stream);
   try {
     await consumeSseLines(stream, (line) => {
@@ -297,8 +319,11 @@ async function streamOpenAiCompatible(opts: {
         const raw = trimmed.slice(5).trim();
         reportDocumentLimit(wc, messages, raw);
         try {
-          const parsed = JSON.parse(raw) as { usage?: unknown };
+          const parsed = JSON.parse(raw) as { usage?: unknown; choices?: Array<{ finish_reason?: unknown }> };
           if (parsed.usage) usage = parsed.usage;
+          if (completionWasTruncated(parsed)) truncated = true;
+          const reason = parsed.choices?.[0]?.finish_reason;
+          if (typeof reason === 'string' && reason) finishReason = reason;
         } catch { /* [DONE] and non-JSON keepalive lines have no usage. */ }
       }
     }, { firstEventTimeoutMs: MODEL_STREAM_FIRST_EVENT_TIMEOUT_MS, maxDurationMs: STREAM_MAX_DURATION_MS });
@@ -306,7 +331,7 @@ async function streamOpenAiCompatible(opts: {
     stopIdleWatch();
   }
   splitter.flush();
-  return { usage };
+  return { usage, ...(truncated ? { truncated: true } : {}), ...(finishReason ? { finishReason } : {}) };
 }
 
 function registerModelStreamIpc() {
@@ -397,7 +422,7 @@ function registerModelStreamIpc() {
                 const { provider } = candidate;
                 const isZhipu = isZhipuEndpoint(candidate.apiUrl, candidate.modelName);
                 const apiMode = resolveChatApiMode(candidate);
-                let result: { usage?: unknown } = {};
+                let result: { usage?: unknown; truncated?: boolean; finishReason?: string } = {};
 
                 if (provider === 'claude' || apiMode === 'anthropic') {
                   try {
@@ -437,9 +462,22 @@ function registerModelStreamIpc() {
                   }
                 }
                 const emptyResponse = !contentEmitted;
+                if (emptyResponse && reasoningEmitted) {
+                  rootLogger.warn('model.stream.empty_after_reasoning', {
+                    modelId: candidate.id,
+                    modelName: candidate.modelName,
+                    provider: candidate.provider,
+                    apiMode,
+                    maxTokens: candidate.maxTokens,
+                    truncated: Boolean(result.truncated),
+                    finishReason: result.finishReason,
+                    usage: result.usage,
+                  });
+                }
                 const retry = allowSameModelRetry && canRetrySameModelOnce({
                   error: { code: emptyResponse ? 'EMPTY_RESPONSE' : undefined },
                   emptyResponse,
+                  truncated: Boolean(result.truncated),
                   content: contentEmitted ? 'emitted' : '',
                   reasoning: reasoningEmitted ? 'emitted' : '',
                   toolExecuted: false,
@@ -448,7 +486,7 @@ function registerModelStreamIpc() {
                 await finishModelExecution(executionId, {
                   status: contentEmitted ? 'success' : 'failed',
                   usage: result.usage,
-                  ...(contentEmitted ? {} : { errorKind: 'EMPTY_RESPONSE' }),
+                  ...(contentEmitted ? {} : { errorKind: result.truncated ? 'TRUNCATED' : 'EMPTY_RESPONSE' }),
                 });
                 if (retry) {
                   sameModelRetried = true;
@@ -459,6 +497,19 @@ function registerModelStreamIpc() {
                     return;
                   }
                   continue;
+                }
+                if (emptyResponse && reasoningEmitted && result.truncated) {
+                  const currentLimit =
+                    typeof candidate.maxTokens === 'number' && candidate.maxTokens > 0
+                      ? candidate.maxTokens
+                      : undefined;
+                  const suggested = currentLimit && currentLimit >= 8192 ? currentLimit * 2 : 16384;
+                  sendErr(
+                    wc,
+                    locale === 'en'
+                      ? `The model exhausted max_tokens${currentLimit ? ` (current: ${currentLimit})` : ''} during reasoning before producing an answer. Increase "Maximum output tokens" for this model in Settings (e.g. ${suggested}) and retry.`
+                      : `模型思考过程已耗尽最大输出长度（max_tokens${currentLimit ? `，当前为 ${currentLimit}` : ''}），未能继续输出正文。请在「设置 → 模型」中调大该模型的「最大输出长度（token）」（建议设为 ${suggested}）后重试。`,
+                  );
                 }
                 sendEnd(wc);
                 return;

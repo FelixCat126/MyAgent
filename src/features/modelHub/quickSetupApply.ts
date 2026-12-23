@@ -48,7 +48,7 @@ function linkedModel(connection: ServiceConnection, patch: Partial<ModelConfig> 
     apiKey: connection.apiKey,
     chatApiMode: connection.chatApiMode,
     isLocal: connection.isLocal ?? false,
-    maxTokens: 4096,
+    maxTokens: 16384,
     ...patch,
   });
 }

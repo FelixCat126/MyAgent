@@ -107,4 +107,19 @@ describe('ordinary stream cold-start recovery', () => {
     expect(axiosPost).toHaveBeenCalledTimes(1);
     expect(ledger.finishModelExecution).toHaveBeenCalledWith('execution-1', expect.objectContaining({ status: 'cancelled', errorKind: 'ERR_CANCELED' }));
   });
+
+  it('reports max_tokens exhaustion explicitly when reasoning hits finish_reason=length with no content', async () => {
+    axiosPost.mockResolvedValueOnce({
+      data: Readable.from([
+        `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: '正在深度思考...' } }] })}\n\n`,
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`,
+        'data: [DONE]\n\n',
+      ]),
+    });
+    const sender = startStream();
+    await vi.waitFor(() => expect(sender.send).toHaveBeenCalledWith('model-stream-end', 'stream-cold'), { timeout: 2500 });
+    expect(axiosPost).toHaveBeenCalledTimes(1);
+    expect(sender.send).toHaveBeenCalledWith('model-stream-error', expect.stringContaining('max_tokens'), 'stream-cold');
+    expect(ledger.finishModelExecution).toHaveBeenCalledWith('execution-1', expect.objectContaining({ status: 'failed', errorKind: 'TRUNCATED' }));
+  });
 });

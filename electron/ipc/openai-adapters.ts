@@ -216,34 +216,26 @@ export function buildThinkingParams(opts?: {
 }): Record<string, unknown> {
   const apiUrl = opts?.apiUrl ?? '';
   const modelName = opts?.modelName ?? '';
+  // Match whole model variant tokens so "MiniMax-M3" is never misclassified as "mini".
+  const isLightweightModel = /(?:^|[-_./\s])(?:lite|flash|mini|tiny|small|nano|turbo|air)(?:$|[-_./\s\d])/i.test(
+    modelName,
+  );
 
   if (isMiniMaxChatEndpoint(apiUrl, modelName)) {
-    return {
-      thinking: { type: 'adaptive' },
-      reasoning_split: true,
-    };
+    // On lightweight flash variants, don't force adaptive deep thinking (prevents exhausting max_tokens).
+    // Keep reasoning_split so any native reasoning emitted by the model stays cleanly separated.
+    return isLightweightModel
+      ? { reasoning_split: true }
+      : { thinking: { type: 'adaptive' }, reasoning_split: true };
   }
 
-  /** 智谱：官方为 thinking: { type: 'enabled' }；混传 enable_thinking / 字符串 thinking 会 400 */
+  /** 智谱：官方为 thinking: { type: 'enabled' }；轻量 flash/lite 模型不强制开启思考以免耗尽 max_tokens */
   if (isZhipuEndpoint(apiUrl, modelName)) {
-    return {
-      thinking: { type: 'enabled' },
-    };
+    return isLightweightModel ? {} : { thinking: { type: 'enabled' } };
   }
 
-  /** 其它 OpenAI 兼容网关：保留启发式；不支持时由 400 降级去掉 */
-  /** 预判：模型名含 lite/flash/mini/tiny 等通常不支持思考模式，跳过传参避免无谓的 400 重试 */
-  const lowerModel = modelName.toLowerCase();
-  const noThinkingPatterns = [
-    'lite',
-    'flash',
-    'mini',
-    'tiny',
-    'small',
-    'nano',
-    'turbo',
-  ];
-  if (noThinkingPatterns.some((p) => lowerModel.includes(p))) {
+  /** 其它 OpenAI 兼容网关：保留启发式；轻量模型跳过传参，避免无谓 400 重试或思考耗尽长度 */
+  if (isLightweightModel) {
     return {};
   }
 

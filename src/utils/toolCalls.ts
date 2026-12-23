@@ -247,36 +247,48 @@ export function stripRedundantAssistantImagePromptBlocks(text: string, knownProm
 
 /** 去掉 Markdown 围栏内及裸漏的生图 JSON；流式未闭合的一段也会从首个 `{ "myagent_tool": "generate_image"` 起截掉尾段 */
 export function stripGenerateImageArtifactsForDisplay(text: string): string {
+  const hasGenerateImage = /generate_image/i.test(text);
+  const hasFallbackPlatform = /文心一格|通义\s*万相|通义万相|百度\s*一格|阿里\s*万相|第三方\s*(?:AI)?绘|AI绘图平台|AI绘画平台|\b(?:other|third[\s-]*party)[\s-]*(?:image|drawing|art)\s*platform/i.test(text);
+  if (!hasGenerateImage && !hasFallbackPlatform) {
+    return (text.includes('\n\n\n') ? text.replace(/\n{3,}/g, '\n\n') : text).trimEnd();
+  }
+
   const looksLikeGenerateImagePayload = (inner: string) =>
     /"myagent_tool"\s*:\s*"generate_image"|"tool"\s*:\s*"generate_image"/i.test(inner.trim());
 
-  let out = text.replace(/```(?:json)?\s*\n?([\s\S]*?)```/gi, (full, inner) => {
-    if (looksLikeGenerateImagePayload(inner)) return '';
-    return full;
-  });
+  let out = hasGenerateImage
+    ? text.replace(/```(?:json)?\s*\n?([\s\S]*?)```/gi, (full, inner) => {
+        if (looksLikeGenerateImagePayload(inner)) return '';
+        return full;
+      })
+    : text;
 
-  const spans = collectGenerateImageJsonSpans(out);
-  for (let i = spans.length - 1; i >= 0; i--) {
-    const { start, end } = spans[i];
-    out = out.slice(0, start) + out.slice(end + 1);
-  }
+  if (hasGenerateImage) {
+    const spans = collectGenerateImageJsonSpans(out);
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const { start, end } = spans[i];
+      out = out.slice(0, start) + out.slice(end + 1);
+    }
 
-  let lastPartial = -1;
-  const partialRes = [/{\s*"myagent_tool"\s*:\s*"generate_image"/gi, /{\s*"tool"\s*:\s*"generate_image"/gi];
-  for (const re of partialRes) {
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(out)) !== null) {
-      const st = m.index;
-      const en = endOfBalancedBraceObject(out, st);
-      if (en < 0) lastPartial = Math.max(lastPartial, st);
+    let lastPartial = -1;
+    const partialRes = [/{\s*"myagent_tool"\s*:\s*"generate_image"/gi, /{\s*"tool"\s*:\s*"generate_image"/gi];
+    for (const re of partialRes) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(out)) !== null) {
+        const st = m.index;
+        const en = endOfBalancedBraceObject(out, st);
+        if (en < 0) lastPartial = Math.max(lastPartial, st);
+      }
+    }
+    if (lastPartial >= 0) {
+      out = out.slice(0, lastPartial).replace(/(?:^|\n)[ \t]*```(?:json)?[ \t]*\n?[ \t]*$/i, '');
     }
   }
-  if (lastPartial >= 0) {
-    out = out.slice(0, lastPartial);
-  }
 
-  out = stripThirdPartyImageFallbackHints(out);
+  if (hasFallbackPlatform) {
+    out = stripThirdPartyImageFallbackHints(out);
+  }
   out = out.replace(/\n{3,}/g, '\n\n');
   return out.trimEnd();
 }

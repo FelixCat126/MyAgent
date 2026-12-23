@@ -13,6 +13,12 @@ import { anthropicAgentMessages,openAiAgentMessages,nativeToolPayload,NativeMode
 import { isZhipuEndpoint, buildThinkingParams } from './openai-adapters';
 import { mapModelCallError } from '../../src/utils/modelErrors';
 import { PrivacyVault, shouldApplyPrivacyGateway } from '../utils/privacyGateway';
+import { modelKeepAliveConfig } from '../utils/httpKeepAlive';
+import {
+  isThinkingUnsupportedFor,
+  rememberThinkingUnsupported,
+  thinkingFallbackCacheKey,
+} from './openai-chat-retry';
 
 function restoreJsonValue(value: unknown, vault: PrivacyVault): unknown {
   if (typeof value === 'string') return vault.restoreText(value);
@@ -39,14 +45,15 @@ export async function requestNativeModelRound(options:RoundOptions):Promise<Mode
   const conversation=anthropic?anthropicAgentMessages(messages):{messages:openAiAgentMessages(messages,isZhipuEndpoint(config.apiUrl,config.modelName)||/minimax|mimo/i.test(config.apiUrl)),system:''};
   const body:Record<string,unknown>={model:config.modelName,messages:conversation.messages,max_tokens:options.probe?512:Math.max(1,config.maxTokens||4096),stream:options.stream!==false,
     ...(conversation.system?{system:conversation.system}:{}),...(tools.length?{tools:nativeToolPayload(tools,anthropic)}:{})};
-  const thinking=options.probe?{}:anthropic?buildAnthropicThinkingParams({apiUrl:config.apiUrl,modelName:config.modelName,provider:config.provider,maxTokens:config.maxTokens}):buildThinkingParams({apiUrl:config.apiUrl,modelName:config.modelName,stream:options.stream!==false});
+  const cacheKey = thinkingFallbackCacheKey(config.apiUrl, config.modelName);
+  const thinking=options.probe||isThinkingUnsupportedFor(cacheKey)?{}:anthropic?buildAnthropicThinkingParams({apiUrl:config.apiUrl,modelName:config.modelName,provider:config.provider,maxTokens:config.maxTokens}):buildThinkingParams({apiUrl:config.apiUrl,modelName:config.modelName,stream:options.stream!==false});
   const post=(extra:Record<string,unknown>)=>axios.post(anthropic?resolveAnthropicMessagesUrl(config.apiUrl):`${resolveOpenAiCompatibleBaseUrl(config.apiUrl,config.provider)}/chat/completions`,{...body,...extra},
-    {headers,responseType:options.stream===false?'json':'stream',timeout:options.probe?30_000:120_000,signal,validateStatus:s=>s>=200&&s<300});
+    {...modelKeepAliveConfig,headers,responseType:options.stream===false?'json':'stream',timeout:options.probe?30_000:120_000,signal,validateStatus:s=>s>=200&&s<300});
   let response;
   try{response=await post(thinking);}catch(error){
     const status=(error as {response?:{status?:number}}).response?.status;
     const detail=JSON.stringify((error as {response?:{data?:unknown}}).response?.data||'');
-    if(Object.keys(thinking).length && (status===400||status===422) && /thinking|reasoning|unsupported.*param|unknown.*param/i.test(detail))response=await post({});else throw error;
+    if(Object.keys(thinking).length && (status===400||status===422) && /thinking|reasoning|unsupported.*param|unknown.*param/i.test(detail)){rememberThinkingUnsupported(cacheKey);response=await post({});}else throw error;
   }
   const accumulator=new NativeModelAccumulator(options.onThinking);
   if(options.stream===false){

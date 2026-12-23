@@ -141,10 +141,13 @@ export function buildAnthropicThinkingParams(opts: {
     opts.provider === 'claude' || /\banthropic\.com\b/i.test(String(opts.apiUrl ?? ''));
   if (isClaudeOfficial) {
     const max = opts.maxTokens ?? 4096;
+    // Budget too small to fit both thinking and a visible answer -> skip forced thinking.
+    if (max < 2048) return {};
     return {
       thinking: {
         type: 'enabled',
-        budget_tokens: Math.min(Math.max(max - 1000, 1024), 16000),
+        // Reserve at least 50% of max_tokens for the final answer so thinking never starves content.
+        budget_tokens: Math.min(Math.floor(max * 0.5), 16000),
       },
     };
   }

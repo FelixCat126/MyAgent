@@ -24,9 +24,11 @@ import {
 } from './openai-adapters';
 import {
   canFallbackAnthropicToOpenAi,
+  thinkingFallbackCacheKey,
   withAnthropicThinkingFallback,
   withOpenAiCompatibleFallbacks,
 } from './openai-chat-retry';
+import { modelKeepAliveConfig } from '../utils/httpKeepAlive';
 import { DEFAULT_MAX_TOKENS } from '../constants/limits';
 import { executeModelRequest, type ModelRequestExecutionOptions } from './modelExecution';
 import {
@@ -70,6 +72,7 @@ async function callAnthropicMessages(opts: {
     : buildAnthropicThinkingParams({ apiUrl, modelName, provider, maxTokens });
   const response = await withAnthropicThinkingFallback({
     thinkingParams: thinking,
+    cacheKey: thinkingFallbackCacheKey(apiUrl, modelName),
     request: (thinkingParams) =>
       axios.post(
         resolveAnthropicMessagesUrl(apiUrl),
@@ -82,6 +85,7 @@ async function callAnthropicMessages(opts: {
           ...(temperature !== undefined ? { temperature } : {}),
         },
         {
+          ...modelKeepAliveConfig,
           headers: buildAnthropicAuthHeaders({ apiKey, provider, apiUrl }),
           timeout: connectionTest ? MODEL_CONNECTION_TEST_TIMEOUT_MS : MODEL_HTTP_TIMEOUT_MS,
         }
@@ -237,6 +241,7 @@ export async function callModelRequest(
             ...(withThinking ? buildThinkingParams({ apiUrl, modelName, stream: false }) : {}),
           },
           {
+            ...modelKeepAliveConfig,
             headers,
             timeout: connectionTest ? MODEL_CONNECTION_TEST_TIMEOUT_MS : MODEL_HTTP_TIMEOUT_MS,
           }
@@ -246,6 +251,7 @@ export async function callModelRequest(
         messages,
         messagesHaveImages: messagesHaveImageFiles(messages),
         errorIndicatesImageUnsupported,
+        cacheKey: thinkingFallbackCacheKey(apiUrl, modelName),
         request: async (mode, withThinking) => postChat(mode, connectionTest ? false : withThinking),
         onImageFallback: (err) => {
           console.warn(
@@ -317,6 +323,7 @@ export async function callModelRequest(
           },
         },
         {
+          ...modelKeepAliveConfig,
           headers,
           timeout: connectionTest ? MODEL_CONNECTION_TEST_TIMEOUT_MS : GEMINI_HTTP_TIMEOUT_MS,
         }

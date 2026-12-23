@@ -4,7 +4,9 @@ import { runAgentLoop } from '@/agent/agentRunner';
 import { shouldEnterAgentReply } from '@/agent/shouldEnterAgentReply';
 import {
   createAnimStream,
+  createReasoningBuffer,
   beginAssistantStream,
+  mergeMessageElapsedMeta,
   mergeAssistantFiles,
   runImagePostProcess,
   speakVoiceWakeReplyOnce,
@@ -59,11 +61,10 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
   const runCancelled = () => replyRunWasCancelled(sendSessionId, runId);
   const isCancelled = () => ui.streamCancelledByUserRef.current || runCancelled();
 
-  const reasoningStream = createAnimStream(
+  const reasoningStream = createReasoningBuffer(
     sendSessionId,
     assistantId,
     ui.appendReasoningToMessage,
-    { pace: 'reasoning' },
   );
 
   let answerStream:ReturnType<typeof createAnimStream>|undefined;
@@ -108,6 +109,7 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
         ui.updateMessage(sendSessionId, assistantId, {
           content: agentOut.displayText ?? '',
           files: mergeAssistantFiles(sendSessionId, assistantId, agentOut.exportFiles),
+          meta: mergeMessageElapsedMeta(sendSessionId, assistantId, userMessage.timestamp),
           imageGenProgress: undefined,
         });
       } else {
@@ -128,6 +130,7 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
             ...(files ?? []),
             ...(agentOut.exportFiles ?? []),
           ]),
+          meta: mergeMessageElapsedMeta(sendSessionId, assistantId, userMessage.timestamp),
           imageGenProgress: undefined,
         });
       }

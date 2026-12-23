@@ -87,7 +87,8 @@ describe.each(['sync', 'stream'] as const)('%s reply completion follows executio
     expect(window.electron.runtimeCompleteTask).toHaveBeenCalledWith(expect.objectContaining({ error: 'connection refused' }));
     const answer = useChatStore.getState().sessions[0].messages.at(-1)!;
     expect(answer.content).toContain('图片生成失败');
-    expect(answer.meta).toEqual({ runtimeTaskId: 'keep-me', taskError: 'connection refused' });
+    expect(answer.meta).toMatchObject({ runtimeTaskId: 'keep-me', taskError: 'connection refused' });
+    expect(typeof answer.meta?.elapsedMs).toBe('number');
   });
   it('completes a reply with valid image files and no prose', async () => {
     vi.spyOn(window.electron, 'generateImage').mockResolvedValue([image]);
@@ -107,7 +108,7 @@ describe('data-tool artifact completion', () => {
     useSettingStore.setState({ agentLocalToolsEnabled: true });
     const args = fixture('分析附件数据');
     args.userMessage.files = [{ name: 'sales.csv', path: '/fixture/sales.csv', type: 'text/csv', size: 31 }];
-    const answer = '结果'.repeat(60);
+    const answer = '结果'.repeat(160);
     vi.mocked(runAgentLoop).mockResolvedValue({ handled: true, displayText: answer });
     const chunks: string[] = [];
     const append = args.ui.appendToMessage;
@@ -120,8 +121,8 @@ describe('data-tool artifact completion', () => {
     await vi.advanceTimersByTimeAsync(1500);
     await expect(work).resolves.toBe(true);
     expect(chunks.join('')).toBe(answer);
-    expect(chunks.length).toBeGreaterThan(20);
-    expect(Math.max(...chunks.map(chunk => Array.from(chunk).length))).toBeLessThanOrEqual(2);
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...chunks.map(chunk => Array.from(chunk).length))).toBeLessThanOrEqual(125);
   });
 
   it('stops a verified Agent answer replay without revealing the unread remainder', async () => {

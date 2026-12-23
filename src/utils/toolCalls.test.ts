@@ -132,6 +132,13 @@ describe('stripGenerateImageArtifactsForDisplay', () => {
     expect(s).toContain('介绍文字');
   });
 
+  it('流式未闭合 fenced JSON：同时移除残留 ```json 围栏头', () => {
+    const s = stripGenerateImageArtifactsForDisplay('准备生图\n\n```json\n{"myagent_tool":"generate_image","prompt":"cat"');
+    expect(s).not.toContain('```');
+    expect(s).not.toContain('myagent_tool');
+    expect(s).toBe('准备生图');
+  });
+
   it('去掉「到外站绘图平台粘贴 prompt」类复读', () => {
     const junk =
       '如果本地生图因密钥授权异常暂时失败，你可以复制上述prompt到文心一格、通义万相等第三方AI绘图平台，即可快速生成符合要求的图片。';

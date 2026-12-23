@@ -127,6 +127,12 @@ describe('Anthropic headers / thinking', () => {
       buildAnthropicThinkingParams({ provider: 'claude', maxTokens: 4096 }).thinking?.type
     ).toBe('enabled');
     expect(
+      (buildAnthropicThinkingParams({ provider: 'claude', maxTokens: 4096 }).thinking as { budget_tokens?: number })?.budget_tokens
+    ).toBe(2048);
+    expect(
+      buildAnthropicThinkingParams({ provider: 'claude', maxTokens: 1024 })
+    ).toEqual({});
+    expect(
       buildAnthropicThinkingParams({
         apiUrl: 'https://api.minimaxi.com/v1',
         modelName: 'MiniMax-M3',

@@ -157,7 +157,7 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
         modelName: modelId,
         chatApiMode: formData.chatApiMode,
         isLocal: formData.isLocal,
-        maxTokens: formData.maxTokens || 4096,
+        maxTokens: formData.maxTokens || 16384,
         isChatModel: true,
         ...(formData.connectionId ? { connectionId: formData.connectionId } : {}),
       } as ModelConfig);
@@ -254,7 +254,7 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
       chatApiMode: model.chatApiMode || 'auto',
       isLocal: model.isLocal,
       maxTokens: model.maxTokens,
-      maxTokensText: String(model.maxTokens || 4096),
+      maxTokensText: String(model.maxTokens || 16384),
       pricingCurrency: model.pricing?.currency ?? model.budget?.currency ?? 'CNY',
       inputPrice: model.pricing?.inputPerMillion?.toString() ?? '',
       outputPrice: model.pricing?.outputPerMillion?.toString() ?? '',
@@ -610,7 +610,7 @@ export const ModelsSection: React.FC<ModelsSectionProps> = ({ cardShell, t, embe
                         }}
                         onBlur={() => {
                           const parsed = Number.parseInt((formData.maxTokensText ?? '').trim(), 10);
-                          const normalized = Number.isFinite(parsed) && parsed >= 1 ? parsed : 4096;
+                          const normalized = Number.isFinite(parsed) && parsed >= 1 ? parsed : 16384;
                           setFormData(prev => ({ ...prev, maxTokens: normalized, maxTokensText: String(normalized) }));
                         }}
                       />

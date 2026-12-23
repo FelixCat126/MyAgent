@@ -74,7 +74,7 @@ const defaultOllamaModels: ModelConfig[] = [
     modelName: 'qwen3-vl:8b',
     chatApiMode: 'openai',
     isLocal: true,
-    maxTokens: 8192,
+    maxTokens: 16384,
   },
   {
     id: 'ollama-qwen3-vl-2b',
@@ -85,7 +85,7 @@ const defaultOllamaModels: ModelConfig[] = [
     modelName: 'qwen3-vl:2b',
     chatApiMode: 'openai',
     isLocal: true,
-    maxTokens: 8192,
+    maxTokens: 16384,
   },
   {
     id: 'ollama-gemma4-26b',
@@ -96,7 +96,7 @@ const defaultOllamaModels: ModelConfig[] = [
     modelName: 'gemma4:26b',
     chatApiMode: 'openai',
     isLocal: true,
-    maxTokens: 8192,
+    maxTokens: 16384,
   },
 ];
 

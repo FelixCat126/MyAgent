@@ -6,7 +6,9 @@ import { canUseSseStream } from '../utils/chatModelPolicy';
 import { inferReplyExportHint } from '../utils/documentExportIntent';
 import {
   createAnimStream,
+  createReasoningBuffer,
   beginAssistantStream,
+  mergeMessageElapsedMeta,
   createVoiceWakeReplyReader,
   fulfillDocumentArtifact,
   mergeAssistantFiles,
@@ -72,11 +74,10 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
     exportHint: { ...exportHint, status: 'thinking' },
   });
 
-  const reasoningStream = createAnimStream(
+  const reasoningStream = createReasoningBuffer(
     sendSessionId,
     assistantId,
     ui.appendReasoningToMessage,
-    { pace: 'reasoning' },
   );
 
   const unsub = window.electron.subscribeModelStream(plainMessages, plainModel, {
@@ -152,6 +153,7 @@ function runDocumentStreamReply(args: RunStreamReplyPathArgs): void {
             });
             ui.updateMessage(sendSessionId, assistantId, {
               knowledge: buildMessageKnowledge(knowledge, artifactBuffer),
+              meta: mergeMessageElapsedMeta(sendSessionId, assistantId, userMessage.timestamp),
             });
           }
         );
@@ -194,15 +196,14 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
   };
   let hadError = false;
 
-  /** 正文先缓冲；思考逐字排空后才恢复，避免两段内容在界面上交叉播放。 */
+  /** 思考过程不逐字打字，仅首片触发「思考中…」；正文到达后立即以流畅快节奏展示。 */
   const contentStream = createAnimStream(sendSessionId, assistantId, ui.appendToMessage, {
     startPaused: true,
   });
-  const reasoningStream = createAnimStream(
+  const reasoningStream = createReasoningBuffer(
     sendSessionId,
     assistantId,
     ui.appendReasoningToMessage,
-    { pace: 'reasoning' },
   );
   const flushPendingContentDeltaImmediately = contentStream.flush;
   const drainReasoningBufferUnsafe = reasoningStream.flush;
@@ -380,6 +381,7 @@ function runSseStreamReply(args: RunStreamReplyPathArgs): void {
               files: mergedFiles,
               ...(effectiveExportHint ? { exportHint: effectiveExportHint } : {}),
               knowledge: buildMessageKnowledge(knowledge, nextContent, aborted),
+              meta: mergeMessageElapsedMeta(sendSessionId, assistantId, userMessage.timestamp),
               imageGenProgress: undefined,
             });
             if (!aborted && !runCancelled()) void runVideoPostProcess({ ui, sendSessionId, assistantId, rawText: nextContent, userMessage, activeModel, historyBeforeUser, currentMsg: useChatStore.getState().sessions.find(s => s.id === sendSessionId)?.messages.find(m => m.id === assistantId) }).catch(error => console.warn('[videoGenAssist]', error));

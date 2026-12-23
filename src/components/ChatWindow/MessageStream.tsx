@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import MessageItem from '../MessageItem';
+import { ThinkingIndicator } from '../MessageItem/AssistantReasoningCollapsible';
 import AgentBrowserPanel from '../AgentBrowserPanel';
-import { FiLoader } from 'react-icons/fi';
+import { FiLoader, FiMessageSquare } from 'react-icons/fi';
+import { useI18n } from '../../hooks/useI18n';
 import type { ConversationImageGalleryItem } from '../../utils/conversationImageGallery';
 import type { Message } from '../../types';
 import { getSiblingNav } from '../../utils/branchTree';
@@ -43,6 +45,8 @@ export interface MessageStreamProps {
 }
 
 export const MessageStream: React.FC<MessageStreamProps> = (p) => {
+  const { t, locale } = useI18n();
+  const lastTurnTimestamp = p.messages[p.messages.length - 1]?.timestamp;
   /** 新对话分隔线：同一会话内，若最后两条消息间隔超过阈值，在间隔处显示一条"以下为新对话内容"。 */
   const newConversationDividerIndex = useMemo(() => {
     const GAP_MS = 15 * 60 * 1000;
@@ -135,6 +139,11 @@ export const MessageStream: React.FC<MessageStreamProps> = (p) => {
                 onStartSelect={p.onStartSelect}
                 conversationStreaming={p.isStreaming}
                 streamingAssistantId={p.streamingTargetAssistantId}
+                replyStartedAt={
+                  message.role === 'assistant' && index > 0 && p.messages[index - 1]?.role === 'user'
+                    ? p.messages[index - 1].timestamp
+                    : message.timestamp
+                }
                 showInlineStreamPlaceholder={
                   !!p.isStreaming &&
                   message.role === 'assistant' &&
@@ -156,18 +165,18 @@ export const MessageStream: React.FC<MessageStreamProps> = (p) => {
         })}
 
         {p.showTypingDots && (
-          <div className="flex justify-start">
-            <div className="flex items-center gap-2 text-stone-500 dark:text-slate-500 text-sm px-5 py-3.5 bg-stone-100 dark:bg-slate-800 rounded-2xl rounded-tl-sm border border-stone-300/45 dark:border-white/5">
-              <div className="flex gap-1">
-                <span className="animate-bounce" style={{ animationDelay: '0ms' }}>
-                  ·
-                </span>
-                <span className="animate-bounce" style={{ animationDelay: '150ms' }}>
-                  ·
-                </span>
-                <span className="animate-bounce" style={{ animationDelay: '300ms' }}>
-                  ·
-                </span>
+          <div className="flex justify-start mb-4" data-testid="stream-thinking-placeholder">
+            <div className="flex max-w-[80%] flex-row">
+              <div className="mr-3 mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-sm">
+                <FiMessageSquare size={16} />
+              </div>
+              <div className="rounded-2xl rounded-tl-sm border border-stone-300/45 bg-stone-100 px-5 py-3.5 text-stone-800 shadow-sm leading-relaxed dark:border-white/5 dark:bg-slate-800 dark:text-slate-100">
+                <ThinkingIndicator
+                  label={t('chat.reasoningStreaming')}
+                  startedAt={lastTurnTimestamp}
+                  locale={locale}
+                  elapsedText={(time) => t('chat.thinkingElapsed', { time })}
+                />
               </div>
             </div>
           </div>

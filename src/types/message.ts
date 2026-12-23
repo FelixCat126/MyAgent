@@ -31,6 +31,7 @@ export interface Message {
     kind?: 'context-summary';
     taskError?: string;
     runtimeTaskId?: string;
+    elapsedMs?: number;
     privacyProtectedCount?: number;
     professionalPack?: { packId: string; taskId: string; status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted'; currentStep?: string };
     legalIntake?: import('../features/legalIntake/types').LegalIntakeMessageMeta;

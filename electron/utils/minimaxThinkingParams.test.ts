@@ -32,7 +32,7 @@ describe('MiniMax 思考参数', () => {
     expect(nonStream).toEqual(stream);
   });
 
-  it('智谱 / glm-* 使用 thinking 对象，不混传 enable_thinking', () => {
+  it('智谱 / glm-* 使用 thinking 对象，不混传 enable_thinking；flash 变体不强制开启思考', () => {
     const byHost = buildThinkingParams({
       apiUrl: 'https://open.bigmodel.cn/api/paas/v4',
       modelName: 'glm-4.7',
@@ -41,10 +41,21 @@ describe('MiniMax 思考参数', () => {
       apiUrl: 'https://example.com/v1',
       modelName: 'glm-4.7',
     });
+    const flash = buildThinkingParams({
+      apiUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      modelName: 'glm-4.7-flash',
+    });
     expect(byHost).toEqual({ thinking: { type: 'enabled' } });
     expect(byName).toEqual({ thinking: { type: 'enabled' } });
     expect(byHost.enable_thinking).toBeUndefined();
     expect(byHost.reasoning_effort).toBeUndefined();
+    expect(flash).toEqual({});
+    expect(
+      buildThinkingParams({
+        apiUrl: 'https://api.minimaxi.com/v1',
+        modelName: 'MiniMax-M2-flash',
+      }),
+    ).toEqual({ reasoning_split: true });
   });
 
   it('非 MiniMax / 非智谱仍用通用启发式参数', () => {

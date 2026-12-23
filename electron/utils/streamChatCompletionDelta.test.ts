@@ -70,6 +70,14 @@ describe('StreamingDeltaSplitter', () => {
     expect(r.reasoning).toBe('');
   });
 
+  it('delta.content 为分块数组时正确提取正文（避免被丢弃误报只返回思考过程）', () => {
+    const s = new StreamingDeltaSplitter();
+    const r = s.feed('data: {"choices":[{"delta":{"content":[{"type":"text","text":"最终"},{"type":"text","text":"正文"}]}}]}');
+    s.flush();
+    expect(r.content).toBe('最终正文');
+    expect(r.reasoning).toBe('');
+  });
+
   it('reasoning_summary 字段（OpenAI o系列）', () => {
     const s = new StreamingDeltaSplitter();
     const r1 = s.feed('data: {"choices":[{"delta":{"reasoning_summary":"推理摘要"}}]}');

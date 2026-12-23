@@ -131,6 +131,49 @@ export async function withStreamLifecycle<T>(
   throw threw;
 }
 
+/**
+ * Buffers incoming reasoning chunks without typing them out char-by-char:
+ * - Writes the first non-empty chunk immediately so the UI shows "Thinking…".
+ * - Accumulates remaining deltas in memory with zero wasted renders until `flush()`.
+ */
+export function createReasoningBuffer(
+  sendSessionId: string,
+  assistantId: string,
+  appendFn: (sessionId: string, msgId: string, chunk: string) => void,
+) {
+  let announced = false;
+  let pending = '';
+  let cancelled = false;
+
+  const flush = () => {
+    if (!pending) return;
+    const chunk = pending;
+    pending = '';
+    appendFn(sendSessionId, assistantId, chunk);
+  };
+
+  return {
+    push(chunk: string) {
+      if (!chunk || cancelled) return;
+      if (!announced) {
+        announced = true;
+        appendFn(sendSessionId, assistantId, chunk);
+        return;
+      }
+      pending += chunk;
+    },
+    flush,
+    cancel() {
+      cancelled = true;
+      flush();
+    },
+    finish(): Promise<void> {
+      flush();
+      return Promise.resolve();
+    },
+  };
+}
+
 export function createAnimStream(
   sendSessionId: string,
   assistantId: string,
@@ -146,36 +189,71 @@ export function createAnimStream(
   let nextDueAt: number | null = null;
 
   const isFastPace = options.pace === 'reasoning' || options.pace === 'completed';
-  /** 实时正文约 50 字/秒；思考及已完成的 Agent 答案约 100 字/秒，仍逐字推进。 */
-  const UNIT_MS = isFastPace ? 10 : 20;
-  /** 掉帧后每次最多补 2 字，避免恢复时整段跳出。 */
-  const MAX_VISUAL_UNITS_PER_TICK = 2;
+  /**
+   * 篇幅式输出节奏（对齐主流 Web 对话感官）：
+   * - ~55ms/拍（约 18fps）按短语/整行/句段成批推进，避免逐字爬行晃眼；
+   * - 优先在换行或标点边界切分，积压较大时自动提速至整段倾泻感但仍保持柔和过渡。
+   */
+  const TICK_MS = isFastPace ? 42 : 55;
+  const BASE_VISUAL_UNITS = isFastPace ? 28 : 16;
+  const MAX_VISUAL_UNITS = isFastPace ? 110 : 64;
+  const BACKLOG_DIVISOR = isFastPace ? 3 : 4;
+  const CLAUSE_BOUNDARY_RE = /[\n。！？；：.!?;:，,、]/u;
+  const WHITESPACE_RE = /\s/u;
 
   const visualCost = (grapheme: string): number => {
     if (/^\s$/u.test(grapheme)) return 0.3;
     /** Markdown 控制符跟相邻字符一起出现，减少 `**` / ``` 半截闪烁。 */
-    if (/^[`*_#>~\[\](){}|\\]$/u.test(grapheme)) return 0.35;
-    /** 英文/数字比汉字窄，但仍限速，避免一行文字瞬间横向扫过。 */
-    if (/^[\x20-\x7e]$/u.test(grapheme)) return 0.65;
+    if (/^[`*_#>~\[\](){}|\\]$/u.test(grapheme)) return 0.3;
+    /** 英文/数字比汉字窄，按 0.55 视觉单位估算。 */
+    if (/^[\x20-\x7e]$/u.test(grapheme)) return 0.55;
     return 1;
   };
 
-  const takeComfortableChunk = (budget: number): { chunk: string; cost: number } => {
+  const targetVisualBudget = (backlogLength: number, catchupTicks: number): number => {
+    const adaptive = Math.max(
+      BASE_VISUAL_UNITS,
+      Math.min(MAX_VISUAL_UNITS, Math.ceil(backlogLength / BACKLOG_DIVISOR)),
+    );
+    const boost = catchupTicks > 0 ? Math.min(MAX_VISUAL_UNITS, adaptive * (1 + catchupTicks * 0.5)) : adaptive;
+    return Math.min(MAX_VISUAL_UNITS, boost);
+  };
+
+  const takeComfortableChunk = (budget: number): string => {
     let spent = 0;
     let consumedUnits = 0;
     let consumedCodeUnits = 0;
-    /** for...of 按 Unicode code point 迭代且最多读取 8 个，避免长缓冲每拍整段复制。 */
+    let lastBoundaryCodeUnits = 0;
+    let lastNewlineCodeUnits = 0;
+    const minForBoundary = budget * 0.5;
+    const softCap = budget + 10;
+    /** for...of 按 Unicode code point 迭代，避免拆断 emoji 代理对。 */
     for (const grapheme of buffer) {
       const cost = visualCost(grapheme);
-      if (consumedUnits > 0 && spent + cost > budget) break;
+      if (consumedUnits > 0 && spent + cost > softCap) break;
       spent += cost;
       consumedUnits += 1;
       consumedCodeUnits += grapheme.length;
-      if (consumedUnits >= 8) break;
+      if (spent >= minForBoundary) {
+        if (grapheme === '\n') {
+          lastNewlineCodeUnits = consumedCodeUnits;
+          if (spent >= budget * 0.85) break;
+        } else if (CLAUSE_BOUNDARY_RE.test(grapheme) || WHITESPACE_RE.test(grapheme)) {
+          lastBoundaryCodeUnits = consumedCodeUnits;
+        }
+      }
+      if (consumedUnits >= 180) break;
+      if (spent >= budget && (lastNewlineCodeUnits > 0 || lastBoundaryCodeUnits > 0)) break;
     }
-    const chunk = buffer.slice(0, consumedCodeUnits);
-    buffer = buffer.slice(consumedCodeUnits);
-    return { chunk, cost: spent };
+    const finalCut =
+      lastNewlineCodeUnits > 0
+        ? lastNewlineCodeUnits
+        : lastBoundaryCodeUnits > 0 && spent >= budget
+          ? lastBoundaryCodeUnits
+          : consumedCodeUnits;
+    const chunk = buffer.slice(0, finalCut);
+    buffer = buffer.slice(finalCut);
+    return chunk;
   };
 
   const settleFinish = () => {
@@ -194,10 +272,9 @@ export function createAnimStream(
   const schedule = () => {
     if (paused || timerId !== null || !buffer) return;
     const now = performance.now();
-    if (nextDueAt === null) nextDueAt = now + UNIT_MS;
-    /** 追赶时给浏览器留出绘制机会；正常时按绝对时间抵消渲染耗时。 */
+    if (nextDueAt === null) nextDueAt = now + TICK_MS;
     const delayMs = nextDueAt <= now
-      ? (isFastPace ? 5 : 12)
+      ? (isFastPace ? 8 : 12)
       : nextDueAt - now;
     timerId = setTimeout(drain, delayMs);
   };
@@ -211,12 +288,10 @@ export function createAnimStream(
     }
     const now = performance.now();
     const dueAt = nextDueAt ?? now;
-    const visualBudget = Math.min(
-      MAX_VISUAL_UNITS_PER_TICK,
-      1 + Math.max(0, now - dueAt) / UNIT_MS,
-    );
-    const { chunk, cost } = takeComfortableChunk(visualBudget);
-    nextDueAt = dueAt + cost * UNIT_MS;
+    const catchupTicks = Math.max(0, (now - dueAt) / TICK_MS);
+    const visualBudget = targetVisualBudget(buffer.length, catchupTicks);
+    const chunk = takeComfortableChunk(visualBudget);
+    nextDueAt = dueAt + TICK_MS;
     appendFn(sendSessionId, assistantId, chunk);
     if (buffer) {
       schedule();
@@ -276,6 +351,21 @@ export function createAnimStream(
  * 三条回复路径（SSE 流式 / 文档流式 / Agent / 同步）共享的编排 helper。
  * 以下每个函数都曾是三处逐字复制的样板，统一后行为单点维护。
  * ===================================================================*/
+
+export function mergeMessageElapsedMeta(
+  sendSessionId: string,
+  assistantId: string,
+  startedAt: number,
+): Message['meta'] {
+  const existing = useChatStore
+    .getState()
+    .sessions.find((s) => s.id === sendSessionId)
+    ?.messages.find((m) => m.id === assistantId)?.meta;
+  return {
+    ...existing,
+    elapsedMs: Math.max(0, Date.now() - startedAt),
+  };
+}
 
 /**
  * 若当前叶是「空助手气泡」（重新生成 fork 预置），复用其 id；否则新建。

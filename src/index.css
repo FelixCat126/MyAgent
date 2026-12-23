@@ -187,6 +187,131 @@
   color: rgba(226, 232, 240, 0.88);
 }
 
+/* 思考中文字与三点一体流光：柔和光影自左向右循环扫过（兼容浅色/深色主题） */
+@keyframes myagent-text-shimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -20% 0;
+  }
+}
+
+/* 圆点弹跳动画（独立于父级 background-clip，避免 Chromium stacking context 吞掉子元素） */
+@keyframes myagent-dot-bob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-3px);
+  }
+}
+
+.myagent-thinking-shimmer {
+  display: inline-block;
+  background-image: linear-gradient(
+    90deg,
+    rgba(100, 96, 91, 0.8) 0%,
+    rgba(100, 96, 91, 0.8) 38%,
+    rgba(13, 148, 136, 0.98) 50%,
+    rgba(100, 96, 91, 0.8) 62%,
+    rgba(100, 96, 91, 0.8) 100%
+  );
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: rgba(100, 96, 91, 0.8);
+  animation: myagent-text-shimmer 1.9s linear infinite;
+}
+
+.dark .myagent-thinking-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.78) 0%,
+    rgba(148, 163, 184, 0.78) 38%,
+    rgba(248, 250, 252, 0.98) 50%,
+    rgba(148, 163, 184, 0.78) 62%,
+    rgba(148, 163, 184, 0.78) 100%
+  );
+  color: rgba(148, 163, 184, 0.78);
+}
+
+/* 每个圆点独立裁剪流光，避免父级 background-clip: text + position/transform 导致点点点透明消失 */
+.myagent-thinking-dot {
+  display: inline-block;
+  padding: 0 1px;
+  font-weight: 700;
+  background-image: linear-gradient(
+    90deg,
+    rgba(100, 96, 91, 0.8) 0%,
+    rgba(100, 96, 91, 0.8) 35%,
+    rgba(13, 148, 136, 0.98) 50%,
+    rgba(100, 96, 91, 0.8) 65%,
+    rgba(100, 96, 91, 0.8) 100%
+  );
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: rgba(100, 96, 91, 0.8);
+  animation-name: myagent-text-shimmer, myagent-dot-bob;
+  animation-duration: 1.9s, 1s;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+}
+
+.dark .myagent-thinking-dot {
+  background-image: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.78) 0%,
+    rgba(148, 163, 184, 0.78) 35%,
+    rgba(248, 250, 252, 0.98) 50%,
+    rgba(148, 163, 184, 0.78) 65%,
+    rgba(148, 163, 184, 0.78) 100%
+  );
+  color: rgba(148, 163, 184, 0.78);
+}
+
+.myagent-thinking-dot-1 {
+  animation-delay: 0.68s, 0ms;
+}
+.myagent-thinking-dot-2 {
+  animation-delay: 0.8s, 150ms;
+}
+.myagent-thinking-dot-3 {
+  animation-delay: 0.92s, 300ms;
+}
+
+/* 流式正文篇幅式柔和显现（仅在流式输出期间挂接，历史消息零动画） */
+@keyframes myagent-stream-block-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.myagent-md-streaming > * {
+  animation: myagent-stream-block-in 220ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .myagent-thinking-shimmer,
+  .myagent-thinking-dot {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    color: inherit;
+    animation: none;
+  }
+  .myagent-md-streaming > * {
+    animation: none;
+  }
+}
+
 /* E4: 主题切换时背景/边框平滑过渡，消除整页闪白 */
 body,
 #root {
