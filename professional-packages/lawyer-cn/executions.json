@@ -74,6 +74,62 @@
     ]
   },
   {
+    "id": "pro.statute-deadlines",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.statute-deadlines", "title": "确定性测算诉讼时效、除斥期间、保证期间、上诉期与执行期（含中断/中止/20年上限）", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "statute" }
+    ]
+  },
+  {
+    "id": "pro.damages-interest",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.damages-interest", "title": "确定性测算违约金30%调整红线、LPR分段利息、民间借贷上限与迟延履行双倍利息", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "damages" }
+    ]
+  },
+  {
+    "id": "pro.labor-compensation",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.labor-compensation", "title": "确定性测算劳动争议N/N+1/2N补偿赔偿、代通知金、二倍工资与加班费", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "labor" }
+    ]
+  },
+  {
+    "id": "pro.contract-redlines",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.contract-redlines", "title": "确定性扫描合同条款红线风险并生成修订建议矩阵", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "contract" }
+    ]
+  },
+  {
+    "id": "pro.litigation-budget-evidence",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.litigation-budget-evidence", "title": "按《诉讼费用交纳办法》测算阶梯受理费/保全费/执行费并评分证据三性", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "litigation" }
+    ]
+  },
+  {
+    "id": "pro.contract-playbook-matrix",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.contract-playbook-matrix", "title": "按5大行业×甲方/乙方双立场Playbook扫描合同风险并输出红线替换条款与或裁或审预警", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "playbook" }
+    ]
+  },
+  {
+    "id": "pro.multi-contract-conflicts",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.multi-contract-conflicts", "title": "扫描多份关联协议（主合同/补充协议/SOW/NDA）间准据法、管辖、责任上限、IP归属与账期冲突", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "conflicts" }
+    ]
+  },
+  {
+    "id": "pro.lpr-standards",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.lpr-standards", "title": "查询 CN-LEGAL-STANDARDS-2026 基准 LPR 历史表与法定封顶标准", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "standards" }
+    ]
+  },
+  {
     "id": "pro.playbook",
     "operation": "run", "purpose": "business",
     "steps": [

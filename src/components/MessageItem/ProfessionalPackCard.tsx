@@ -5,6 +5,10 @@ import { projectProfessionalPackTask, type ProfessionalPackTaskProjection } from
 
 export interface ProfessionalPackCardProps {
   packId: string;
+  packName?: string;
+  executionId?: string;
+  deterministic?: boolean;
+  fingerprint?: string;
   taskId: string;
   status: RuntimeTask['status'];
   currentStep?: string;
@@ -20,7 +24,7 @@ function errorText(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
-export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ packId, taskId, status, currentStep }) => {
+export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ packId, packName, executionId, deterministic, fingerprint, taskId, status, currentStep }) => {
   const validTaskId = hasRuntimeTaskId(taskId);
   const [task, setTask] = useState<RuntimeTask>();
   const [snapshotError, setSnapshotError] = useState(false);
@@ -125,11 +129,17 @@ export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ pack
         : projection.status === 'queued' ? '等待执行' : '任务正在持久运行');
 
   return <section className="my-3 rounded-xl border border-stone-200 bg-white p-3 text-xs dark:border-slate-700 dark:bg-slate-900/45" aria-label="职业包任务状态" data-runtime-task-id={validTaskId ? taskId : undefined}>
-    <div className="flex items-center gap-2 font-medium text-stone-700 dark:text-slate-200">
+    <div className="flex flex-wrap items-center gap-2 font-medium text-stone-700 dark:text-slate-200">
       {completed ? <FiCheckCircle className="text-emerald-600" /> : failed ? <FiAlertTriangle className="text-amber-600" /> : <FiPackage className="text-cyan-600" />}
-      <span>签名职业包 · {packId}</span>
+      <span>{packName ? `${packName} · ${packId}` : `签名职业包 · ${packId}`}</span>
+      {deterministic && completed ? (
+        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70">
+          确定性沙箱核验
+        </span>
+      ) : null}
     </div>
     <p className="mt-2 flex items-center gap-1.5 text-stone-500 dark:text-slate-400"><FiClock />{statusText}</p>
+    {fingerprint ? <p className="mt-1 break-all font-mono text-[10px] text-emerald-700/80 dark:text-emerald-400/80">校验指纹：{fingerprint.slice(0, 16)}…{executionId ? ` · 入口：${executionId}` : ''}</p> : null}
     {projection.error ? <p role="alert" className="mt-2 whitespace-pre-wrap break-words text-amber-700 dark:text-amber-300">{projection.error}</p> : null}
     {snapshotError ? <p role="status" className="mt-2 text-stone-500 dark:text-slate-400">暂时无法读取任务快照，将持续等待运行事件更新。</p> : null}
     {actionError ? <p role="alert" className="mt-2 whitespace-pre-wrap break-words text-rose-700 dark:text-rose-300">{actionError}</p> : null}

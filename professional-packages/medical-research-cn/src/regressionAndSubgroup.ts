@@ -25,6 +25,10 @@ export interface LogisticRegressionResult {
   converged: boolean;
   iterations: number;
   logLikelihood: number;
+  nullLogLikelihood: number;
+  mcfaddenR2: number;
+  eventsPerVariable: number;
+  epvOverfittingRisk: boolean;
   aic: number;
   coefficients: LogisticCoefficientRow[];
   summaryMarkdown: string;
@@ -157,6 +161,12 @@ export function runMultivariableLogisticRegression(input: LogisticRegressionInpu
     const prob = Math.max(1e-12, Math.min(1 - 1e-12, 1 / (1 + Math.exp(-eta))));
     logLikelihood += y[i] * Math.log(prob) + (1 - y[i]) * Math.log(1 - prob);
   }
+  const pNull = Math.max(1e-12, Math.min(1 - 1e-12, events / n));
+  const nullLogLikelihood = events * Math.log(pNull) + (n - events) * Math.log(1 - pNull);
+  const mcfaddenR2 = nullLogLikelihood !== 0 ? Math.max(0, 1 - (logLikelihood / nullLogLikelihood)) : 0;
+  const minOutcomeCount = Math.min(events, n - events);
+  const eventsPerVariable = minOutcomeCount / p;
+  const epvOverfittingRisk = eventsPerVariable < 10;
   const aic = 2 * k - 2 * logLikelihood;
 
   const termNames = ['(截距 Intercept)', ...input.featureNames];
@@ -182,7 +192,8 @@ export function runMultivariableLogisticRegression(input: LogisticRegressionInpu
   const summaryMarkdown = [
     `### 多因素 Logistic 回归模型：${input.modelName}（结局：${input.outcomeName}）`,
     '',
-    `- **样本量**：N=${n}（阳性事件 ${events} 例），收敛状态：${converged ? `已收敛（${iterations} 次迭代）` : '达最大迭代'}，Log-Likelihood=${round4(logLikelihood)}，AIC=${round4(aic)}`,
+    `- **样本量**：N=${n}（阳性事件 ${events} 例，非事件 ${n - events} 例），EPV=${round4(eventsPerVariable)}${epvOverfittingRisk ? '（⚠️ EPV < 10，存在明显过拟合与稀疏数据偏倚风险，建议减少协变量或采用惩罚回归）' : '（满足经验十倍原则）'}`,
+    `- **拟合度**：收敛状态=${converged ? `已收敛（${iterations} 次迭代）` : '达最大迭代'}，Log-Likelihood=${round4(logLikelihood)}，McFadden 伪 R²=${round4(mcfaddenR2)}，AIC=${round4(aic)}`,
     '',
     '| 变量 | 回归系数 β | 标准误 SE | 校正比值比 aOR (95% CI) | Wald Z | p 值 |',
     '|------|------------|-----------|--------------------------|--------|------|',
@@ -197,6 +208,10 @@ export function runMultivariableLogisticRegression(input: LogisticRegressionInpu
     converged,
     iterations,
     logLikelihood: round4(logLikelihood),
+    nullLogLikelihood: round4(nullLogLikelihood),
+    mcfaddenR2: round4(mcfaddenR2),
+    eventsPerVariable: round4(eventsPerVariable),
+    epvOverfittingRisk,
     aic: round4(aic),
     coefficients,
     summaryMarkdown,

@@ -4,6 +4,7 @@ import type { MultiPaperSynthesisResult } from './evidenceSynthesis';
 import type { MetaAdvancedDiagnosticsResult } from './metaAdvanced';
 import type { MetaAnalysisInput, MetaAnalysisResult } from './metaAnalysis';
 import type { MedicalPaperAnalysisResult, MedicalPaperInput } from './paperAnalysis';
+import type { ReportingAuditInput, ReportingAuditResult } from './reportingChecklist';
 import type {
   LogisticRegressionInput,
   LogisticRegressionResult,
@@ -68,6 +69,7 @@ export interface MedicalResearchRequest {
   rocAnalyses?: RocAnalysisInput[];
   logisticModels?: LogisticRegressionInput[];
   subgroupInteractions?: SubgroupInteractionInput[];
+  reportingChecklists?: ReportingAuditInput[];
 }
 
 export interface CohortVariableSummary {
@@ -96,6 +98,12 @@ export interface BinaryOutcomeSummary {
   oddsRatioCi95: [number, number] | null;
   riskDifference: number;
   nnt: number | null;
+  /** 双侧 Fisher 精确检验 p 值（小样本与零单元格稳健） */
+  fisherPValue: number;
+  /** Walsh 脆性指数：将低事件组结果翻转至 Fisher p ≥ 0.05 所需最少事件数（仅原始 p < 0.05 时计算） */
+  fragilityIndex: number | null;
+  /** 脆性商 FQ = FI / 总样本量 */
+  fragilityQuotient: number | null;
 }
 
 export interface EvidenceAppraisalSummary {
@@ -163,6 +171,12 @@ export interface MedicalResearchResult {
   logisticModels: LogisticRegressionResult[];
   subgroupInteractions: SubgroupInteractionResult[];
   metaDiagnostics: MetaAdvancedDiagnosticsResult[];
+  reportingAudits: ReportingAuditResult[];
+  plots: {
+    forestPlotSvgs: Array<{ analysisName: string; svg: string }>;
+    kmCurveSvgs: Array<{ analysisName: string; svg: string }>;
+    rocCurveSvgs: Array<{ modelName: string; svg: string }>;
+  };
   multiPaperSynthesis?: MultiPaperSynthesisResult;
   issues: MedicalIssue[];
   readyForFinalDelivery: boolean;

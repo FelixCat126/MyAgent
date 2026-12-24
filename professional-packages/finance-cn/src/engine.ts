@@ -19,6 +19,8 @@ import { prepareFinanceWorkbenchDelivery } from './workbenchDelivery';
 import { assertFinanceRuleResourceBinding } from './rule-resource';
 import { financeResultFingerprint } from './stable';
 import { auditJournalEntries } from './journalAudit/audit';
+import { runConsolidationElimination, type ConsolidationInput } from './consolidation';
+import { buildTaxFilingMap, getTaxPolicyInfo, type TaxFilingMapInput } from './tax/taxFilingMap';
 import { runCfoAdvisoryAnalysis, type CfoAdvisoryInput } from './cfoAdvisory';
 import { calculateCitAnnualAdjustment, type CitAdjustmentInput } from './tax/citAdjustment';
 import { calculateGeneralVatAndSurtaxes, type VatCalculationInput } from './tax/vatCalculation';
@@ -252,6 +254,17 @@ export function runFinanceEngine(rawInput: FinanceEngineInput, rawCheckpoint?: F
   if (isRecord(rawInput) && rawInput.action === 'cfo-advisory') {
     const out = runCfoAdvisoryAnalysis((rawInput.advisory ?? rawInput.input ?? rawInput) as CfoAdvisoryInput);
     return cloneFinanceJson({ output: out, warnings: [] } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-consolidation') {
+    const out = runConsolidationElimination((rawInput.consolidation ?? rawInput.input ?? rawInput) as ConsolidationInput);
+    return cloneFinanceJson({ output: out, warnings: out.warnings } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-tax-filing-map') {
+    const out = buildTaxFilingMap((rawInput.filing ?? rawInput.input ?? rawInput) as TaxFilingMapInput);
+    return cloneFinanceJson({ output: out, warnings: [] } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'tax-policy-info') {
+    return cloneFinanceJson({ output: getTaxPolicyInfo(), warnings: [] } as unknown as FinanceEngineOutput);
   }
   if (isRecord(rawInput) && rawInput.action === 'record-audit-publication') {
     const recorded = recordJournalAuditPublication(rawCheckpoint, rawInput);

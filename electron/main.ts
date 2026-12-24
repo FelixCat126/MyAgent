@@ -75,6 +75,8 @@ import './ipc/agent-web';
 import './utils/app-launcher';
 import { registerNotificationIpc, attachNotificationMainWindow } from './ipc/app-notification';
 registerNotificationIpc();
+import { registerAuthoritativeResearchIpc } from './ipc/authoritativeResearch';
+registerAuthoritativeResearchIpc();
 import {
   attachRemoteGatewayMainWindow,
   bootstrapRemoteGatewayFromDisk,

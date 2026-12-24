@@ -69,6 +69,50 @@ export function summarizeCohortVariable(input: CohortVariableInput): CohortVaria
   };
 }
 
+function logFactorial(n: number): number {
+  let acc = 0;
+  for (let i = 2; i <= n; i += 1) acc += Math.log(i);
+  return acc;
+}
+
+function fisherExactTwoSidedP(a: number, b: number, c: number, d: number): number {
+  const n = a + b + c + d;
+  if (n === 0) return 1;
+  const r1 = a + b;
+  const r2 = c + d;
+  const c1 = a + c;
+  const c2 = b + d;
+  const logDenom = logFactorial(n);
+  const logConst = logFactorial(r1) + logFactorial(r2) + logFactorial(c1) + logFactorial(c2) - logDenom;
+  const hyperProb = (x: number): number => Math.exp(
+    logConst - logFactorial(x) - logFactorial(r1 - x) - logFactorial(c1 - x) - logFactorial(r2 - (c1 - x)),
+  );
+  const minX = Math.max(0, c1 - r2);
+  const maxX = Math.min(r1, c1);
+  const pObs = hyperProb(a);
+  let pTwo = 0;
+  for (let x = minX; x <= maxX; x += 1) {
+    const p = hyperProb(x);
+    if (p <= pObs * (1 + 1e-12)) pTwo += p;
+  }
+  return Math.min(1, roundTo(pTwo, 6));
+}
+
+function computeFragilityIndex(a: number, n1: number, c: number, n2: number, pObs: number): number | null {
+  if (pObs >= 0.05) return null;
+  const b = n1 - a;
+  const d = n2 - c;
+  const flipTreatment = a <= c;
+  const maxFlips = Math.min(500, flipTreatment ? b : d);
+  for (let f = 1; f <= maxFlips; f += 1) {
+    const nextP = flipTreatment
+      ? fisherExactTwoSidedP(a + f, b - f, c, d)
+      : fisherExactTwoSidedP(a, b, c + f, d - f);
+    if (nextP >= 0.05) return f;
+  }
+  return null;
+}
+
 export function summarizeBinaryOutcome(input: BinaryOutcomeInput): BinaryOutcomeSummary {
   const outcomeName = String(input.outcomeName ?? '').trim();
   if (!outcomeName) throw new Error('结局指标名称不能为空');
@@ -110,6 +154,10 @@ export function summarizeBinaryOutcome(input: BinaryOutcomeInput): BinaryOutcome
     ];
   }
 
+  const fisherPValue = fisherExactTwoSidedP(a, b, c, d);
+  const fragilityIndex = computeFragilityIndex(a, n1, c, n2, fisherPValue);
+  const fragilityQuotient = fragilityIndex !== null ? roundTo(fragilityIndex / (n1 + n2), 4) : null;
+
   return {
     outcomeName,
     treatmentRisk: roundTo(r1),
@@ -120,6 +168,9 @@ export function summarizeBinaryOutcome(input: BinaryOutcomeInput): BinaryOutcome
     oddsRatioCi95,
     riskDifference: rd,
     nnt,
+    fisherPValue,
+    fragilityIndex,
+    fragilityQuotient,
   };
 }
 

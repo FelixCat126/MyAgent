@@ -5,6 +5,8 @@ import { synthesizeMultiPaperEvidence } from './evidenceSynthesis';
 import { runMetaAdvancedDiagnostics } from './metaAdvanced';
 import { runMetaAnalysis } from './metaAnalysis';
 import { analyzeMedicalPaper } from './paperAnalysis';
+import { renderKmCurveSvg, renderMetaForestPlotSvg, renderRocCurveSvg } from './plots';
+import { auditReportingGuideline } from './reportingChecklist';
 import { runMultivariableLogisticRegression, runSubgroupInteractionAnalysis } from './regressionAndSubgroup';
 import { analyzeRocAndDca } from './rocAnalysis';
 import { estimateSampleSize } from './sampleSize';
@@ -52,7 +54,8 @@ function validateResearch(raw: unknown): MedicalResearchRequest {
     || (req.survivalAnalyses?.length ?? 0) > 0
     || (req.rocAnalyses?.length ?? 0) > 0
     || (req.logisticModels?.length ?? 0) > 0
-    || (req.subgroupInteractions?.length ?? 0) > 0;
+    || (req.subgroupInteractions?.length ?? 0) > 0
+    || (req.reportingChecklists?.length ?? 0) > 0;
   if (!hasAny) {
     throw new Error('请至少提供医学论文、医学数据集、生存分析、ROC/AUC、多因素Logistic回归、亚组交互、队列基线变量、二分类结局、Meta分析、诊断试验、样本量估算或文献证据分级中的一项数据');
   }
@@ -71,6 +74,7 @@ function validateResearch(raw: unknown): MedicalResearchRequest {
     rocAnalyses: req.rocAnalyses ?? [],
     logisticModels: req.logisticModels ?? [],
     subgroupInteractions: req.subgroupInteractions ?? [],
+    reportingChecklists: req.reportingChecklists ?? [],
     ...(req.prismaFlow ? { prismaFlow: req.prismaFlow } : {}),
   };
 }
@@ -91,6 +95,12 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
   const metaDiagnostics = (checkpoint.research.metaAnalyses ?? [])
     .filter((m) => m.studies.length >= 3)
     .map(runMetaAdvancedDiagnostics);
+  const reportingAudits = (checkpoint.research.reportingChecklists ?? []).map(auditReportingGuideline);
+  const plots = {
+    forestPlotSvgs: metaAnalyses.map((m) => ({ analysisName: m.analysisName, svg: renderMetaForestPlotSvg(m) })),
+    kmCurveSvgs: survivalAnalyses.map((s) => ({ analysisName: s.analysisName, svg: renderKmCurveSvg(s) })),
+    rocCurveSvgs: rocAnalyses.map((r) => ({ modelName: r.modelName, svg: renderRocCurveSvg(r) })),
+  };
   const multiPaperSynthesis = synthesizeMultiPaperEvidence(paperAnalyses);
   const prisma = checkpoint.research.prismaFlow;
   const prismaConsistent = prisma
@@ -115,6 +125,7 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
     logisticModels,
     subgroupInteractions,
     metaDiagnostics,
+    reportingAudits,
     multiPaperSynthesis,
     prismaFlow: prisma ? { ...prisma, consistent: prismaConsistent } : undefined,
     issues: checkpoint.issues,
@@ -137,6 +148,8 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
     logisticModels,
     subgroupInteractions,
     metaDiagnostics,
+    reportingAudits,
+    plots,
     ...(multiPaperSynthesis ? { multiPaperSynthesis } : {}),
     ...(prisma ? { prismaFlow: { ...prisma, consistent: Boolean(prismaConsistent) } } : {}),
     issues: checkpoint.issues,
@@ -179,6 +192,28 @@ function buildInitialIssues(result: Omit<MedicalResearchResult, 'issues' | 'read
         code: 'HIGH_HETEROGENEITY',
         severity: 'warning',
         message: `Meta 分析「${meta.analysisName}」异质性 I²=${meta.heterogeneity.i2Percent}% ≥ 50%，建议优先解释随机效应模型并开展亚组/敏感性分析。`,
+        status: 'pending',
+      });
+    }
+  }
+  for (const outcome of result.binaryOutcomes) {
+    if (outcome.fragilityIndex !== null && outcome.fragilityIndex <= 3) {
+      issues.push({
+        id: `fragile-${outcome.outcomeName}`,
+        code: 'FRAGILE_SIGNIFICANCE',
+        severity: 'warning',
+        message: `二分类结局「${outcome.outcomeName}」Fisher 精确检验 p=${outcome.fisherPValue}，但 Walsh 脆性指数仅 FI=${outcome.fragilityIndex}（FQ=${outcome.fragilityQuotient}），翻转 ≤3 例事件即丧失统计学意义，请提示读者谨慎解释。`,
+        status: 'pending',
+      });
+    }
+  }
+  for (const model of result.logisticModels) {
+    if (model.epvOverfittingRisk) {
+      issues.push({
+        id: `epv-${model.modelName}`,
+        code: 'LOGISTIC_LOW_EPV',
+        severity: 'warning',
+        message: `Logistic 回归「${model.modelName}」EPV=${model.eventsPerVariable} < 10，存在过拟合及稀疏数据偏倚风险，建议精简协变量或采用 Firth/Ridge 惩罚回归。`,
         status: 'pending',
       });
     }

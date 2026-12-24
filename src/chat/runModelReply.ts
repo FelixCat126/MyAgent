@@ -24,6 +24,7 @@ import { runSyncReplyPath } from './runSyncReplyPath';
 import type { RunModelReplyUi } from './runModelReplyTypes';
 import { resolveFallbackModels } from '../agent/resolveSendModel';
 import { resolveContextSoftLimitChars } from '../utils/inferContextWindow';
+import { getSessionMountedRolePackIds } from './rolePackContext';
 
 export type { RunModelReplyUi } from './runModelReplyTypes';
 
@@ -61,10 +62,12 @@ export async function runModelReply(
   }
   const isLocalImageFind = looksLikeLocalImageFindRequest(userMessage.content);
   const isWebBrowseTask = looksLikeWebBrowseRequest(userMessage.content);
+  const hasMountedRolePack = getSessionMountedRolePackIds(sendSessionId).length > 0;
   const agentGate = shouldEnterAgentReply({
     userText: userMessage.content,
     exportDocument: Boolean(exportHint?.document),
     hasDataAttachments: [...historyBeforeUser,userMessage].filter(message=>message.role==='user').some(message=>message.files?.some(file=>/\.(xlsx|csv|tsv)$/i.test(file.name))),
+    hasMountedRolePack,
   });
   /** 本机/网页 Agent 任务均跳过向量注入，避免无关 RAG 干扰工具链 */
   const skipContextInject = agentGate.enter;

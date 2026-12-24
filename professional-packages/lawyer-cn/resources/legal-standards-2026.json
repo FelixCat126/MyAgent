@@ -1,0 +1,30 @@
+{
+  "ruleSetId": "CN-LEGAL-STANDARDS-2026",
+  "policyVersion": "2026.1",
+  "jurisdiction": "CN",
+  "effectiveFrom": "2026-01-01",
+  "reviewStatus": "reference-baseline",
+  "lprReference": [
+    { "effectiveDate": "2024-02-20", "oneYearPct": 3.45, "overFiveYearPct": 3.95 },
+    { "effectiveDate": "2024-07-22", "oneYearPct": 3.35, "overFiveYearPct": 3.85 },
+    { "effectiveDate": "2024-10-21", "oneYearPct": 3.10, "overFiveYearPct": 3.60 },
+    { "effectiveDate": "2025-05-20", "oneYearPct": 3.00, "overFiveYearPct": 3.50 }
+  ],
+  "note": "以上为历史基准快照；正式出具律师意见或诉讼文书前必须以全国银行间同业拆借中心当期公告与国家法律法规数据库现行文本复核。",
+  "statutoryCaps": {
+    "privateLendingMultiplier": 4,
+    "penaltyExcessRatioPct": 130,
+    "enforcementDoubleInterestDailyRate": 0.000175,
+    "preservationFeeCapCny": 5000,
+    "laborHighSalaryMultiplier": 3,
+    "laborHighSalaryCapYears": 12,
+    "doubleWageMaxMonths": 11
+  },
+  "playbookArchetypes": [
+    "sales-purchase",
+    "tech-development",
+    "saas-subscription",
+    "lease",
+    "labor"
+  ]
+}

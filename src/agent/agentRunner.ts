@@ -77,6 +77,10 @@ export type RunAgentLoopArgs = {
   model: ModelConfig;
   userText: string;
   locale: Locale;
+  /** 已挂载职业包的精简指令与动态 QuickJS 执行契约（防止 skipContextInject 丢弃专业能力） */
+  rolePackSystemPrompt?: string;
+  /** 已挂载且已授权的职业包 ID 列表 */
+  mountedPackIds?: readonly string[];
   /** 流式思维片段（模型 reasoning 通道；不含检索状态文案） */
   onThinkingDelta?: (chunk: string) => void;
   /** 模型开始输出 content 流（用于延迟展示思考 UI） */
@@ -230,6 +234,15 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
 
   let messages: Message[] = [
     agentSystem,
+    ...(args.rolePackSystemPrompt?.trim()
+      ? [{
+          id: `agent-role-pack-${Date.now()}`,
+          role: 'system' as const,
+          content: args.rolePackSystemPrompt.trim(),
+          timestamp: Date.now(),
+          model: args.mountedPackIds?.length ? `role-pack:${args.mountedPackIds.join(',')}` : 'role-pack',
+        }]
+      : []),
     buildUserTaskAnchor(args.userText, args.locale),
     ...buildAgentChainMessages(args.chainMessages, {
       id: `agent-user-${Date.now()}`,

@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { injectRolePackMessages, primeRolePackRouting, rolePackRouteKind } from './rolePackContext';
+import { injectRolePackMessages, primeRolePackRouting, resolveAgentRolePackContext, rolePackRouteKind } from './rolePackContext';
 import { useChatStore } from '../store/chatStore';
 import { useEntitlementStore } from '../features/entitlement/store';
 import type { Message } from '../types';
@@ -125,5 +125,46 @@ describe('role pack context', () => {
     expect(mounted[0].content).toContain('保留普通自定义角色上下文');
     expect(getMany).not.toHaveBeenCalled();
     expect(useChatStore.getState().sessions[0].rolePackIds).toEqual(['legacy-custom']);
+  });
+
+  it('builds compact Agent role pack context with live catalog and strips internal changelog noise', async () => {
+    const financeManifest = {
+      ...lawyer,
+      id: 'finance-cn',
+      version: '2.0.0',
+      name: '中国财税专家',
+      instructions: {
+        system: '使用 Decimal 精确计算。',
+        guidelines: [
+          '所有金额保留两位小数。',
+          '1.6.0 来源修订使用内部 sourceRevisions payload。',
+          '1.11.0 比较期三表内部字段说明。',
+        ],
+        outputContract: '输出指纹与免责声明。',
+      },
+    };
+    vi.spyOn(window.electron, 'rolePacksList').mockResolvedValue([{ ...record, id: 'finance-cn', activeVersion: '2.0.0', manifest: financeManifest }]);
+    vi.spyOn(window.electron, 'professionalPackActive').mockResolvedValue({
+      origin: { packId: 'finance-cn', version: '2.0.0', releaseDigest: 'a'.repeat(64), checkpointVersion: 1 },
+      manifest: {
+        rolePack: { name: '中国财税专家' },
+        executions: [
+          { id: 'finance-tax-cit-adjustment', operation: 'run', purpose: 'business', steps: [] },
+          { id: 'finance-deliver', operation: 'deliver', purpose: 'delivery', steps: [] },
+        ],
+      },
+    } as never);
+    const id = useChatStore.getState().createSession();
+    useChatStore.getState().setSessionRolePacks(id, ['finance-cn']);
+
+    const ctx = await resolveAgentRolePackContext(id);
+    expect(ctx).not.toBeNull();
+    expect(ctx!.packIds).toEqual(['finance-cn']);
+    expect(ctx!.systemPrompt).toContain('使用 Decimal 精确计算');
+    expect(ctx!.systemPrompt).toContain('所有金额保留两位小数');
+    expect(ctx!.systemPrompt).not.toContain('1.6.0 来源修订');
+    expect(ctx!.systemPrompt).not.toContain('1.11.0 比较期三表');
+    expect(ctx!.systemPrompt).toContain('finance-tax-cit-adjustment');
+    expect(ctx!.systemPrompt).not.toContain('finance-tax-vat-calc');
   });
 });

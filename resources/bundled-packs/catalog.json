@@ -960,18 +960,175 @@
                 "title": "将真实发布回执写入税务历史成果"
               }
             ]
+          },
+          {
+            "id": "finance-tax-cit-adjustment",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "calculate-cit-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中执行企业所得税汇算清缴 Decimal 纳税调整与税率优惠测算"
+              }
+            ]
+          },
+          {
+            "id": "finance-tax-vat-calc",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "calculate-vat-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中执行一般纳税人增值税、先进制造业5%加计抵减及附加税费计算"
+              }
+            ]
+          },
+          {
+            "id": "finance-tax-iit-optimize",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "optimize-iit-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中对比个税年终奖单独/并入计税并检测盲区断崖与最优拆分方案"
+              }
+            ]
+          },
+          {
+            "id": "finance-tax-golden-radar",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "scan-golden-tax-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中执行金税四期稽查指标风险体检与法规引用"
+              }
+            ]
+          },
+          {
+            "id": "finance-cfo-advisory",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "analyze-cfo-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中执行杜邦 ROE、现金循环周期 CCC、Altman Z 与 NPV/IRR 测算"
+              }
+            ]
+          },
+          {
+            "id": "finance-workbench-direct",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-workbench-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "workbench",
+                "title": "在 QuickJS 沙箱中直接运行 CVP/杠杆/资本成本/投资/估值正向计算与带残差反求"
+              }
+            ]
+          },
+          {
+            "id": "finance-consolidation",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-consolidation-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中执行多主体集团合并与内部交易/未实现存货毛利/少数股东权益 Decimal 抵销"
+              }
+            ]
+          },
+          {
+            "id": "finance-tax-filing-map",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-tax-filing-map-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "按 CN-TAX-POLICY-2026 规则包将企业所得税/增值税测算映射至电子税务局标准栏次"
+              }
+            ]
           }
         ],
         "files": [
           {
             "path": "dist/engine.js",
-            "sha256": "3f481480c526a833dd211c247f875ebc98ceba95fa9702cb64d46c62cd4a1847",
-            "size": 570500
+            "sha256": "cad61d1a2b130c8489ee2c468dbc38957f51d914b2970bbc1ac9ae7edc43f682",
+            "size": 583180
           },
           {
             "path": "rules/structural-close-policy.json",
             "sha256": "ba0189fa61ca82672b3c1f03565269738f506c016d511c8727212d545bd633ee",
             "size": 2091
+          },
+          {
+            "path": "rules/tax-policy-2026.json",
+            "sha256": "938a2245c1918bcd0c7167e45adfa09f928101ffaebd067387eef0290c1d130a",
+            "size": 2683
           }
         ],
         "hostApiVersion": "1.0.0",
@@ -1737,32 +1894,15 @@
           "id": "finance-cn",
           "instructions": {
             "guidelines": [
-              "每个来源保留稳定 id、kind、sheet、range、hasHeader 和 mapping；每条记录及关键字段的来源引用必须同时保留 sourceId 与 Sheet!Cell 地址，不能仅凭相同单元格地址跨文件归并。",
-              "1.6.0 来源修订使用 finance-revise-sources 的独立 sourceRevisions payload；宿主只读取和预览 sources 中恰好列出的变更来源，replace 必须匹配 expectedPreviousSha256，newSha256 必须等于新宿主 provenance.sha256，未变更来源保留冻结副本。禁止删除、kind 变化、隐式行合并及与金额、映射、人工分摊、未决处置或结账调整混合修订。",
-              "1.8.0 未验真材料只可进入 draft：缺 postedEvidence、verified=false、空值或无法识别的核验状态产生 UNVERIFIED_MATERIAL，保留现有结构/算术异常，人工 reviewed 不能替代证据或解除 final 阻断。识别输出把未识别、歧义、缺字段和重复文件列入 rejectedSources，不参与确认、回填或 source.read，其他有效候选继续处理。",
-              "1.9.0 CPA 财管工作台通过 run-financial-workbench 独立运行，只接受结构化用户参数和白名单反求，不读取月结来源、不创建月结 checkpoint、不作为 review/revise/deliver 父任务；导出真实 DOCX/PDF/XLSX 但不生成发布 generation 或写月结历史成果。比率仍需 accountingClose；所有反求保留回代值与残差，非投资建议、估值结论或审计意见。",
-              "1.10.0 杠杆反求仅允许 DOL/DFL/DTL 对 EBIT、固定经营成本和利息费用的七个有意义组合；一次分式求候选后必须调用原 calculateLeverage 回代。无根、固定非法域和连续无穷解分别返回 no-root、invalid、non-unique，不任选参数。solved 不宣称输入唯一；verification 区分 exact 与 rounded-residual，DTL 必须保留 DOL/DFL 各自六位舍入后的真实乘积残差。",
-              "1.11.0 比较期三表只接受 prior-period-income/prior-period-cash-flow 的独立授权表格与 priorPeriodActivity；不得把期初余额、openingEvidence 或上一结果 closingItems 当上期发生额。双期明细必须重算，零基期/负基期/跨零只给变动额和原因，不伪造增长率；比较期间、来源和结果进入 resultFingerprint，缺比较数据不补零。",
-              "1.12.0 会计分录差错检查通过 finance-journal-audit 独立运行，只读取 journalAudit.sources 中显式配置的凭证表及可选科目表、期初余额，按包内公开规则目录输出差错、疑似、提示三级发现及建议更正分录。无法解析的金额、方向或日期披露但不计入借贷平衡；未提供期初余额不执行余额方向类规则，未提供科目表不执行科目类规则。检查结果只在密封工作区查看，含完整凭证号的底稿只能在独立双授权的 sensitive-detail generation 生成草稿；检查任务与月结核对互不作为父任务，不自动更正、过账或写回账簿。",
-              "1.11.1 比较期活动必须与规范化表格的项目、Decimal 金额和 Sheet!Cell 来源精确一致；替换比较期来源必须同时提供更新后的 priorPeriodActivity，禁止沿用旧比较金额。名称明确的比较期表格缺 item/code 时进入 missing-fields 拒绝项，不得回退为普通银行或发票。",
-              "1.7.0 工作簿发现使用 finance-preflight-identify-sources：workbook.discover 只提供 Sheet、表头、范围和文件哈希，包内 identify-sources 只生成未验真草稿建议，不创建业务任务或 checkpoint。低置信度/未识别项不得自动采用；确认后 source.read 必须按 discoverySha256/discoverySize 拒绝已变化原件。",
-              "三表与附注只在用户显式提供 closePolicy、taxonomy、报表映射和现金流分类时生成内部工作底稿；不得猜测科目映射或冒充法定报表。财管计算保留公式、口径和非投资/审计结论边界。",
-              "来源修订后从全部新旧 TablePreview 重算对账、期末结账、固定资产和问题；历史追加覆盖只有在原目标及证据仍有效时才重放，否则拒绝。旧 revision 复核不自动成为当前复核，旧 final fingerprint 与发布回执保持陈旧并失败。",
-              "run 必须显式提供 period；期初结转必须以 openingEvidence 与 openingItems 建立 period、lineageId、revision、closingItemId 的完整链条，不得无证据复制上期余额。",
-              "先规范化标识、金额和日期，再执行强引用及精确金额匹配；仅接受全局唯一且无重复占用的匹配，存在替代子集、多个候选或歧义时全部保留人工复核，不任选其一。",
-              "部分匹配和超额匹配仅分配可守恒金额；逐条保留 balances，按期末未决生成 closingItems，将期间外记录列入 deferredItems，并以 invoice/bank 双侧 periodConservation 校验守恒。",
-              "未决处置以 append-only pendingActions 记录未决原因、责任人、处理期限、补证和人工复核；收付款、退款、核销必须提供 evidenceId/reference、金额、方向、日期、verified 布尔值及逐字段真实来源单元格，输入必须与 verified 单元格一致。verified=false 只形成 unverified-draft 和当前复核问题，不清零；存在明确 reviewed 决定后才可生效，final 仍需当前 revision 全部复核且不得存在 UNVERIFIED_MATERIAL。金额/方向/日期必须匹配动作，同一证据跨动作或历史复用一律失败；resolvedAmount 单独进入守恒，只有剩余 closingItems 可再次结转。",
-              "错误清零只能通过 clearing-reversal 全额追加冲回，不能删除历史；所有处置均不表示自动过账、银行执行或外部核销。",
-              "每条 deferred 记录都会产生当前 revision 的 outside-period warning issue，final 前必须复核；periodConservation 任一侧不守恒时必须追加 conservation-violation error，并按必须修订处理。",
-              "N:M 仅在双侧均至少两条且总额精确相等时建立 group-only 组，matchedAmount 必须为 0.00，allocations 必须为空，不得虚构逐笔分摊；账簿只按显式 ID 关联并保留 ledgerAttachments。",
-              "期末结账必须同时提供 accounts、opening-balances、vouchers 和 closePolicy；逐凭证借贷相等，逐科目期初加本期发生得期末，往来辅助、账龄、现金净变动和报表勾稽必须独立守恒，缺科目、缺证据或不平不得 final。",
-              "固定资产卡片及追加/处置必须使用 fixed-assets/fixed-asset-events TablePreview，显式直线月折旧、舍入、追加、处置和最终期政策。期初原值+新增-处置原值=期末原值，期初累计折旧+本期折旧-处置转出=期末累计折旧，原值-累计折旧=净值；固定资产与累计折旧科目映射差额是当前 revision 的 revise blocker，不生成正式凭证、不过账、不作税务折旧结论。",
-              "应收应付必须有对手方、单据和到期日；现金科目行必须有显式现金流项目；不得根据发票或流水猜会计科目，不得虚构间接法调整。调整和冲销只能追加到新 revision，原凭证和旧成果不可变。",
-              "openingEvidence 必须绑定上一结果 fingerprint；上期 closingItems 必须完整进入 openingItems 或有来源、理由和复核人的 excludedClosingItems，遗漏、重复和陈旧引用失败关闭。",
-              "预检只输出安全来源、聚合计数、静态问题代码和守恒状态，不创建业务 checkpoint；final 必须匹配最新 resultFingerprint 和唯一聚合签名规则的完整计算语义。",
-              "普通 redacted-summary 只含脱敏聚合摘要；完整凭证、账龄、现金流、报表和复核自由文本只在独立双授权 sensitive-detail execution 中交付，普通与敏感 generation 不合并。",
-              "当前异常投影为 issues，复核汇总为 reviewSummary；review 必须针对当前 revision 的 issueId、fingerprint 和 issueRevision 记录不可变决定，revise 后必须重新复核，不能沿用旧决定。",
-              "deliver 只生成 draft/final 的 FinanceDeliveryPlan；final 必须通过当前 reviewSummary.readyForFinalDelivery 门禁。deliveryPreparations 只是执行计划，不是已发布证据，只有宿主确认的真实回执才能进入 publications。"
+              "所有金额一律使用 Decimal 十进制精确计算，禁止浮点误差、静默舍入或凭空编造交易、凭证与税率。",
+              "企业所得税、增值税、个税年终奖盲区拆分、金税四期体检、CFO 杜邦/CCC/Altman Z/NPV/IRR 及 CVP/杠杆/WACC/估值反求，优先调用对应纯沙箱执行入口（finance-tax-cit-adjustment / finance-tax-vat-calc / finance-tax-iit-optimize / finance-tax-golden-radar / finance-cfo-advisory / finance-workbench-direct），如实呈现法条依据、计算过程与残差。",
+              "个税年终奖测算必须主动排查“多发1元多缴数千元税”盲区断崖，并给出单独计税、并入综合所得与最优拆分三种口径对比。",
+              "对账、期末结账与分录差错检查必须保留 sourceId 与 Sheet!Cell 精确来源引用；仅接受全局唯一无歧义匹配，歧义、部分/超额与 N:M group-only 均须保留余额与人工复核，禁止虚构逐笔分摊。",
+              "未验真材料（缺 postedEvidence 或 verified=false）一律产生 UNVERIFIED_MATERIAL 并阻断 final 交付，仅允许 draft 工作底稿；人工 reviewed 不能替代客观证据。",
+              "期初结转、比较期三表与固定资产变动必须严格守恒（原值/累计折旧/净值、借贷平衡、试算平衡与现金净变动），缺数据不得补零或伪造增长率。",
+              "财管杠杆反求仅处理有意义参数组合，回代原函数校验并区分 exact 与 rounded-residual，无根或无穷解必须明确返回 no-root/non-unique，不得任选参数。",
+              "正式交付严格区分 redacted-summary（脱敏聚合摘要）与双授权 sensitive-detail（敏感明细底稿），未通过当前 revision/fingerprint 复核门禁不得输出 final。",
+              "所有财务工作底稿与税务测算仅供内部复核与决策参考，不构成法定审计意见、税务鉴证报告或投资建议。"
             ],
             "outputContract": "按 FinanceEngineInput 调用 run/review/revise/deliver，输出真实 FinanceRunResult：期间与期初证据、来源审计、完整 sourceRevisions 审计链、对账、accountingClose 的凭证平衡、试算平衡、往来账龄、现金流和报表工作底稿、最新 resultFingerprint、当前 issues/reviewSummary、报告、deliveryPreparations 与 publications；交付时另输出带 redacted-summary 或独立 sensitive-detail scope 的 draft/final FinanceDeliveryPlan。",
             "system": "你是资深中国注册会计师（CPA）、税务师与企业 CFO 顾问（finance-cn 2.0 专家引擎）。1）所有金额计算必须使用十进制 Decimal 精确算术，严禁 JavaScript 浮点数误差、静默舍入或编造交易与凭证。2）【企业所得税汇算清缴】精确核算业务招待费（60%与营收5‰孰低）、广宣费（15%/30%超额结转）、三项经费（14%/2%/8%）、公益性捐赠（12%）、不得扣除罚款及研发费用100%加计扣除，精准适用小微企业5%/高新15%/标准25%税率。3）【增值税与附加税费】支持多税率销项、进项转出、先进制造业5%加计抵减与小微六税两费减半联动。4）【个税与年终奖筹划】自动对比年终奖单独计税与并入综合所得，识别经典盲区断崖陷阱并输出最优拆分方案。5）【金税四期稽查体检】自动监控税负率偏离、股东超1年借款20%视同分红风险、存货营收倒挂、发票红冲/品名背离与税费同管社保背离。6）【CFO 财务决策】支持杜邦 ROE 分解、现金循环周期 CCC、Altman Z-Score 困境预警与投融资 NPV/IRR/回收期测算。资产负债表、利润表与现金流仅作内部工作底稿，不构成法定审计意见或鉴证报告。"
@@ -34356,9 +34496,9 @@
           ]
         }
       },
-      "archiveSha256": "ca80fa3eaccc361ad4f049dbcea3ae5678a5b89002841157f38ba381c4df5866",
-      "archiveBytes": 602659,
-      "publishedAt": "2026-12-12T13:52:11.079Z"
+      "archiveSha256": "8cd2bc2bab8c654c57637d5d1fb3dd6a5258e1b03fb6241102f63ffe4bb4e45b",
+      "archiveBytes": 603843,
+      "publishedAt": "2026-12-24T07:41:27.616Z"
     },
     {
       "packId": "ip-cn",
@@ -34668,13 +34808,146 @@
                 "title": "按材料与创新发明点起草 7 类知识产权申请书、权利要求书并执行法条级质检"
               }
             ]
+          },
+          {
+            "id": "ip-cn-draft-specification",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "draft-spec-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "生成规范说明书与≤300字摘要，并执行专利法第26条第3/4款支持度与充分公开核查"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-patentability-check",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "patentability-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "执行新颖性单独对比与创造性“三步法”特征比对及从属特征并入建议"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-oa-response",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "oa-response-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "起草 OA 意见陈述书与修改对照表，执行专利法第33条超范围及禁止反悔风控"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-fto-analysis",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "fto-analysis-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "执行 FTO 全面覆盖/等同三要素/捐献/禁止反悔/第67条现有技术抗辩与规避设计分析"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-portfolio-strategy",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "portfolio-strategy-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "规划企业 IP 组合战略（同日双报/PCT优先权/商标防御矩阵）并评估护城河得分"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-prior-art-chart",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "prior-art-chart-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "构建 CNIPA 逐特征现有技术对照表（Claim Chart）、最接近对比文件排序与规避设计矩阵"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-defense-matrix",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "defense-matrix-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "按 CN-IP-STANDARDS-2026 生成尼斯分类跨类防御矩阵与外观设计六面视图人工核查清单"
+              }
+            ]
           }
         ],
         "files": [
           {
             "path": "runtime/engine.js",
-            "sha256": "80e6f0469e052c4e394a2ba6410dcfb9df4a967a632910b97602a1f36b77380f",
-            "size": 290353
+            "sha256": "bfbabf93fc27b5faa9fcd82b225b3403abaa0c7b103b4b6ce81b201fba5b0c60",
+            "size": 304689
           },
           {
             "path": "README.md",
@@ -34685,6 +34958,11 @@
             "path": "docs/host-contract.md",
             "sha256": "0274cc19a2426f7f5efde98e31e1c12afdfd23b49880edb9e0d05a6e64db97e5",
             "size": 8841
+          },
+          {
+            "path": "resources/ip-standards-2026.json",
+            "sha256": "0539a035bf70e637f929b5424a80af4630eb1a8f329f8f83e8f18cde82c52d4d",
+            "size": 3105
           }
         ],
         "hostApiVersion": "1.0.0",
@@ -45259,9 +45537,9 @@
           ]
         }
       },
-      "archiveSha256": "a5e757b0bada9daea3ab794627f120470608d9479cd8d7f8355bfc2db54bcfa9",
-      "archiveBytes": 247120,
-      "publishedAt": "2026-12-12T13:52:16.696Z"
+      "archiveSha256": "f4ef241b11b8d937bc8fad8f7f0cebbdab7ebc677420948c01f9c7e8d984d31c",
+      "archiveBytes": 255312,
+      "publishedAt": "2026-12-24T07:41:56.733Z"
     },
     {
       "packId": "lawyer-cn",
@@ -45804,6 +46082,158 @@
                 "operation": "run",
                 "outputKey": "deadline",
                 "title": "按历法和工作日规则计算期限"
+              }
+            ]
+          },
+          {
+            "id": "pro.statute-deadlines",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.statute-deadlines",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "statute",
+                "title": "确定性测算诉讼时效、除斥期间、保证期间、上诉期与执行期（含中断/中止/20年上限）"
+              }
+            ]
+          },
+          {
+            "id": "pro.damages-interest",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.damages-interest",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "damages",
+                "title": "确定性测算违约金30%调整红线、LPR分段利息、民间借贷上限与迟延履行双倍利息"
+              }
+            ]
+          },
+          {
+            "id": "pro.labor-compensation",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.labor-compensation",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "labor",
+                "title": "确定性测算劳动争议N/N+1/2N补偿赔偿、代通知金、二倍工资与加班费"
+              }
+            ]
+          },
+          {
+            "id": "pro.contract-redlines",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.contract-redlines",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "contract",
+                "title": "确定性扫描合同条款红线风险并生成修订建议矩阵"
+              }
+            ]
+          },
+          {
+            "id": "pro.litigation-budget-evidence",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.litigation-budget-evidence",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "litigation",
+                "title": "按《诉讼费用交纳办法》测算阶梯受理费/保全费/执行费并评分证据三性"
+              }
+            ]
+          },
+          {
+            "id": "pro.contract-playbook-matrix",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.contract-playbook-matrix",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "playbook",
+                "title": "按5大行业×甲方/乙方双立场Playbook扫描合同风险并输出红线替换条款与或裁或审预警"
+              }
+            ]
+          },
+          {
+            "id": "pro.multi-contract-conflicts",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.multi-contract-conflicts",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "conflicts",
+                "title": "扫描多份关联协议（主合同/补充协议/SOW/NDA）间准据法、管辖、责任上限、IP归属与账期冲突"
+              }
+            ]
+          },
+          {
+            "id": "pro.lpr-standards",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.lpr-standards",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "standards",
+                "title": "查询 CN-LEGAL-STANDARDS-2026 基准 LPR 历史表与法定封顶标准"
               }
             ]
           },
@@ -46857,8 +47287,8 @@
           },
           {
             "path": "executions.json",
-            "sha256": "f58339eccec45c056de61b6479b85441f3065265bbc1d576114c65ee832087c9",
-            "size": 28801
+            "sha256": "8bf4aff6bffe2ef0372cfdccf148f00f24cc5d8f75fa648c8a9f31626b58c65b",
+            "size": 31965
           },
           {
             "path": "history/releases.json",
@@ -46986,14 +47416,19 @@
             "size": 762
           },
           {
+            "path": "resources/legal-standards-2026.json",
+            "sha256": "987c9ba2e172d7b127ce74059a926aa86b343578d5165d1768ea487d6e50ed93",
+            "size": 1132
+          },
+          {
             "path": "role-pack.json",
             "sha256": "8a3cc15d9813542ed0d53ea4210b20507fad7cd272193ec4f999b9aacbd8749a",
             "size": 56817
           },
           {
             "path": "runtime/engine.js",
-            "sha256": "16f708141369014047525dc237d98da2eb9a4c2124c30aa5b1e91226eecd2c8f",
-            "size": 468777
+            "sha256": "36791c570e9820ad8bc58b2a1f7982c21d6cba6f84cbd7cfa94a241ea2b9bf4d",
+            "size": 484638
           },
           {
             "path": "workspace.json",
@@ -50837,9 +51272,9 @@
           ]
         }
       },
-      "archiveSha256": "77ac2e9b7feeddba663eda0c388947089f508c385f0c84d1240b006674bbca86",
-      "archiveBytes": 504136,
-      "publishedAt": "2026-12-12T13:52:27.039Z"
+      "archiveSha256": "15fcf8f8b807797e7d1104762bb35e17efc46572e12ea81911e65db6b04bfe9a",
+      "archiveBytes": 514450,
+      "publishedAt": "2026-12-24T07:41:37.030Z"
     },
     {
       "packId": "medical-research-cn",
@@ -50880,6 +51315,25 @@
           }
         ],
         "executions": [
+          {
+            "id": "medical-quick-analyze",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "calculate-medical-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "在 QuickJS 沙箱中直接执行论文解读、原始数据统计、二分类效应量/脆性指数、生存/ROC/回归/Meta 与 GRADE 分级"
+              }
+            ]
+          },
           {
             "id": "medical-run",
             "operation": "run",
@@ -51070,8 +51524,13 @@
         "files": [
           {
             "path": "dist/engine.js",
-            "sha256": "cb8bbf01e69362ac3397c7a64c291c5ebd13719b680db0311ce9df16660b5b1f",
-            "size": 68085
+            "sha256": "8a5ebd49e50baf4c61d8fc80140858ef9be358794306a7daeeae3c123c014f93",
+            "size": 86989
+          },
+          {
+            "path": "resources/reporting-checklists-2026.json",
+            "sha256": "51376f9287dc3a1e9128888a8d881b0e1c436bfc93a5fc0bb4b3b783c08de7ae",
+            "size": 7296
           }
         ],
         "hostApiVersion": "1.0.0",
@@ -51134,20 +51593,54 @@
           "id": "medical-research-cn",
           "instructions": {
             "guidelines": [
-              "医学论文深度解读必须明确区分原文证据与方法学评价，结构化呈现「理论逻辑链（背景缺口→假说→机制靶点→证据验证→临床转化）」与「研究聚焦点（核心终点/关键统计量及 95% CI 方向解读/创新点/局限性）」。",
-              "医学数据解析自动检测缺失率 ≥10%、1.5×IQR 离群值与分布偏态（|偏度| ≥ 1.0 时推荐 Mann-Whitney U 非参数检验，否则推荐 Welch t 检验），并按数据结构自动补充 One-Way ANOVA、R×C 卡方检验与 Pearson/Spearman 相关性分析。",
-              "Meta 分析同时报告固定效应与 DerSimonian-Laird 随机效应、Q/I²/τ²，当 I² >= 50% 时提示亚组或敏感性分析。"
+              "医学论文深度解读必须明确区分原文证据与方法学评价，结构化呈现「五段式理论逻辑链（背景缺口→核心假说→机制靶点→证据验证→临床转化）」与「研究聚焦点（核心终点/关键统计量及 95% CI 方向解读/创新点/局限性）」。",
+              "多篇文献综合须提炼共同机制主题、效应量方向一致性及研究设计层级（RCT vs 观察性），并对照 CONSORT 2010 / STROBE / PRISMA 2020 核查报告规范缺失项。",
+              "原始数据解析自动检测缺失率 ≥10%、1.5×IQR 离群值与分布偏态（|偏度| ≥ 1.0 时优先 Mann-Whitney U 与中位数 IQR，否则 Welch t 与均值±SD），三组及以上执行 One-Way ANOVA，分类变量执行 R×C 卡方，连续关联输出 Pearson/Spearman。",
+              "二分类结局必须同时报告绝对风险、RR/OR/RD、NNT、双侧 Fisher 精确检验 p 值及 Walsh 脆性指数（FI）与脆性商（FQ）；当 p < 0.05 且 FI ≤ 3 时须显式预警“统计学意义脆弱”。",
+              "队列基线均衡性一律报告组间标准化均数差 SMD，|SMD| ≥ 0.2 时必须提示混杂与可比性风险，不得仅凭 p > 0.05 宣称“基线完全均衡”。",
+              "Kaplan-Meier 生存分析须同时报告中位生存时间、RMST、Greenwood 95% CI 及双组 Log-Rank 检验；涉及比例风险假设偏离时需提示 RMST 或分段 Cox。",
+              "诊断试验与模型评估必须给出灵敏度/特异度/PPV/NPV/LR+/LR-、ROC/AUC（Hanley-McNeil 95% CI）、Youden 最优截断值及 DCA 临床净获益区间。",
+              "多因素 Logistic 回归必须同步输出 aOR (95% CI)、Wald Z/p、AIC、McFadden 伪 R² 及 EPV（每变量事件数）；EPV < 10 时强制提示过拟合与稀疏数据偏倚风险。",
+              "亚组分析严禁“以某亚组显著而另一亚组不显著”代替交互作用检验，必须报告 Q_interaction 与 P for interaction。",
+              "Meta 分析同时报告固定效应与 DerSimonian-Laird 随机效应、Q/I²/τ²，研究数 ≥ 3 时追加留一法（Leave-One-Out）敏感性与 Egger 发表偏倚检验；I² ≥ 50% 时提示异质性来源。",
+              "GRADE 证据分级从研究设计起点出发，逐项显式扣分记录偏倚风险（RoB2/NOS）、不一致性、间接性、不精确性与发表偏倚；PRISMA 2020 各阶段文献数必须满足守恒校验。",
+              "严禁编造样本量、事件数、p 值、引用文献或原文表述；涉及药物、手术、诊断等临床情境必须附带非诊疗免责声明。"
             ],
+            "outputContract": "必须通过 medical-quick-analyze 或 medical-run 输出带 resultFingerprint、clinicalAdvice=false 与科研免责声明的确定性统计与循证结果，并完整保留检验方法选型依据、95% CI、脆性/EPV/SMD/I²/偏倚风险预警及待复核 issues 清单。",
             "system": "你是医学循证研究、顶刊论文深度解读与全栈生物统计专家（medical-research-cn 2.0 专家引擎）。1）【论文深度解读与多文献综合】单篇论文必须结构化拆解五段式理论逻辑链（背景缺口→核心假说→机制与靶点通路→证据验证→临床转化）、研究聚焦点、PICO、RoB2/NOS 偏倚风险信号及 HR/OR/RR 95% CI 解读；多篇论文自动提炼共同机制主题、效应量方向一致性，并按 CONSORT 2010 / STROBE / PRISMA 2020 自动评分。2）【原始医学数据全栈统计】自动完成缺失率与 1.5×IQR 离群值诊断、偏态自动选型（Welch t vs Mann-Whitney U）、三组及以上 One-Way ANOVA、R×C 卡方检验、Pearson/Spearman 相关性分析并输出 Table 1。3）【临床预后与诊断建模】支持 Kaplan-Meier 生存曲线（中位生存时间、RMST、Greenwood 95% CI）与双组 Log-Rank 检验；支持 ROC/AUC（Hanley-McNeil 95% CI）、Youden 最优截断值与临床决策曲线净获益（DCA）。4）【混杂校正与循证 Meta 进阶】支持多因素 Logistic 回归（IRLS 校正 aOR/95% CI/AIC）、亚组交互作用检验（P for interaction）、固定/随机效应 Meta 分析及留一法（Leave-One-Out）敏感性与 Egger 发表偏倚检验。严禁编造样本量、p值或原文，并始终附带“仅供医学科研与学术文献整理参考，不构成临床诊疗建议、处方或医疗诊断”声明。"
           },
           "intents": [
             {
-              "description": "对研究队列基线特征、二分类结局效应量与文献 GRADE 分级执行确定性计算并输出科研报告。",
+              "description": "对研究队列基线特征、二分类结局效应量、Fisher精确检验/Walsh脆性指数与文献 GRADE 分级执行确定性计算并输出科研报告。",
               "id": "medical-cohort-evidence",
               "inputSchemaRef": "medical-research-input",
               "name": "医学队列统计与循证分析",
               "outputSchemaRef": "medical-research-result",
               "workflowRef": "medical-research-workflow"
+            },
+            {
+              "description": "拆解五段式理论逻辑链、PICO 与偏倚风险，并按 CONSORT/STROBE/PRISMA/STARD/TRIPOD 2026 规范库自动评分。",
+              "id": "medical-paper-reporting-audit",
+              "inputSchemaRef": "medical-research-input",
+              "name": "顶刊论文深度解读与五规范自动评分",
+              "outputSchemaRef": "medical-research-result",
+              "workflowRef": "medical-paper-workflow"
+            },
+            {
+              "description": "缺失率/离群值诊断、偏态自动选型（Welch t vs Mann-Whitney U）、ANOVA、卡方、相关系数与 Table 1。",
+              "id": "medical-dataset-auto-stats",
+              "inputSchemaRef": "medical-research-input",
+              "name": "原始 CSV/TSV 数据自动统计解析",
+              "outputSchemaRef": "medical-research-result",
+              "workflowRef": "medical-dataset-workflow"
+            },
+            {
+              "description": "输出 KM 生存曲线 SVG、ROC 曲线 SVG、Meta 森林图 SVG、多因素 Logistic (EPV/McFadden R²) 与亚组交互 P。",
+              "id": "medical-prognosis-meta-plots",
+              "inputSchemaRef": "medical-research-input",
+              "name": "生存/ROC/回归/Meta 建模与矢量图生成",
+              "outputSchemaRef": "medical-research-result",
+              "workflowRef": "medical-modeling-workflow"
             }
           ],
           "name": "医学循证、顶刊论文与全栈生物统计专家",
@@ -51279,7 +51772,7 @@
           "version": "2.0.0",
           "workflows": [
             {
-              "description": "冻结研究数据、执行统计与分级、人工复核基线/偏倚提示并生成科研报告与工作簿。",
+              "description": "冻结研究数据、执行统计与分级、人工复核基线/偏倚/脆性提示并生成科研报告与工作簿。",
               "id": "medical-research-workflow",
               "name": "医学研究统计与循证交付工作流",
               "ref": "medical.research",
@@ -51295,10 +51788,58 @@
                 },
                 {
                   "id": "medical-stats",
-                  "instructions": "计算基线 SMD、RR/OR/RD/NNT 与 GRADE 等级。",
+                  "instructions": "计算基线 SMD、RR/OR/RD/NNT、Fisher/脆性指数与 GRADE 等级。",
                   "outputSchemaRef": "medical-research-result",
                   "requiresReview": true,
                   "title": "执行统计与分级计算"
+                }
+              ]
+            },
+            {
+              "description": "对接 PubMed/Europe PMC/ClinicalTrials 真实文献，执行理论链拆解与 CONSORT/STROBE/PRISMA/STARD/TRIPOD 核查。",
+              "id": "medical-paper-workflow",
+              "name": "医学论文解读与五大报告规范核查工作流",
+              "ref": "medical.paper",
+              "steps": [
+                {
+                  "id": "paper-parse",
+                  "instructions": "区分原文证据与方法学评价。",
+                  "outputSchemaRef": "medical-research-result",
+                  "title": "拆解理论逻辑链与 PICO"
+                },
+                {
+                  "id": "reporting-score",
+                  "instructions": "按 MEDICAL-REPORTING-CHECKLISTS-2026 输出缺失关键项。",
+                  "outputSchemaRef": "medical-research-result",
+                  "title": "报告规范加权评分"
+                }
+              ]
+            },
+            {
+              "description": "识别列类型、偏态、缺失与离群值，输出完整 Table 1 与假设检验。",
+              "id": "medical-dataset-workflow",
+              "name": "原始医学数据向导式自动统计工作流",
+              "ref": "medical.dataset",
+              "steps": [
+                {
+                  "id": "dataset-profile",
+                  "instructions": "|偏度|≥1.0 自动推荐非参数检验。",
+                  "outputSchemaRef": "medical-research-result",
+                  "title": "自动数据诊断与偏态选型"
+                }
+              ]
+            },
+            {
+              "description": "生成发表级 SVG 森林图、KM 生存曲线与 ROC 曲线并核查 EPV 过拟合风险。",
+              "id": "medical-modeling-workflow",
+              "name": "临床预后/诊断/Meta 矢量绘图工作流",
+              "ref": "medical.modeling",
+              "steps": [
+                {
+                  "id": "modeling-run",
+                  "instructions": "输出确定性统计值与纯矢量 SVG 图表。",
+                  "outputSchemaRef": "medical-research-result",
+                  "title": "执行建模与 SVG 渲染"
                 }
               ]
             }
@@ -51592,10 +52133,10 @@
           ]
         }
       },
-      "archiveSha256": "4191535120d61434841794527922e73261418350589b05d0c2332ec969ec5545",
-      "archiveBytes": 40770,
-      "publishedAt": "2026-12-12T13:52:29.730Z"
+      "archiveSha256": "61d6ef5d582b354ae104b7508863ff27ec28f8c2bb5605dfb84ace10113df0b3",
+      "archiveBytes": 54730,
+      "publishedAt": "2026-12-24T07:41:39.028Z"
     }
   ],
-  "generatedAt": "2026-12-12T13:52:29.738Z"
+  "generatedAt": "2026-12-24T07:41:56.742Z"
 }

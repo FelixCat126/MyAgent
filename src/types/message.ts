@@ -33,7 +33,16 @@ export interface Message {
     runtimeTaskId?: string;
     elapsedMs?: number;
     privacyProtectedCount?: number;
-    professionalPack?: { packId: string; taskId: string; status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted'; currentStep?: string };
+    professionalPack?: {
+      packId: string;
+      packName?: string;
+      executionId?: string;
+      deterministic?: boolean;
+      fingerprint?: string;
+      taskId: string;
+      status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+      currentStep?: string;
+    };
     legalIntake?: import('../features/legalIntake/types').LegalIntakeMessageMeta;
     promptTemplate?: {
       templateId: string;

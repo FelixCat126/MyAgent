@@ -105,4 +105,67 @@ export const IP_CN_EXECUTIONS: PackExecutionDeclaration[] = [
       },
     ],
   },
+  {
+    id: 'ip-cn-draft-specification', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'draft-spec-engine', title: '生成规范说明书与≤300字摘要，并执行专利法第26条第3/4款支持度与充分公开核查', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-patentability-check', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'patentability-engine', title: '执行新颖性单独对比与创造性“三步法”特征比对及从属特征并入建议', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-oa-response', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'oa-response-engine', title: '起草 OA 意见陈述书与修改对照表，执行专利法第33条超范围及禁止反悔风控', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-fto-analysis', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'fto-analysis-engine', title: '执行 FTO 全面覆盖/等同三要素/捐献/禁止反悔/第67条现有技术抗辩与规避设计分析', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-portfolio-strategy', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'portfolio-strategy-engine', title: '规划企业 IP 组合战略（同日双报/PCT优先权/商标防御矩阵）并评估护城河得分', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-prior-art-chart', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'prior-art-chart-engine', title: '构建 CNIPA 逐特征现有技术对照表（Claim Chart）、最接近对比文件排序与规避设计矩阵', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-defense-matrix', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'defense-matrix-engine', title: '按 CN-IP-STANDARDS-2026 生成尼斯分类跨类防御矩阵与外观设计六面视图人工核查清单', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
 ];

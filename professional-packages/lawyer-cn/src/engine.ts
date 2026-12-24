@@ -1,6 +1,13 @@
 import rolePackJson from '../role-pack.json';
 import { analysisToMarkdown, buildCaseAnalysis } from './legalPro/analysis';
 import { calculateLoss, computeDeadline, lossToMarkdown, selectLossScenario } from './legalPro/calculation';
+import {
+  analyzeMultiContractConflicts,
+  evaluateDualStancePlaybook,
+  lookupLegalStandards,
+  type ContractDocSnapshot,
+  type DualStancePlaybookInput,
+} from './contractPlaybookAndConflicts';
 import { createLegalWorkPackage } from './legalPro/drafting';
 import { assessContractPlaybook, verifyAuthorityText } from './legalPro/research';
 import type { AuthoritySourceSnapshot } from './legalPro/research';
@@ -588,6 +595,12 @@ function dispatch(rawInput: EngineRecord, rawCheckpoint?: EngineRecord): PackEng
       return { output: reviewContractRedlines(required(input.contract ?? input, 'contract') as ContractRiskReviewInput) };
     case 'pro.litigation-budget-evidence':
       return { output: evaluateLitigationBudgetAndEvidence(required(input.litigation ?? input, 'litigation') as LitigationBudgetAndEvidenceInput) };
+    case 'pro.contract-playbook-matrix':
+      return { output: evaluateDualStancePlaybook(required(input.playbook ?? input, 'playbook') as DualStancePlaybookInput) };
+    case 'pro.multi-contract-conflicts':
+      return { output: analyzeMultiContractConflicts(required(input.contracts ?? input, 'contracts') as ContractDocSnapshot[]) };
+    case 'pro.lpr-standards':
+      return { output: lookupLegalStandards() };
     case 'pleading.fill':
       return fillPleading(input, rawCheckpoint, pleadingDeps);
     case 'pleading.record-publication':

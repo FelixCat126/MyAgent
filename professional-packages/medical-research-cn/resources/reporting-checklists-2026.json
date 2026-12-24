@@ -1,0 +1,62 @@
+{
+  "ruleSetId": "MEDICAL-REPORTING-CHECKLISTS-2026",
+  "policyVersion": "2026.1",
+  "guidelines": {
+    "CONSORT": {
+      "label": "CONSORT 2010（随机对照试验 RCT）",
+      "items": [
+        { "id": "C1", "section": "标题/摘要", "label": "标题明确标注随机试验（randomized/随机）", "weight": 2, "keywords": ["randomiz", "randomis", "随机", "rct"] },
+        { "id": "C2", "section": "方法", "label": "说明随机序列产生与分配隐藏（allocation concealment）", "weight": 3, "keywords": ["allocation conceal", "分配隐藏", "随机序列", "sealed envelope", "随机化"] },
+        { "id": "C3", "section": "方法", "label": "说明盲法设计（受试者/研究者/结局评估者）", "weight": 2, "keywords": ["blind", "double-blind", "盲法", "双盲", "单盲", "open-label", "开放标签"] },
+        { "id": "C4", "section": "方法", "label": "给出样本量计算依据（α/检验效能 Power/预期效应）", "weight": 3, "keywords": ["sample size", "power", "样本量", "检验效能", "把握度"] },
+        { "id": "C5", "section": "结果", "label": "包含受试者流程图/失访与退出计数", "weight": 2, "keywords": ["flow", "lost to follow", "dropout", "失访", "脱落", "流程图", "consort"] },
+        { "id": "C6", "section": "结果", "label": "报告主要结局绝对效应与精确 95% CI", "weight": 3, "keywords": ["95% ci", "95%ci", "置信区间", "primary endpoint", "主要终点", "主要结局"] },
+        { "id": "C7", "section": "结果", "label": "报告不良事件/安全性（harms/adverse events）", "weight": 2, "keywords": ["adverse event", "safety", "harms", "不良事件", "不良反应", "安全性"] },
+        { "id": "C8", "section": "其他", "label": "声明临床试验注册号（NCT/ChiCTR）与资金利益冲突", "weight": 2, "keywords": ["nct", "chictr", "registration", "注册号", "funding", "利益冲突", "资助"] }
+      ]
+    },
+    "STROBE": {
+      "label": "STROBE（观察性研究：队列/病例对照/横断面）",
+      "items": [
+        { "id": "S1", "section": "标题/摘要", "label": "明确写明研究设计类型（队列/病例对照/横断面）", "weight": 2, "keywords": ["cohort", "case-control", "cross-sectional", "队列", "病例对照", "横断面"] },
+        { "id": "S2", "section": "方法", "label": "清晰界定纳入/排除标准与随访窗口", "weight": 2, "keywords": ["inclusion", "exclusion", "eligib", "纳入", "排除", "随访"] },
+        { "id": "S3", "section": "方法", "label": "明确混杂因素定义与多因素校正策略", "weight": 3, "keywords": ["confound", "adjust", "multivari", "propensity", "混杂", "校正", "多因素", "倾向评分"] },
+        { "id": "S4", "section": "方法", "label": "说明缺失数据处理方式（多重插补/完全病例分析）", "weight": 2, "keywords": ["missing", "imput", "缺失", "插补"] },
+        { "id": "S5", "section": "结果", "label": "报告未校正与校正后效应量及 95% CI", "weight": 3, "keywords": ["adjusted", "aor", "ahr", "95% ci", "95%ci", "校正后", "置信区间"] },
+        { "id": "S6", "section": "结果", "label": "报告敏感性分析或亚组分析", "weight": 2, "keywords": ["sensitivity", "subgroup", "敏感性", "亚组"] },
+        { "id": "S7", "section": "讨论", "label": "明确讨论残余混杂与偏倚局限性", "weight": 2, "keywords": ["limitation", "bias", "residual", "局限性", "偏倚", "残余混杂"] }
+      ]
+    },
+    "PRISMA": {
+      "label": "PRISMA 2020（系统综述与 Meta 分析）",
+      "items": [
+        { "id": "P1", "section": "方法", "label": "说明至少 2 个数据库检索来源与检索时间范围", "weight": 2, "keywords": ["pubmed", "embase", "cochrane", "web of science", "检索"] },
+        { "id": "P2", "section": "方法", "label": "说明偏倚风险评估工具（RoB2/NOS/QUADAS-2）", "weight": 3, "keywords": ["rob2", "rob 2", "nos", "newcastle", "quadas", "偏倚风险"] },
+        { "id": "P3", "section": "方法", "label": "明确效应量合并模型（固定/随机效应）与异质性指标 I²/Q", "weight": 3, "keywords": ["i2", "i²", "random-effect", "随机效应", "固定效应", "heterogeneit", "异质性"] },
+        { "id": "P4", "section": "结果", "label": "报告 PRISMA 文献筛选流程计数（识别/去重/初筛/全文/纳入）", "weight": 3, "keywords": ["prisma", "screened", "excluded", "included", "去重", "初筛", "纳入"] },
+        { "id": "P5", "section": "结果", "label": "开展发表偏倚评估（漏斗图/Egger）与敏感性分析", "weight": 2, "keywords": ["egger", "funnel", "publication bias", "leave-one-out", "发表偏倚", "漏斗图", "留一法"] },
+        { "id": "P6", "section": "结果", "label": "使用 GRADE 进行证据确定性分级", "weight": 2, "keywords": ["grade", "certainty", "证据质量", "证据分级"] }
+      ]
+    },
+    "STARD": {
+      "label": "STARD 2015（诊断准确性研究）",
+      "items": [
+        { "id": "D1", "section": "方法", "label": "清晰说明待测指标（index test）与金标准（reference standard）", "weight": 3, "keywords": ["reference standard", "gold standard", "index test", "金标准", "参考标准", "待测"] },
+        { "id": "D2", "section": "方法", "label": "说明金标准判读是否对待测指标结果设盲", "weight": 2, "keywords": ["blind", "mask", "设盲", "盲法"] },
+        { "id": "D3", "section": "结果", "label": "报告四格表交叉计数或完整 TP/FP/FN/TN", "weight": 2, "keywords": ["cross-tab", "true positive", "sensitivity", "specificity", "四格表", "灵敏度", "特异度"] },
+        { "id": "D4", "section": "结果", "label": "报告诊断指标精确 95% CI 或 ROC/AUC", "weight": 3, "keywords": ["auc", "roc", "95% ci", "95%ci", "置信区间"] },
+        { "id": "D5", "section": "方法", "label": "说明截断值（cutoff）为预设还是数据驱动最优", "weight": 2, "keywords": ["cutoff", "threshold", "youden", "截断值", "阈值"] }
+      ]
+    },
+    "TRIPOD": {
+      "label": "TRIPOD+AI（临床预测模型）",
+      "items": [
+        { "id": "T1", "section": "方法", "label": "说明建模与验证队列划分（内部/外部验证）", "weight": 3, "keywords": ["external validation", "internal validation", "bootstrap", "cross-validation", "外部验证", "内部验证", "交叉验证"] },
+        { "id": "T2", "section": "方法", "label": "说明样本量与 EPV（每变量事件数）考量", "weight": 2, "keywords": ["epv", "events per variable", "sample size", "样本量", "每变量事件数"] },
+        { "id": "T3", "section": "结果", "label": "同时报告区分度（AUC/C-index）与校准度（Calibration）", "weight": 3, "keywords": ["calibration", "brier", "c-index", "auc", "校准", "区分度"] },
+        { "id": "T4", "section": "结果", "label": "报告临床净获益（DCA 决策曲线）", "weight": 2, "keywords": ["dca", "decision curve", "net benefit", "决策曲线", "净获益"] },
+        { "id": "T5", "section": "方法", "label": "说明缺失值处理与变量筛选策略", "weight": 2, "keywords": ["lasso", "missing", "imput", "缺失", "变量筛选", "多因素"] }
+      ]
+    }
+  }
+}

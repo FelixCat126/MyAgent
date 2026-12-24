@@ -26,8 +26,10 @@ import {
   buildEvidenceTimeline,
   buildIpCnWorkbook,
   buildIpPortfolioStrategy,
+  buildIpDefenseMatrix,
   buildPatentClaimChart,
   buildPatentProcedure,
+  buildPriorArtFeatureChart,
   compareTrademarkSigns,
   evaluateFtoInfringement,
   fingerprintSourceInput,
@@ -47,6 +49,8 @@ import type { PatentabilityAnalysisInput } from './src/engine/patentabilityAnaly
 import type { OaResponseInput } from './src/engine/oaResponseDraft';
 import type { FtoInfringementInput } from './src/engine/ftoInfringement';
 import type { IpPortfolioStrategyInput } from './src/engine/ipPortfolioStrategy';
+import type { PriorArtChartInput } from './src/engine/priorArtChart';
+import type { DefenseMatrixInput } from './src/engine/designAndNiceDefense';
 import type {
   ClaimChartRow,
   ClaimComparisonMaterial,
@@ -936,6 +940,22 @@ export function run(input: IpCnEngineRequest | IpCnTrademarkPreflightRequest, ch
     return clone({
       output: strat,
       warnings: strat.moatScore < 60 ? ['IP_MOAT_SCORE_LOW'] : [],
+    });
+  }
+  if (raw.action === 'ip-cn-prior-art-chart') {
+    const chartInput = record(raw.chart ?? raw.input ?? raw, 'chart');
+    const chart = buildPriorArtFeatureChart(chartInput as unknown as PriorArtChartInput);
+    return clone({
+      output: chart,
+      warnings: chart.noveltyRisk === 'high' ? ['NOVELTY_HIGH_RISK'] : chart.combinationWarnings,
+    });
+  }
+  if (raw.action === 'ip-cn-defense-matrix') {
+    const defInput = record(raw.defense ?? raw.input ?? raw, 'defense');
+    const defense = buildIpDefenseMatrix(defInput as unknown as DefenseMatrixInput);
+    return clone({
+      output: defense,
+      warnings: defense.missingCoreClasses.length ? ['MISSING_CORE_TRADEMARK_CLASS'] : [],
     });
   }
   const request = raw as unknown as IpCnEngineRequest;

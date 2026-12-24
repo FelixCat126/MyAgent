@@ -19,3 +19,5 @@ export * from './patentabilityAnalysis';
 export * from './oaResponseDraft';
 export * from './ftoInfringement';
 export * from './ipPortfolioStrategy';
+export * from './priorArtChart';
+export * from './designAndNiceDefense';

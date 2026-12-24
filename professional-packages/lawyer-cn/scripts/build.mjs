@@ -55,6 +55,7 @@ const declaredFiles = [
   'resources/legal-forms/sale-contract/complaint-template.docx',
   'resources/legal-forms/sale-contract/complaint-template.json',
   'resources/legal-case-law/seed-v1.json',
+  'resources/legal-standards-2026.json',
 ].sort();
 const files = [];
 for (const relative of declaredFiles) {

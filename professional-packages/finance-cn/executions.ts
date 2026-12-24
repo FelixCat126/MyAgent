@@ -612,5 +612,125 @@ export const FINANCE_CN_EXECUTIONS: FinanceExecutionDeclaration[] = [
         outputKey: "recorded"
       }
     ]
+  },
+  {
+    id: "finance-tax-cit-adjustment",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "calculate-cit-direct",
+        title: "在 QuickJS 沙箱中执行企业所得税汇算清缴 Decimal 纳税调整与税率优惠测算",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-tax-vat-calc",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "calculate-vat-direct",
+        title: "在 QuickJS 沙箱中执行一般纳税人增值税、先进制造业5%加计抵减及附加税费计算",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-tax-iit-optimize",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "optimize-iit-direct",
+        title: "在 QuickJS 沙箱中对比个税年终奖单独/并入计税并检测盲区断崖与最优拆分方案",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-tax-golden-radar",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "scan-golden-tax-direct",
+        title: "在 QuickJS 沙箱中执行金税四期稽查指标风险体检与法规引用",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-cfo-advisory",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "analyze-cfo-direct",
+        title: "在 QuickJS 沙箱中执行杜邦 ROE、现金循环周期 CCC、Altman Z 与 NPV/IRR 测算",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-workbench-direct",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-workbench-direct",
+        title: "在 QuickJS 沙箱中直接运行 CVP/杠杆/资本成本/投资/估值正向计算与带残差反求",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "workbench"
+      }
+    ]
+  },
+  {
+    id: "finance-consolidation",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-consolidation-direct",
+        title: "在 QuickJS 沙箱中执行多主体集团合并与内部交易/未实现存货毛利/少数股东权益 Decimal 抵销",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-tax-filing-map",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-tax-filing-map-direct",
+        title: "按 CN-TAX-POLICY-2026 规则包将企业所得税/增值税测算映射至电子税务局标准栏次",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
   }
 ];

@@ -46,6 +46,8 @@ describe('finance-cn professional bundle manifest', () => {
       'finance-preflight-identify-sources', 'finance-preflight', 'finance-workbench-preflight', 'finance-run', 'finance-revise', 'finance-revise-sources', 'finance-review', 'finance-deliver', 'finance-deliver-sensitive',
       'finance-journal-audit', 'finance-journal-audit-deliver',
       'finance-tax-preflight', 'finance-tax-run', 'finance-tax-revise', 'finance-tax-review', 'finance-tax-deliver',
+      'finance-tax-cit-adjustment', 'finance-tax-vat-calc', 'finance-tax-iit-optimize', 'finance-tax-golden-radar', 'finance-cfo-advisory', 'finance-workbench-direct',
+      'finance-consolidation', 'finance-tax-filing-map',
     ]);
   });
 
@@ -236,12 +238,14 @@ describe('finance-cn professional bundle manifest', () => {
     expect(FINANCE_CN_PACK_MANIFEST.executions.map((execution) => execution.operation)).toEqual([
       'run', 'run', 'run', 'run', 'revise', 'revise', 'review', 'deliver', 'deliver', 'run', 'deliver',
       'run', 'run', 'revise', 'review', 'deliver',
+      'run', 'run', 'run', 'run', 'run', 'run',
+      'run', 'run',
     ]);
   });
 
   it('describes the actual built runtime bytes and SHA-256', async () => {
     expect(FINANCE_CN_PACK_MANIFEST.files.map((descriptor) => descriptor.path)).toEqual([
-      FINANCE_CN_PACK_MANIFEST.runtime.entry, 'rules/structural-close-policy.json',
+      FINANCE_CN_PACK_MANIFEST.runtime.entry, 'rules/structural-close-policy.json', 'rules/tax-policy-2026.json',
     ]);
     for (const descriptor of FINANCE_CN_PACK_MANIFEST.files) {
       const bytes = await fs.readFile(path.join(root, descriptor.path));

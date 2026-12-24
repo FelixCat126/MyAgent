@@ -1,0 +1,53 @@
+{
+  "ruleSetId": "CN-IP-STANDARDS-2026",
+  "policyVersion": "2026.1",
+  "jurisdiction": "CN",
+  "niceClassificationEdition": "12th-2026",
+  "cnipaGuidelineBaseline": "2023-amended-2026-ref",
+  "filingTypes": {
+    "invention": { "label": "发明专利", "claimsApplicable": true, "termYears": 20, "priorityMonths": 12, "substantiveExam": true },
+    "utility-model": { "label": "实用新型专利", "claimsApplicable": true, "termYears": 10, "priorityMonths": 12, "substantiveExam": false },
+    "design": { "label": "外观设计专利", "claimsApplicable": false, "termYears": 15, "priorityMonths": 6, "substantiveExam": false },
+    "plant-variety": { "label": "植物新品种权", "claimsApplicable": false, "termYears": 20, "priorityMonths": 12, "substantiveExam": true },
+    "ic-layout": { "label": "集成电路布图设计专有权", "claimsApplicable": false, "termYears": 10, "commercialUseWindowYears": 2, "substantiveExam": false },
+    "trademark": { "label": "商标注册", "claimsApplicable": false, "termYears": 10, "priorityMonths": 6, "renewable": true },
+    "copyright": { "label": "著作权登记", "claimsApplicable": false, "termYears": 50, "priorityMonths": 0, "substantiveExam": false }
+  },
+  "niceDefenseClusters": [
+    {
+      "clusterId": "software-ai-saas",
+      "label": "软件 / AI / SaaS / 互联网平台",
+      "coreClasses": [9, 42],
+      "defensiveClasses": [35, 38, 41, 45],
+      "rationale": "9类覆盖可下载软件与电子设备，42类覆盖SaaS与技术研发，35类覆盖商业运营与电商平台，38类覆盖数据通信，41类覆盖在线培训与内容，45类覆盖软件许可与安全服务。"
+    },
+    {
+      "clusterId": "hardware-medtech",
+      "label": "智能硬件 / 医疗器械 / 散热与制造",
+      "coreClasses": [7, 9, 10, 11],
+      "defensiveClasses": [35, 37, 40, 42],
+      "rationale": "核心设备/器械类别外，补充35类销售、37类维修安装、40类定制加工与42类工业设计研发。"
+    },
+    {
+      "clusterId": "biopharma-health",
+      "label": "生物医药 / 诊断试剂 / 健康消费",
+      "coreClasses": [5, 10, 44],
+      "defensiveClasses": [1, 3, 29, 30, 35, 42],
+      "rationale": "5类药品制剂、10类医疗器械、44类医疗服务；延伸1类原料试剂、42类临床研发与35类医药电商。"
+    },
+    {
+      "clusterId": "consumer-ecommerce",
+      "label": "消费品 / 零售品牌 / 餐饮食品",
+      "coreClasses": [25, 29, 30, 35, 43],
+      "defensiveClasses": [9, 16, 21, 32, 33, 39, 41],
+      "rationale": "防止跨类抢注与外卖/线上商城/联名周边被蹭标。"
+    }
+  ],
+  "legalAnchors": {
+    "art26_3": "《专利法》第26条第3款（充分公开）",
+    "art26_4": "《专利法》第26条第4款（权利要求清楚、简要且以说明书为依据）",
+    "art33": "《专利法》第33条（修改不得超出原说明书和权利要求书记载的范围）",
+    "art9": "《专利法》第9条（同日申请发明与实用新型双报）",
+    "art67": "《专利法》第67条（现有技术抗辩）"
+  }
+}

@@ -37,6 +37,14 @@ export type ModelStreamAbortSource = 'user-stop' | 'session-pruned' | 'chat-unmo
 export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbenchAPI, VoiceQuickAPI, MediaWorkbenchAPI, RedlineRendererAPI, RunbookAPI, ReportStudioRendererAPI, EvidenceRepositoryAPI, RunbookPluginsAPI, SemanticReviewAPI, MatterSecurityAPI, RolePacksAPI, EntitlementAPI, ProfessionalPackRendererAPI, LegalProAPI, LegalIntakeAPI, CaseLawAPI, FinanceCnRendererAPI, IpCnApi {
   /** @deprecated Legacy type-only compatibility; production preload exposes professionalPack* instead. */
   legalHearingRun(input: { taskId: string }): Promise<{ ok: boolean; taskId?: string; error?: string }>;
+  authoritativeResearchSearch?: (params: {
+    source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex';
+    query: string;
+    limit?: number;
+  }) => Promise<
+    | { ok: true; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex'; query: string; fetchedAt: string; untrustedData: true; items: Array<{ id: string; source: string; title: string; authors?: string[]; year?: string; venue?: string; url: string; abstractOrSummary: string }> }
+    | { ok: false; error: string }
+  >;
   sendMessage: (channel: string, data: unknown) => void;
   /** 返回取消订阅函数，避免热重载或重复注册 */
   onMessage: (channel: string, func: (...args: unknown[]) => void) => () => void;

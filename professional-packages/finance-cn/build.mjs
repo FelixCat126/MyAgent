@@ -55,7 +55,7 @@ const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
 manifest.rolePack = roleModule.FINANCE_CN_ROLE_PACK;
 manifest.workspace = workspace;
 manifest.executions = executions;
-const includedPaths = [manifest.runtime.entry, 'rules/structural-close-policy.json'];
+const includedPaths = [manifest.runtime.entry, 'rules/structural-close-policy.json', 'rules/tax-policy-2026.json'];
 manifest.files = [];
 for (const relativePath of includedPaths) {
   const bytes = await fs.readFile(path.join(root, relativePath));

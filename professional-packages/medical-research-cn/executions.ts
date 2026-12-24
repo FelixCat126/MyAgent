@@ -11,6 +11,21 @@ export const MEDICAL_CAPABILITIES: PackCapabilityRequirement[] = [
 
 export const MEDICAL_EXECUTIONS: PackExecutionDeclaration[] = [
   {
+    id: 'medical-quick-analyze',
+    operation: 'run',
+    purpose: 'business',
+    steps: [
+      {
+        id: 'calculate-medical-direct',
+        title: '在 QuickJS 沙箱中直接执行论文解读、原始数据统计、二分类效应量/脆性指数、生存/ROC/回归/Meta 与 GRADE 分级',
+        kind: 'engine',
+        operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' },
+        outputKey: 'calculated',
+      },
+    ],
+  },
+  {
     id: 'medical-run',
     operation: 'run',
     purpose: 'business',

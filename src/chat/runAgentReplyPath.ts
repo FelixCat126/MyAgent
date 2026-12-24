@@ -14,6 +14,7 @@ import {
 import type { RunModelReplyUi } from './runModelReplyTypes';
 import { runVideoPostProcess } from './videoGenAssist';
 import { replyRunWasCancelled } from './imageTaskState';
+import { getSessionMountedRolePackIds, resolveAgentRolePackContext } from './rolePackContext';
 
 export type RunAgentReplyPathArgs = {
   ui: RunModelReplyUi;
@@ -42,11 +43,13 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
     isWebBrowseTask,
   } = args;
 
+  const hasMountedRolePack = getSessionMountedRolePackIds(sendSessionId).length > 0;
   if (
     !shouldEnterAgentReply({
       userText: userMessage.content,
       exportDocument: Boolean(args.exportHint?.document),
       hasDataAttachments: [...historyBeforeUser,userMessage].filter(message=>message.role==='user').some(message=>message.files?.some(file=>/\.(xlsx|csv|tsv)$/i.test(file.name))),
+      hasMountedRolePack,
     }).enter
   ) {
     return false;
@@ -70,12 +73,15 @@ export async function runAgentReplyPath(args: RunAgentReplyPathArgs): Promise<bo
   let answerStream:ReturnType<typeof createAnimStream>|undefined;
   const cancelAnimationPoll=window.setInterval(()=>{if(isCancelled()){reasoningStream.cancel();answerStream?.cancel();}},100);
   try {
+    const rolePackContext = hasMountedRolePack ? await resolveAgentRolePackContext(sendSessionId) : null;
     const agentOut = await runAgentLoop({
       chatSessionId: sendSessionId,
       chainMessages: chainForModel,
       model: activeModel,
       userText: userMessage.content,
       locale: ui.locale,
+      rolePackSystemPrompt: rolePackContext?.systemPrompt,
+      mountedPackIds: rolePackContext?.packIds,
       onThinkingDelta: reasoningStream.push,
       shouldCancel: isCancelled,
 

@@ -9,7 +9,15 @@ const APPROVED_CALL_GRACE_MS = 40_000;
 /** notExecuted：外部工具确定未执行（拒绝、超时未批准、调用前失败），可安全重试 */
 export async function executeExtendedTool(call:AgentToolCall,shouldCancel?:()=>boolean,ctx?:AgentLocalToolContext):Promise<{text:string;files:FileInfo[];notExecuted?:boolean}> {
  if(call.tool==='professional_pack_run'){
-  return executeProfessionalPackTool({ packId: call.packId, executionId: call.executionId, input: call.input }, shouldCancel);
+  return executeProfessionalPackTool({ packId: call.packId, executionId: call.executionId, input: call.input }, shouldCancel, ctx?.sessionId);
+ }
+ if(call.tool==='authoritative_research_search'){
+  if(!window.electron.authoritativeResearchSearch){
+   return { text: '错误：当前环境未启用权威科研/现有技术检索桥', files: [], notExecuted: true };
+  }
+  const res = await window.electron.authoritativeResearchSearch({ source: call.source, query: call.query, limit: call.limit });
+  if(!res.ok) return { text: `错误：${res.error}`, files: [], notExecuted: true };
+  return { text: JSON.stringify(res).slice(0, 20_000), files: [] };
  }
  if(call.tool==='data_calculate'){
   const requestId=crypto.randomUUID();const poll=window.setInterval(()=>{if(shouldCancel?.())window.electron.cancelDocumentOperation(requestId);},100);

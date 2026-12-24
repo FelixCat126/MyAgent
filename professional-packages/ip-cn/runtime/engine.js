@@ -4879,6 +4879,232 @@ ${specificationOrBrief}`,
     };
   }
 
+  // src/engine/priorArtChart.ts
+  var CHART_DISCLAIMER = "本逐特征现有技术对照表基于输入文献摘录与词元覆盖率进行确定性比对，仅供专利代理师与研发人员进行可专利性预审及规避设计参考，不构成国知局官方审查结论或法律意见。";
+  function buildPriorArtFeatureChart(input) {
+    if (!input.claimFeatures?.length) throw new Error("逐特征对比表至少需要 1 项权利要求技术特征");
+    if (!input.priorArtDocs?.length) throw new Error("逐特征对比表至少需要 1 篇对比文件");
+    const docTokens = input.priorArtDocs.map((doc) => ({
+      doc,
+      tokens: new Set(extractTechnicalTokens(`${doc.title} ${doc.abstractOrExcerpt}`)),
+      lowerText: `${doc.title} ${doc.abstractOrExcerpt}`.toLowerCase()
+    }));
+    const rows = input.claimFeatures.map((feat) => {
+      const fTokens = Array.from(new Set(extractTechnicalTokens(feat.text)));
+      const cells = docTokens.map(({ doc, tokens, lowerText }) => {
+        if (fTokens.length === 0) {
+          const direct = feat.text.trim().length >= 2 && lowerText.includes(feat.text.trim().toLowerCase());
+          return { docId: doc.docId, disclosure: direct ? "full" : "none", overlapRatio: direct ? 1 : 0, matchedTerms: direct ? [feat.text.trim()] : [] };
+        }
+        const matched = fTokens.filter((tok) => tokens.has(tok) || lowerText.includes(tok.toLowerCase()));
+        const ratio = Number((matched.length / fTokens.length).toFixed(3));
+        const disclosure = ratio >= 0.65 ? "full" : ratio >= 0.25 ? "partial" : "none";
+        return { docId: doc.docId, disclosure, overlapRatio: ratio, matchedTerms: matched };
+      });
+      const novelAgainstAll = cells.every((c) => c.disclosure === "none");
+      const designAroundHint = feat.designAroundNote?.trim() || (novelAgainstAll ? "当前对比文件未披露该特征，建议在权利要求1中强化其与协同效果的绑定关系。" : "已被现有技术部分或全部公开，建议下沉至限定范围/结构细节并补充未披露协同特征。");
+      return {
+        featureId: feat.id,
+        featureText: feat.text,
+        essential: feat.essential !== false,
+        cells,
+        novelAgainstAll,
+        designAroundHint
+      };
+    });
+    const docRanking = input.priorArtDocs.map((doc) => {
+      let fullHits = 0;
+      let partialHits = 0;
+      let scoreSum = 0;
+      for (const row of rows) {
+        const cell = row.cells.find((c) => c.docId === doc.docId);
+        if (cell.disclosure === "full") fullHits += 1;
+        else if (cell.disclosure === "partial") partialHits += 1;
+        scoreSum += cell.overlapRatio;
+      }
+      return {
+        docId: doc.docId,
+        title: doc.title,
+        source: doc.source || "user",
+        fullHits,
+        partialHits,
+        coverageScore: Number((scoreSum / rows.length).toFixed(3))
+      };
+    }).sort((a, b) => b.coverageScore - a.coverageScore);
+    const closest = docRanking[0] ?? null;
+    const fullCoverBySingleDoc = closest && closest.fullHits === rows.length;
+    const distinguishingFeatureIds = rows.filter((row) => !closest || row.cells.find((c) => c.docId === closest.docId)?.disclosure !== "full").map((row) => row.featureId);
+    const noveltyRisk = fullCoverBySingleDoc ? "high" : closest && closest.coverageScore >= 0.6 ? "medium" : "low";
+    const combinationWarnings = [];
+    if (distinguishingFeatureIds.length > 0 && docRanking.length >= 2) {
+      const coveredBySecondary = distinguishingFeatureIds.filter((fid) => {
+        const row = rows.find((r) => r.featureId === fid);
+        return row.cells.some((c) => c.docId !== closest?.docId && c.disclosure !== "none");
+      });
+      if (coveredBySecondary.length === distinguishingFeatureIds.length) {
+        combinationWarnings.push(`全部区别特征（${coveredBySecondary.join(", ")}）均在其他对比文件中出现线索，需重点论证缺乏“结合启示”或存在“反向教导”。`);
+      }
+    }
+    for (const doc of input.priorArtDocs) {
+      if (doc.teachingAwayNote?.trim()) {
+        combinationWarnings.push(`反向教导线索（${doc.docId}）：${doc.teachingAwayNote.trim()}`);
+      }
+    }
+    const designAroundMatrix = rows.map((r) => ({
+      featureId: r.featureId,
+      priority: r.novelAgainstAll ? "low" : r.cells.some((c) => c.disclosure === "full") ? "high" : "medium",
+      recommendation: r.designAroundHint
+    }));
+    const headerDocs = input.priorArtDocs.map((d) => d.docId).join(" | ");
+    const sepDocs = input.priorArtDocs.map(() => "---").join(" | ");
+    const reportMarkdown = [
+      `## 现有技术逐特征对照表（Claim Chart）：${input.applicationTitle}`,
+      "",
+      `- **最接近现有技术**：${closest ? `${closest.docId}《${closest.title}》（综合覆盖率 ${(closest.coverageScore * 100).toFixed(1)}%）` : "无"}`,
+      `- **新颖性风险**：${noveltyRisk.toUpperCase()} ｜ **区别技术特征**：${distinguishingFeatureIds.join(", ") || "无"}`,
+      "",
+      `| 特征ID | 权利要求技术特征 | ${headerDocs} | 新颖性 |`,
+      `|--------|------------------| ${sepDocs} |--------|`,
+      ...rows.map((r) => `| ${r.featureId} | ${r.featureText} | ${r.cells.map((c) => `${c.disclosure}(${Math.round(c.overlapRatio * 100)}%)`).join(" | ")} | ${r.novelAgainstAll ? "未披露" : "存在线索"} |`),
+      ...combinationWarnings.length ? ["", "### 创造性结合启示与反向教导提示", ...combinationWarnings.map((w) => `- ${w}`)] : [],
+      "",
+      `> ${CHART_DISCLAIMER}`
+    ].join("\n");
+    return {
+      schemaVersion: 1,
+      applicationTitle: input.applicationTitle,
+      filingType: input.filingType ?? "invention",
+      docRanking,
+      closestPriorArtDocId: closest?.docId ?? null,
+      noveltyRisk,
+      distinguishingFeatureIds,
+      rows,
+      combinationWarnings,
+      designAroundMatrix,
+      reportMarkdown,
+      disclaimer: CHART_DISCLAIMER
+    };
+  }
+
+  // resources/ip-standards-2026.json
+  var ip_standards_2026_default = {
+    ruleSetId: "CN-IP-STANDARDS-2026",
+    policyVersion: "2026.1",
+    jurisdiction: "CN",
+    niceClassificationEdition: "12th-2026",
+    cnipaGuidelineBaseline: "2023-amended-2026-ref",
+    filingTypes: {
+      invention: { label: "发明专利", claimsApplicable: true, termYears: 20, priorityMonths: 12, substantiveExam: true },
+      "utility-model": { label: "实用新型专利", claimsApplicable: true, termYears: 10, priorityMonths: 12, substantiveExam: false },
+      design: { label: "外观设计专利", claimsApplicable: false, termYears: 15, priorityMonths: 6, substantiveExam: false },
+      "plant-variety": { label: "植物新品种权", claimsApplicable: false, termYears: 20, priorityMonths: 12, substantiveExam: true },
+      "ic-layout": { label: "集成电路布图设计专有权", claimsApplicable: false, termYears: 10, commercialUseWindowYears: 2, substantiveExam: false },
+      trademark: { label: "商标注册", claimsApplicable: false, termYears: 10, priorityMonths: 6, renewable: true },
+      copyright: { label: "著作权登记", claimsApplicable: false, termYears: 50, priorityMonths: 0, substantiveExam: false }
+    },
+    niceDefenseClusters: [
+      {
+        clusterId: "software-ai-saas",
+        label: "软件 / AI / SaaS / 互联网平台",
+        coreClasses: [9, 42],
+        defensiveClasses: [35, 38, 41, 45],
+        rationale: "9类覆盖可下载软件与电子设备，42类覆盖SaaS与技术研发，35类覆盖商业运营与电商平台，38类覆盖数据通信，41类覆盖在线培训与内容，45类覆盖软件许可与安全服务。"
+      },
+      {
+        clusterId: "hardware-medtech",
+        label: "智能硬件 / 医疗器械 / 散热与制造",
+        coreClasses: [7, 9, 10, 11],
+        defensiveClasses: [35, 37, 40, 42],
+        rationale: "核心设备/器械类别外，补充35类销售、37类维修安装、40类定制加工与42类工业设计研发。"
+      },
+      {
+        clusterId: "biopharma-health",
+        label: "生物医药 / 诊断试剂 / 健康消费",
+        coreClasses: [5, 10, 44],
+        defensiveClasses: [1, 3, 29, 30, 35, 42],
+        rationale: "5类药品制剂、10类医疗器械、44类医疗服务；延伸1类原料试剂、42类临床研发与35类医药电商。"
+      },
+      {
+        clusterId: "consumer-ecommerce",
+        label: "消费品 / 零售品牌 / 餐饮食品",
+        coreClasses: [25, 29, 30, 35, 43],
+        defensiveClasses: [9, 16, 21, 32, 33, 39, 41],
+        rationale: "防止跨类抢注与外卖/线上商城/联名周边被蹭标。"
+      }
+    ],
+    legalAnchors: {
+      art26_3: "《专利法》第26条第3款（充分公开）",
+      art26_4: "《专利法》第26条第4款（权利要求清楚、简要且以说明书为依据）",
+      art33: "《专利法》第33条（修改不得超出原说明书和权利要求书记载的范围）",
+      art9: "《专利法》第9条（同日申请发明与实用新型双报）",
+      art67: "《专利法》第67条（现有技术抗辩）"
+    }
+  };
+
+  // src/engine/designAndNiceDefense.ts
+  var DEFENSE_DISCLAIMER = "商标尼斯分类防御矩阵与外观设计差异清单基于 CN-IP-STANDARDS-2026 基准规则生成；图像像素级近似与混淆判定必须由代理师结合实物图样人工确认，不构成官方审查或司法侵权结论。";
+  function buildIpDefenseMatrix(input) {
+    const clusterId = input.industryCluster ?? "software-ai-saas";
+    const cluster = ip_standards_2026_default.niceDefenseClusters.find((c) => c.clusterId === clusterId) ?? ip_standards_2026_default.niceDefenseClusters[0];
+    const owned = new Set(input.registeredClasses ?? []);
+    const missingCoreClasses = cluster.coreClasses.filter((c) => !owned.has(c));
+    const missingDefensiveClasses = cluster.defensiveClasses.filter((c) => !owned.has(c));
+    const totalTargets = cluster.coreClasses.length + cluster.defensiveClasses.length;
+    const hitTargets = totalTargets - missingCoreClasses.length - missingDefensiveClasses.length;
+    const coveragePct = totalTargets > 0 ? Math.round(hitTargets / totalTargets * 100) : 0;
+    let designVisualChecklist;
+    if (input.designComparison) {
+      const dc = input.designComparison;
+      const dimensions = [
+        { dimension: "六面正投影视图完整性", status: dc.sixViewCompleted ? "已齐备" : "缺失", note: dc.sixViewCompleted ? "满足视图比对基础" : "需补齐主/后/左/右/俯/仰视图及立体图" },
+        { dimension: "产品外部形状与轮廓", status: dc.shapeDifference, note: "外观专利“整体观察、综合判断”中形状权重最高" },
+        { dimension: "表面图案与装饰纹路", status: dc.patternDifference, note: "需关注惯常设计与显著设计特征差异" },
+        { dimension: "色彩组合与配色方案", status: dc.colorDifference, note: "仅在权利人请求保护色彩时作为关键对比要素" },
+        { dimension: "一般消费者整体视觉效果", status: dc.overallVisualImpression, note: "必须由人工代理师确认，引擎不作自动化像素近似判定" }
+      ];
+      const riskSummary = dc.overallVisualImpression === "similar" || dc.shapeDifference === "minimal" && dc.patternDifference === "minimal" ? "高风险：存在明显视觉近似线索，建议人工重点复核局部设计要点并评估规避改型。" : dc.overallVisualImpression === "unreviewed" ? "待人工确认：尚未录入整体视觉观察结论，不得视为低风险。" : "中低风险：人工已录入显著差异，仍需留存对比图样与设计特征来源。";
+      designVisualChecklist = {
+        productName: dc.productName,
+        referenceDesignId: dc.referenceDesignId,
+        pixelSimilarityAutomated: false,
+        humanVerificationRequired: true,
+        dimensions,
+        riskSummary
+      };
+    }
+    const reportMarkdown = [
+      `## 知识产权防御矩阵与外观核查清单（${ip_standards_2026_default.ruleSetId} v${ip_standards_2026_default.policyVersion}）`,
+      "",
+      `- **行业布局簇**：${cluster.label}（尼斯分类 ${ip_standards_2026_default.niceClassificationEdition}）`,
+      `- **当前覆盖率**：${coveragePct}%（已注册 ${hitTargets}/${totalTargets} 类）`,
+      `- **缺失核心类别**：${missingCoreClasses.length ? missingCoreClasses.map((c) => `第${c}类`).join("、") : "无"}`,
+      `- **建议补强防御类别**：${missingDefensiveClasses.length ? missingDefensiveClasses.map((c) => `第${c}类`).join("、") : "无"}`,
+      `- **布局依据**：${cluster.rationale}`,
+      ...designVisualChecklist ? [
+        "",
+        `### 外观设计人工比对核查：${designVisualChecklist.productName} vs ${designVisualChecklist.referenceDesignId}`,
+        `- **风险评估**：${designVisualChecklist.riskSummary}`,
+        ...designVisualChecklist.dimensions.map((d) => `- **${d.dimension}**：${d.status}（${d.note}）`)
+      ] : [],
+      "",
+      `> ${DEFENSE_DISCLAIMER}`
+    ].join("\n");
+    return {
+      schemaVersion: 1,
+      policyRuleSetId: ip_standards_2026_default.ruleSetId,
+      policyVersion: ip_standards_2026_default.policyVersion,
+      niceClassificationEdition: ip_standards_2026_default.niceClassificationEdition,
+      filingTypeRules: ip_standards_2026_default.filingTypes,
+      recommendedCluster: cluster,
+      missingCoreClasses,
+      missingDefensiveClasses,
+      coveragePct,
+      ...designVisualChecklist ? { designVisualChecklist } : {},
+      reportMarkdown,
+      disclaimer: DEFENSE_DISCLAIMER
+    };
+  }
+
   // engine.ts
   function record(value, label) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} 必须是对象`);
@@ -5665,6 +5891,22 @@ ${specificationOrBrief}`,
       return clone2({
         output: strat,
         warnings: strat.moatScore < 60 ? ["IP_MOAT_SCORE_LOW"] : []
+      });
+    }
+    if (raw.action === "ip-cn-prior-art-chart") {
+      const chartInput = record(raw.chart ?? raw.input ?? raw, "chart");
+      const chart = buildPriorArtFeatureChart(chartInput);
+      return clone2({
+        output: chart,
+        warnings: chart.noveltyRisk === "high" ? ["NOVELTY_HIGH_RISK"] : chart.combinationWarnings
+      });
+    }
+    if (raw.action === "ip-cn-defense-matrix") {
+      const defInput = record(raw.defense ?? raw.input ?? raw, "defense");
+      const defense = buildIpDefenseMatrix(defInput);
+      return clone2({
+        output: defense,
+        warnings: defense.missingCoreClasses.length ? ["MISSING_CORE_TRADEMARK_CLASS"] : []
       });
     }
     const request = raw;

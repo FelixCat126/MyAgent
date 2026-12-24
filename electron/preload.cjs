@@ -145,6 +145,7 @@ const api = {
     });
   },
   webSearch: (params) => ipcRenderer.invoke('web-search', params),
+  authoritativeResearchSearch: (params) => ipcRenderer.invoke('authoritative-research-search', params),
   agentWebRead: (arg) => ipcRenderer.invoke('agent-web-read', arg ?? null),
   listMediaLibraryImages: (arg) =>
     ipcRenderer.invoke('list-media-library-images', arg ?? null),

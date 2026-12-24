@@ -73,6 +73,54 @@ async function waitForPackTask(
 }
 
 /**
+ * Extract audit metadata (fingerprint, disclaimer, unresolved issues count) from
+ * heterogeneous signed-pack QuickJS output envelopes without coupling to pack source code.
+ */
+function extractVerificationEnvelope(rawResult: unknown): {
+  fingerprint?: string;
+  disclaimer?: string;
+  issuesCount?: number;
+} {
+  if (!rawResult || typeof rawResult !== 'object') return {};
+  const candidates: Array<Record<string, unknown>> = [];
+  const visit = (node: unknown, depth: number) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 3) return;
+    const rec = node as Record<string, unknown>;
+    candidates.push(rec);
+    for (const key of ['output', 'result', 'workbench', 'audit', 'drafted', 'calculated', 'reviewed']) {
+      if (rec[key] && typeof rec[key] === 'object') visit(rec[key], depth + 1);
+    }
+  };
+  visit(rawResult, 0);
+
+  let fingerprint: string | undefined;
+  let disclaimer: string | undefined;
+  let issuesCount: number | undefined;
+  for (const rec of candidates) {
+    if (!fingerprint) {
+      for (const k of ['resultFingerprint', 'sourceFingerprint', 'fingerprint']) {
+        const v = rec[k];
+        if (typeof v === 'string' && v.trim().length >= 8) { fingerprint = v.trim(); break; }
+      }
+    }
+    if (!disclaimer) {
+      const v = rec.disclaimer ?? rec.boundary;
+      if (typeof v === 'string' && v.trim()) disclaimer = v.trim();
+    }
+    if (issuesCount === undefined) {
+      for (const k of ['issues', 'qaIssues', 'alerts']) {
+        if (Array.isArray(rec[k])) { issuesCount = (rec[k] as unknown[]).length; break; }
+      }
+    }
+  }
+  return {
+    ...(fingerprint ? { fingerprint } : {}),
+    ...(disclaimer ? { disclaimer } : {}),
+    ...(issuesCount !== undefined ? { issuesCount } : {}),
+  };
+}
+
+/**
  * Brokered bridge allowing the Chat Agent to invoke any of the 4 signed QuickJS professional packs
  * strictly through `window.electron.professionalPackRun` (read-only / deterministic `run` operation only).
  * Automatically binds the active Matter (`workspaceId`) so artifacts and results stay linked to the project.
@@ -80,6 +128,7 @@ async function waitForPackTask(
 export async function executeProfessionalPackTool(
   call: ProfessionalPackToolCall,
   shouldCancel?: () => boolean,
+  targetSessionId?: string,
 ): Promise<{ text: string; files: FileInfo[]; notExecuted?: boolean }> {
   if (!ALLOWED_AGENT_PACK_IDS.has(call.packId as AllowedAgentPackId)) {
     return {
@@ -126,9 +175,14 @@ export async function executeProfessionalPackTool(
     return { text: `错误：${started.error}`, files: [], notExecuted: true };
   }
 
-  const attachPackCardToActiveMessage = (status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted', currentStep?: string) => {
+  const attachPackCardToActiveMessage = (
+    status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted',
+    currentStep?: string,
+    extra?: { deterministic?: boolean; fingerprint?: string },
+  ) => {
     const chatState = useChatStore.getState();
-    const session = chatState.sessions.find((s) => s.id === chatState.currentSessionId);
+    const sid = targetSessionId ?? chatState.currentSessionId;
+    const session = chatState.sessions.find((s) => s.id === sid);
     const lastAssistant = session?.messages.slice().reverse().find((m) => m.role === 'assistant');
     if (session && lastAssistant) {
       chatState.updateMessage(session.id, lastAssistant.id, {
@@ -136,8 +190,12 @@ export async function executeProfessionalPackTool(
           ...lastAssistant.meta,
           professionalPack: {
             packId: call.packId,
+            packName: active.manifest.rolePack.name,
+            executionId: selected.id,
             taskId: started.taskId,
             status,
+            ...(extra?.deterministic ? { deterministic: true } : {}),
+            ...(extra?.fingerprint ? { fingerprint: extra.fingerprint } : {}),
             ...(currentStep ? { currentStep } : {}),
           },
         },
@@ -169,9 +227,11 @@ export async function executeProfessionalPackTool(
     };
   }
 
+  const verification = extractVerificationEnvelope(settled.result);
   attachPackCardToActiveMessage(
     settled.status === 'awaiting_action' ? 'awaiting_action' : 'completed',
-    `${active.manifest.rolePack.name} v${active.origin.version}`,
+    `${active.manifest.rolePack.name} v${active.origin.version} · ${selected.id}`,
+    { deterministic: true, fingerprint: verification.fingerprint },
   );
 
   const resultPayload = {
@@ -183,6 +243,7 @@ export async function executeProfessionalPackTool(
     matterId: activeMatterId ?? null,
     status: settled.status,
     deterministic: true,
+    verification,
     result: settled.result ?? null,
   };
   return {

@@ -38,11 +38,17 @@ async function importDeclaration(file) {
 
 const { createMedicalManifest } = await importDeclaration('manifest.ts');
 const engineBytes = await fs.readFile(path.join(distDir, 'engine.js'));
+const checklistBytes = await fs.readFile(path.join(root, 'resources', 'reporting-checklists-2026.json'));
 const manifest = createMedicalManifest([
   {
     path: 'dist/engine.js',
     size: engineBytes.byteLength,
     sha256: createHash('sha256').update(engineBytes).digest('hex'),
+  },
+  {
+    path: 'resources/reporting-checklists-2026.json',
+    size: checklistBytes.byteLength,
+    sha256: createHash('sha256').update(checklistBytes).digest('hex'),
   },
 ]);
 

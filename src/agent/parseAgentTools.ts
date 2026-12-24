@@ -13,7 +13,8 @@ export type AgentLocalToolName =
   | 'web_close'
   | 'data_calculate'
   | 'mcp_call'
-  | 'professional_pack_run';
+  | 'professional_pack_run'
+  | 'authoritative_research_search';
 
 export type AgentToolCall =
   | { tool: 'local_search'; query: string; mode?: 'semantic' | 'filename' | 'image'; limit?: number; raw: string }
@@ -32,7 +33,8 @@ export type AgentToolCall =
   | { tool: 'web_close'; raw: string }
   | { tool: 'data_calculate'; calculation: DataCalculationRequest; raw: string }
   | { tool: 'mcp_call'; connectionId: string; name: string; args: Record<string,unknown>; raw: string }
-  | { tool: 'professional_pack_run'; packId: string; executionId?: string; input: Record<string, unknown>; raw: string };
+  | { tool: 'professional_pack_run'; packId: string; executionId?: string; input: Record<string, unknown>; raw: string }
+  | { tool: 'authoritative_research_search'; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex'; query: string; limit?: number; raw: string };
 
 const LOCAL_TOOL_NAMES = new Set<string>([
   'local_search',
@@ -46,12 +48,13 @@ const LOCAL_TOOL_NAMES = new Set<string>([
   'data_calculate',
   'mcp_call',
   'professional_pack_run',
+  'authoritative_research_search',
 ]);
 
 function collectLocalToolJsonSpans(text: string): { start: number; end: number; raw: string }[] {
   const spans: { start: number; end: number; raw: string }[] = [];
   const seen = new Set<string>();
-  const re = /"myagent_tool"\s*:\s*"(local_search|local_list|local_read|local_export|web_open|web_read|web_eval|web_close|data_calculate|mcp_call|professional_pack_run)"/gi;
+  const re = /"myagent_tool"\s*:\s*"(local_search|local_list|local_read|local_export|web_open|web_read|web_eval|web_close|data_calculate|mcp_call|professional_pack_run|authoritative_research_search)"/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const keyPos = m.index;
@@ -123,6 +126,8 @@ export function toolCallSignature(call: AgentToolCall): string {
       return `mcp_call:${call.connectionId}:${call.name}:${JSON.stringify(call.args)}`;
     case 'professional_pack_run':
       return `professional_pack_run:${call.packId}:${call.executionId ?? ''}:${JSON.stringify(call.input)}`;
+    case 'authoritative_research_search':
+      return `authoritative_research_search:${call.source}:${call.query}:${call.limit ?? 5}`;
     default:
       return 'unknown';
   }
@@ -153,6 +158,13 @@ export function parseLocalToolCall(raw: string): AgentToolCall | null {
     if (typeof obj.packId !== 'string' || !obj.input || typeof obj.input !== 'object' || Array.isArray(obj.input)) return null;
     const executionId = typeof obj.executionId === 'string' && obj.executionId.trim() ? obj.executionId.trim() : undefined;
     return { tool, packId: obj.packId.trim(), ...(executionId ? { executionId } : {}), input: obj.input as Record<string, unknown>, raw };
+  }
+  if (tool === 'authoritative_research_search') {
+    const source = String(obj.source ?? '').trim();
+    const query = typeof obj.query === 'string' ? obj.query.trim() : '';
+    if (!['pubmed', 'europepmc', 'clinicaltrials', 'openalex'].includes(source) || !query) return null;
+    const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? Math.max(1, Math.min(10, Math.floor(obj.limit))) : undefined;
+    return { tool, source: source as 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex', query, ...(limit ? { limit } : {}), raw };
   }
   if (tool === 'local_search') {
     const query = typeof obj.query === 'string' ? obj.query.trim() : '';
@@ -236,7 +248,7 @@ export function extractAgentLocalToolCalls(text: string): AgentToolCall[] {
 /** 去掉助手可见正文中的本机/浏览器工具 JSON */
 export function stripAgentLocalToolArtifacts(text: string): string {
   let out = text.replace(/```(?:json)?\s*\n?([\s\S]*?)```/gi, (full, inner) => {
-    if (/\"myagent_tool\"\s*:\s*\"(local_|web_|data_calculate|mcp_call|professional_pack_run)/.test(inner)) return '';
+    if (/\"myagent_tool\"\s*:\s*\"(local_|web_|data_calculate|mcp_call|professional_pack_run|authoritative_research_search)/.test(inner)) return '';
     return full;
   });
 

@@ -3,6 +3,7 @@ import { entitlementSnapshotForPack, useEntitlementStore } from '../entitlement/
 import { professionalPackAccess, professionalPackAvailability } from '../entitlement/packAccess';
 import { useLawyerPreferenceStore } from '../entitlement/lawyerPreference';
 import { useProfessionalPreferenceStore } from '../entitlement/professionalPreference';
+import { PackValueComparison } from './PackValueComparison';
 import type {
   RolePackInstallInput,
   RolePackRecord,
@@ -149,6 +150,7 @@ export const RolePackManager: React.FC<RolePackManagerProps> = ({ activeIds, api
             <button type="button" aria-label={`${pack.manifest.name}：${available ? '设为不可选' : '设为可选'}`} className={buttonClass} disabled={subscriptionLocked && !available} onClick={() => toggleAvailability(pack.id)}>{available ? '取消可选' : '设为可选'}</button>
           </div>
 
+          {pack.source === 'official' ? <PackValueComparison packId={pack.id} /> : null}
           {access.locked ? <p className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">未订阅，不能配置或选择此职业包；历史版本和已有会话仍保留。</p> : pack.source === 'official' ? <div className="rounded-lg bg-stone-50 p-2.5 text-xs dark:bg-slate-900/60"><p className="text-stone-500 dark:text-slate-400">此职业包由完整签名发布代际管理；代码、资源、权限与版本必须一起切换。</p><button type="button" className="mt-2 text-cyan-700 dark:text-cyan-300" onClick={() => window.dispatchEvent(new CustomEvent('myagent-open-agent-tab', { detail: { tab: 'entitlement' } }))}>管理版本与更新</button></div> : <details className="rounded-lg bg-stone-50 p-2.5 dark:bg-slate-900/60">
             <summary className="cursor-pointer text-xs font-medium text-stone-500 dark:text-slate-400">高级：能力、权限与版本</summary>
             <div className="mt-2 space-y-3">

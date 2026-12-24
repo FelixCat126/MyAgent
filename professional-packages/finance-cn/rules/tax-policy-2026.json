@@ -1,0 +1,64 @@
+{
+  "ruleSetId": "CN-TAX-POLICY-2026",
+  "policyVersion": "2026.1",
+  "jurisdiction": "CN",
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": "2027-12-31",
+  "reviewStatus": "reference-baseline",
+  "cit": {
+    "standardRate": "0.25",
+    "highTechRate": "0.15",
+    "smallLowProfitEffectiveRate": "0.05",
+    "smallLowProfitThresholdCny": "3000000.00",
+    "entertainmentPctOfExpense": "0.60",
+    "entertainmentPctOfRevenue": "0.005",
+    "adPctOfRevenueGeneral": "0.15",
+    "adPctOfRevenueSpecialIndustry": "0.30",
+    "welfarePctOfWages": "0.14",
+    "unionPctOfWages": "0.02",
+    "educationPctOfWages": "0.08",
+    "charityPctOfProfit": "0.12",
+    "rdSuperDeductionPct": "1.00",
+    "filingForms": {
+      "A100000": "中华人民共和国企业所得税年度纳税申报表（A类）",
+      "A105000": "纳税调整项目明细表",
+      "A105050": "职工薪酬支出及纳税调整明细表",
+      "A105060": "广告费和业务宣传费跨年度纳税调整明细表",
+      "A105070": "捐赠支出及纳税调整明细表",
+      "A107012": "研发费用加计扣除优惠明细表",
+      "A107040": "减免所得税优惠明细表"
+    },
+    "legalBases": [
+      "《企业所得税法实施条例》第43/44/40/41/42条",
+      "财政部 税务总局公告2023年第7号（研发费用100%加计扣除）",
+      "财政部 税务总局公告2023年第12号（小微企业300万内实际税负5%，执行至2027-12-31）"
+    ]
+  },
+  "vat": {
+    "rates": ["0.13", "0.09", "0.06", "0.00"],
+    "advancedManufacturingSuperCreditPct": "0.05",
+    "cityMaintenanceTaxRates": { "urban": "0.07", "countyOrTown": "0.05", "other": "0.01" },
+    "educationSurchargeRate": "0.03",
+    "localEducationSurchargeRate": "0.02",
+    "smallMicroHalfSurtaxDiscount": "0.50",
+    "filingForms": {
+      "MAIN": "增值税及附加税费申报表（一般纳税人适用）",
+      "ATT1": "附列资料（一）本期销售情况明细",
+      "ATT2": "附列资料（二）本期进项税额明细",
+      "ATT4": "附列资料（四）税额抵减情况表"
+    }
+  },
+  "iit": {
+    "annualStandardDeduction": "60000.00",
+    "bonusSeparatePolicyEffectiveTo": "2027-12-31",
+    "shareholderLoanDividendRate": "0.20",
+    "bonusCliffRanges": [
+      { "from": "36000.01", "to": "38566.67", "cap": "36000.00" },
+      { "from": "144000.01", "to": "160500.00", "cap": "144000.00" },
+      { "from": "300000.01", "to": "318333.33", "cap": "300000.00" },
+      { "from": "420000.01", "to": "447500.00", "cap": "420000.00" },
+      { "from": "660000.01", "to": "706538.46", "cap": "660000.00" },
+      { "from": "960000.01", "to": "1120000.00", "cap": "960000.00" }
+    ]
+  }
+}

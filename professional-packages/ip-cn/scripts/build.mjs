@@ -44,7 +44,7 @@ const manifestBuild = await build({
 const manifestModuleUrl = `data:text/javascript;base64,${Buffer.from(manifestBuild.outputFiles[0].contents).toString('base64')}`;
 const { createIpCnManifest } = await import(manifestModuleUrl);
 
-const includedPaths = ['runtime/engine.js', 'README.md', 'docs/host-contract.md'];
+const includedPaths = ['runtime/engine.js', 'README.md', 'docs/host-contract.md', 'resources/ip-standards-2026.json'];
 const files = [];
 for (const relativePath of includedPaths) {
   const bytes = relativePath === 'runtime/engine.js'
