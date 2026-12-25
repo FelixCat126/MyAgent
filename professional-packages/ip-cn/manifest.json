@@ -10963,6 +10963,82 @@
           "outputKey": "drafted"
         }
       ]
+    },
+    {
+      "id": "ip-cn-claim-tree",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "claim-tree-engine",
+          "title": "校验权利要求依赖树（循环/缺失/多引多违反细则第22条）并渲染纯矢量 SVG 拓扑图",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "drafted"
+        }
+      ]
+    },
+    {
+      "id": "ip-cn-global-timeline",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "global-timeline-engine",
+          "title": "推算巴黎公约/PCT 全球优先权与 30/31 月国家阶段期限表及同日双报节点",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "drafted"
+        }
+      ]
+    },
+    {
+      "id": "ip-cn-claim-scope",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "claim-scope-engine",
+          "title": "量化评估权利要求保护范围宽窄度并对比修改前后扩缩风险",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "drafted"
+        }
+      ]
+    },
+    {
+      "id": "ip-cn-infringement-pct",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "infringement-pct-engine",
+          "title": "专利全面覆盖/等同原则侵权判定打分卡及 PCT 中英双语权利要求一致性核查",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "drafted"
+        }
+      ]
     }
   ],
   "capabilities": [
@@ -11010,8 +11086,8 @@
   "files": [
     {
       "path": "runtime/engine.js",
-      "size": 304689,
-      "sha256": "bfbabf93fc27b5faa9fcd82b225b3403abaa0c7b103b4b6ce81b201fba5b0c60"
+      "size": 325459,
+      "sha256": "af55992f6d3b3fb661bc3739b3e3cb3f3e5fb0ac0330fe950a2df76e9cc96e4a"
     },
     {
       "path": "README.md",

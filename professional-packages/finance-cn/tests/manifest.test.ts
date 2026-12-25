@@ -47,7 +47,8 @@ describe('finance-cn professional bundle manifest', () => {
       'finance-journal-audit', 'finance-journal-audit-deliver',
       'finance-tax-preflight', 'finance-tax-run', 'finance-tax-revise', 'finance-tax-review', 'finance-tax-deliver',
       'finance-tax-cit-adjustment', 'finance-tax-vat-calc', 'finance-tax-iit-optimize', 'finance-tax-golden-radar', 'finance-cfo-advisory', 'finance-workbench-direct',
-      'finance-consolidation', 'finance-tax-filing-map',
+      'finance-consolidation', 'finance-tax-filing-map', 'finance-variance-bridge',
+      'finance-deferred-tax-etr', 'finance-benford-audit', 'finance-cashflow-mus',
     ]);
   });
 
@@ -239,7 +240,7 @@ describe('finance-cn professional bundle manifest', () => {
       'run', 'run', 'run', 'run', 'revise', 'revise', 'review', 'deliver', 'deliver', 'run', 'deliver',
       'run', 'run', 'revise', 'review', 'deliver',
       'run', 'run', 'run', 'run', 'run', 'run',
-      'run', 'run',
+      'run', 'run', 'run', 'run', 'run', 'run',
     ]);
   });
 

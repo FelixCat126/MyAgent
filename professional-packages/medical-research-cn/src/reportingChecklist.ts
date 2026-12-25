@@ -33,12 +33,26 @@ export interface ReportingAuditResult {
   reportMarkdown: string;
 }
 
+export interface ReportingChecklistOverlayInput {
+  policyVersion?: string;
+  guidelines?: Partial<typeof checklistsData.guidelines>;
+}
+
 /**
  * Deterministic completeness auditor over CONSORT 2010 / STROBE / PRISMA 2020 /
  * STARD 2015 / TRIPOD+AI checklists driven by reporting-checklists-2026.json.
  */
-export function auditReportingGuideline(input: ReportingAuditInput): ReportingAuditResult {
-  const def = checklistsData.guidelines[input.guideline];
+export function auditReportingGuideline(
+  input: ReportingAuditInput,
+  overlay?: ReportingChecklistOverlayInput,
+): ReportingAuditResult {
+  const activeVersion = typeof overlay?.policyVersion === 'string' && overlay.policyVersion.trim()
+    ? overlay.policyVersion.trim()
+    : checklistsData.policyVersion;
+  const activeGuidelines = overlay?.guidelines && typeof overlay.guidelines === 'object'
+    ? { ...checklistsData.guidelines, ...overlay.guidelines }
+    : checklistsData.guidelines;
+  const def = activeGuidelines[input.guideline];
   if (!def) throw new Error(`不支持的医学报告规范：${input.guideline}`);
   const lower = String(input.text ?? '').toLowerCase();
   if (!lower.trim()) throw new Error('报告规范核查需要非空论文正文或摘要文本');
@@ -68,7 +82,7 @@ export function auditReportingGuideline(input: ReportingAuditInput): ReportingAu
   const reportMarkdown = [
     `### ${def.label} 报告规范自动核查${input.paperTitle ? `：《${input.paperTitle}》` : ''}`,
     '',
-    `- **规则库**：${checklistsData.ruleSetId} v${checklistsData.policyVersion}`,
+    `- **规则库**：${checklistsData.ruleSetId} v${activeVersion}`,
     `- **加权完整度**：${weightedScorePct}%（评级 **${readinessGrade}**，命中 ${reportedCount}/${items.length} 项）`,
     ...(missingCriticalLabels.length ? [`- **高权重缺失项**：${missingCriticalLabels.join('；')}`] : ['- 未检出高权重关键条目缺失。']),
     '',
@@ -80,7 +94,7 @@ export function auditReportingGuideline(input: ReportingAuditInput): ReportingAu
   return {
     schemaVersion: 1,
     policyRuleSetId: checklistsData.ruleSetId,
-    policyVersion: checklistsData.policyVersion,
+    policyVersion: activeVersion,
     guideline: input.guideline,
     guidelineLabel: def.label,
     paperTitle: String(input.paperTitle ?? '').trim() || '未命名文献',

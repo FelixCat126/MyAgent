@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertAllowedResearchUrl,
+  normalizeArxivAtom,
   normalizeClinicalTrials,
+  normalizeCrossref,
   normalizeEuropePmc,
   normalizeOpenAlex,
   reconstructOpenAlexAbstract,
@@ -31,6 +33,12 @@ describe('authoritativeResearch IPC connector', () => {
 
     const oa = normalizeOpenAlex({ results: [{ doi: 'https://doi.org/10.1000/xyz', display_name: 'Cold Plate', publication_year: 2024, abstract_inverted_index: { Novel: [0], fin: [1] } }] });
     expect(oa[0]).toMatchObject({ id: 'https://doi.org/10.1000/xyz', source: 'openalex', abstractOrSummary: 'Novel fin' });
+
+    const cr = normalizeCrossref({ message: { items: [{ DOI: '10.1000/abc', title: ['Thermal Study'], author: [{ given: 'Ada', family: 'Lovelace' }], issued: { 'date-parts': [[2025]] }, 'container-title': ['Nature'] }] } });
+    expect(cr[0]).toMatchObject({ id: 'DOI:10.1000/abc', source: 'crossref', year: '2025', venue: 'Nature' });
+
+    const ax = normalizeArxivAtom('<feed><entry><id>http://arxiv.org/abs/2501.00001v1</id><title>Cool Fin</title><summary>High flux.</summary><published>2025-01-01T00:00:00Z</published><author><name>Bob</name></author></entry></feed>');
+    expect(ax[0]).toMatchObject({ id: 'arXiv:2501.00001v1', source: 'arxiv', year: '2025', abstractOrSummary: 'High flux.' });
   });
 
   it('rejects unsupported sources and empty queries cleanly', async () => {

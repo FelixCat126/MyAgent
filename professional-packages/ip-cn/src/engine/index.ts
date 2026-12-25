@@ -21,3 +21,6 @@ export * from './ftoInfringement';
 export * from './ipPortfolioStrategy';
 export * from './priorArtChart';
 export * from './designAndNiceDefense';
+export * from './claimTree';
+export * from './globalFilingAndScope';
+export * from './infringementAndPct';

@@ -39,6 +39,16 @@ function normalizePublicKey(input: PackPublicKeyInput): KeyObject {
   return key;
 }
 
+function decodeEd25519Signature(value: string): Buffer {
+  let signatureBytes: Buffer;
+  try { signatureBytes = Buffer.from(value, 'base64'); }
+  catch { throw new Error('Pack signature is not valid base64'); }
+  if (signatureBytes.length !== 64 || signatureBytes.toString('base64') !== value) {
+    throw new Error('Pack signature must be canonical base64 Ed25519');
+  }
+  return signatureBytes;
+}
+
 /** Explicit key IDs prevent an otherwise valid signature from crossing trust domains. */
 export class PackKeyring {
   private readonly keys = new Map<string, NormalizedKey>();
@@ -67,11 +77,18 @@ export class PackKeyring {
     const selected = this.keys.get(signature.keyId);
     if (!selected || selected.publisherId !== manifest.publisherId) throw new Error(`Unknown or untrusted pack signing key: ${signature.keyId}`);
     if (signature.algorithm !== 'Ed25519') throw new Error('Pack signature algorithm must be Ed25519');
-    let signatureBytes: Buffer;
-    try { signatureBytes = Buffer.from(signature.value, 'base64'); }
-    catch { throw new Error('Pack signature is not valid base64'); }
-    if (signatureBytes.length !== 64 || signatureBytes.toString('base64') !== signature.value) throw new Error('Pack signature must be canonical base64 Ed25519');
-    return verifyEd25519(null, Buffer.from(canonicalProfessionalPackManifest(manifest), 'utf8'), selected.key, signatureBytes);
+    return verifyEd25519(
+      null,
+      Buffer.from(canonicalProfessionalPackManifest(manifest), 'utf8'),
+      selected.key,
+      decodeEd25519Signature(signature.value),
+    );
+  }
+
+  verifyDetached(keyId: string, message: Buffer, signatureBase64: string): boolean {
+    const selected = this.keys.get(keyId);
+    if (!selected) throw new Error(`未知微规则包签名密钥：${keyId}`);
+    return verifyEd25519(null, message, selected.key, decodeEd25519Signature(signatureBase64));
   }
 }
 

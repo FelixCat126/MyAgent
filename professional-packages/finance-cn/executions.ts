@@ -732,5 +732,65 @@ export const FINANCE_CN_EXECUTIONS: FinanceExecutionDeclaration[] = [
         outputKey: "calculated"
       }
     ]
+  },
+  {
+    id: "finance-variance-bridge",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-variance-bridge-direct",
+        title: "执行量/价/单位成本/费用 Decimal 预算差异桥分解及 12 期滚存现金流谷值预警",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-deferred-tax-etr",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-deferred-tax-etr",
+        title: "CAS 18 递延所得税（DTA/DTL）、有效税率调节桥与 5/10 年亏损弥补到期预警",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-benford-audit",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-benford-audit",
+        title: "法证审计 Benford 首位数字分布异常检测（χ² 与 Nigrini MAD）",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
+  },
+  {
+    id: "finance-cashflow-mus",
+    operation: "run",
+    purpose: "business",
+    steps: [
+      {
+        id: "run-cashflow-mus",
+        title: "13周滚动现金流缺口预测、试算平衡校验及货币单元抽样（MUS）",
+        kind: "engine",
+        operation: "run",
+        input: { kind: "reference", source: "input", path: "$" },
+        outputKey: "calculated"
+      }
+    ]
   }
 ];

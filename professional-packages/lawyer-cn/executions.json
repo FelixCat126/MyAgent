@@ -130,6 +130,34 @@
     ]
   },
   {
+    "id": "pro.citation-audit",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.citation-audit", "title": "扫描文书中的已废止旧法引用（合同法/担保法/物权法/侵权责任法等）并提示《民法典》替代条款", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "citations" }
+    ]
+  },
+  {
+    "id": "pro.enforcement-waterfall",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.enforcement-waterfall", "title": "测算强制执行法定清偿瀑布、阶梯执行费及民诉法第264条日万分之1.75加倍利息", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "waterfall" }
+    ]
+  },
+  {
+    "id": "pro.proof-matrix",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.proof-matrix", "title": "建立构成要件×举证责任×现有证据矩阵，精准标红败诉致命断点", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "proof-matrix" }
+    ]
+  },
+  {
+    "id": "pro.fact-timeline",
+    "operation": "run", "purpose": "business",
+    "steps": [
+      { "id": "pro.fact-timeline", "title": "渲染案件关键事实时间轴矢量 SVG 并自动标红同日金额/标记冲突", "kind": "engine", "operation": "run", "input": { "kind": "reference", "source": "input", "path": "$" }, "outputKey": "fact-timeline" }
+    ]
+  },
+  {
     "id": "pro.playbook",
     "operation": "run", "purpose": "business",
     "steps": [

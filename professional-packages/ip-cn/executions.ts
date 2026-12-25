@@ -168,4 +168,40 @@ export const IP_CN_EXECUTIONS: PackExecutionDeclaration[] = [
       },
     ],
   },
+  {
+    id: 'ip-cn-claim-tree', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'claim-tree-engine', title: '校验权利要求依赖树（循环/缺失/多引多违反细则第22条）并渲染纯矢量 SVG 拓扑图', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-global-timeline', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'global-timeline-engine', title: '推算巴黎公约/PCT 全球优先权与 30/31 月国家阶段期限表及同日双报节点', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-claim-scope', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'claim-scope-engine', title: '量化评估权利要求保护范围宽窄度并对比修改前后扩缩风险', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
+  {
+    id: 'ip-cn-infringement-pct', operation: 'run', purpose: 'business',
+    steps: [
+      {
+        id: 'infringement-pct-engine', title: '专利全面覆盖/等同原则侵权判定打分卡及 PCT 中英双语权利要求一致性核查', kind: 'engine', operation: 'run',
+        input: { kind: 'reference', source: 'input', path: '$' }, outputKey: 'drafted',
+      },
+    ],
+  },
 ];

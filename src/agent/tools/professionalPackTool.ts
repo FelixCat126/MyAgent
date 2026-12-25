@@ -3,6 +3,10 @@ import type { RuntimeTask } from '../../features/runtime/api';
 import { useMatterStore } from '../../features/matters/store';
 import { useChatStore } from '../../store/chatStore';
 import { createAgentCancelledError } from '../browser/agentBrowserController';
+import { evaluateRulepackFreshness, type RulepackFreshnessReport } from '../../features/packs/rulepackFreshness';
+import { unpackPackRichArtifacts } from './packArtifactUnpacker';
+import { hydratePackLineage, recordPackLineage } from './packCheckpointStore';
+import { buildPackSchemaRepairHint, normalizePackExecutionInput } from './packInputNormalizer';
 
 export const ALLOWED_AGENT_PACK_IDS = new Set([
   'finance-cn',
@@ -80,6 +84,7 @@ function extractVerificationEnvelope(rawResult: unknown): {
   fingerprint?: string;
   disclaimer?: string;
   issuesCount?: number;
+  freshness?: RulepackFreshnessReport;
 } {
   if (!rawResult || typeof rawResult !== 'object') return {};
   const candidates: Array<Record<string, unknown>> = [];
@@ -96,6 +101,7 @@ function extractVerificationEnvelope(rawResult: unknown): {
   let fingerprint: string | undefined;
   let disclaimer: string | undefined;
   let issuesCount: number | undefined;
+  let freshness: RulepackFreshnessReport | undefined;
   for (const rec of candidates) {
     if (!fingerprint) {
       for (const k of ['resultFingerprint', 'sourceFingerprint', 'fingerprint']) {
@@ -112,11 +118,16 @@ function extractVerificationEnvelope(rawResult: unknown): {
         if (Array.isArray(rec[k])) { issuesCount = (rec[k] as unknown[]).length; break; }
       }
     }
+    if (!freshness) {
+      const report = evaluateRulepackFreshness(rec);
+      if (report) freshness = report;
+    }
   }
   return {
     ...(fingerprint ? { fingerprint } : {}),
     ...(disclaimer ? { disclaimer } : {}),
     ...(issuesCount !== undefined ? { issuesCount } : {}),
+    ...(freshness ? { freshness } : {}),
   };
 }
 
@@ -161,24 +172,36 @@ export async function executeProfessionalPackTool(
 
   if (shouldCancel?.()) throw createAgentCancelledError();
   const activeMatterId = useMatterStore.getState().activeMatterId ?? undefined;
+  const normalized = normalizePackExecutionInput(selected.id, call.input);
   const started = await window.electron.professionalPackRun({
     requestId: `agent-pack:${crypto.randomUUID()}`,
     packId: call.packId,
     executionId: selected.id,
     operation: 'run',
-    input: call.input,
+    input: normalized.input,
     workspaceId: activeMatterId,
     expectedOrigin: active.origin,
   });
 
   if (!started.ok) {
-    return { text: `错误：${started.error}`, files: [], notExecuted: true };
+    const hint = buildPackSchemaRepairHint(selected.id);
+    return { text: `错误：${started.error}${hint ? `\n${hint}` : ''}`, files: [], notExecuted: true };
   }
 
   const attachPackCardToActiveMessage = (
     status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted',
     currentStep?: string,
-    extra?: { deterministic?: boolean; fingerprint?: string },
+    extra?: {
+      deterministic?: boolean;
+      fingerprint?: string;
+      revision?: number;
+      parentTaskId?: string;
+      freshnessWarning?: string;
+      overlayPolicyVersion?: string;
+      artifactCount?: number;
+      artifactNames?: string[];
+      artifactWarnings?: string[];
+    },
   ) => {
     const chatState = useChatStore.getState();
     const sid = targetSessionId ?? chatState.currentSessionId;
@@ -196,6 +219,13 @@ export async function executeProfessionalPackTool(
             status,
             ...(extra?.deterministic ? { deterministic: true } : {}),
             ...(extra?.fingerprint ? { fingerprint: extra.fingerprint } : {}),
+            ...(extra?.revision ? { revision: extra.revision } : {}),
+            ...(extra?.parentTaskId ? { parentTaskId: extra.parentTaskId } : {}),
+            ...(extra?.freshnessWarning ? { freshnessWarning: extra.freshnessWarning } : {}),
+            ...(extra?.overlayPolicyVersion ? { overlayPolicyVersion: extra.overlayPolicyVersion } : {}),
+            ...(extra?.artifactCount ? { artifactCount: extra.artifactCount } : {}),
+            ...(extra?.artifactNames?.length ? { artifactNames: extra.artifactNames } : {}),
+            ...(extra?.artifactWarnings?.length ? { artifactWarnings: extra.artifactWarnings } : {}),
             ...(currentStep ? { currentStep } : {}),
           },
         },
@@ -221,17 +251,48 @@ export async function executeProfessionalPackTool(
 
   if (settled.status === 'failed' || settled.status === 'cancelled') {
     attachPackCardToActiveMessage(settled.status, settled.error || selected.id);
+    const hint = buildPackSchemaRepairHint(selected.id);
     return {
-      text: `错误：职业包 ${call.packId} 执行${settled.status === 'cancelled' ? '已取消' : '失败'}：${settled.error || '未知错误'}`,
+      text: `错误：职业包 ${call.packId} 执行${settled.status === 'cancelled' ? '已取消' : '失败'}：${settled.error || '未知错误'}${hint && settled.status === 'failed' ? `\n${hint}` : ''}`,
       files: [],
     };
   }
 
   const verification = extractVerificationEnvelope(settled.result);
+  const scopeKey = activeMatterId ?? targetSessionId ?? 'default';
+  await hydratePackLineage(scopeKey);
+  const overlayPolicyVersion = verification.freshness?.policyVersion;
+  const lineage = recordPackLineage({
+    scopeKey,
+    packId: call.packId,
+    taskId: settled.id,
+    executionId: selected.id,
+    fingerprint: verification.fingerprint,
+    overlayPolicyVersion,
+  });
+  const unpacked = await unpackPackRichArtifacts({
+    packId: call.packId,
+    executionId: selected.id,
+    rawResult: settled.result,
+  });
+  const freshnessWarning = verification.freshness && verification.freshness.status !== 'fresh'
+    ? verification.freshness.message
+    : undefined;
+
   attachPackCardToActiveMessage(
     settled.status === 'awaiting_action' ? 'awaiting_action' : 'completed',
     `${active.manifest.rolePack.name} v${active.origin.version} · ${selected.id}`,
-    { deterministic: true, fingerprint: verification.fingerprint },
+    {
+      deterministic: true,
+      fingerprint: verification.fingerprint,
+      revision: lineage.revision,
+      parentTaskId: lineage.parentTaskId,
+      freshnessWarning,
+      overlayPolicyVersion,
+      artifactCount: unpacked.files.length || undefined,
+      artifactNames: unpacked.files.map((f) => f.name),
+      artifactWarnings: unpacked.warnings,
+    },
   );
 
   const resultPayload = {
@@ -243,11 +304,20 @@ export async function executeProfessionalPackTool(
     matterId: activeMatterId ?? null,
     status: settled.status,
     deterministic: true,
+    inputNormalized: normalized.normalized,
+    lineage: {
+      revision: lineage.revision,
+      ...(lineage.parentTaskId ? { parentTaskId: lineage.parentTaskId } : {}),
+      ...(lineage.previousFingerprint ? { previousFingerprint: lineage.previousFingerprint } : {}),
+      ...(overlayPolicyVersion ? { overlayPolicyVersion } : {}),
+    },
     verification,
-    result: settled.result ?? null,
+    ...(unpacked.files.length ? { generatedArtifacts: unpacked.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
+    ...(unpacked.warnings.length ? { artifactWarnings: unpacked.warnings } : {}),
+    result: unpacked.compactedResult ?? null,
   };
   return {
     text: JSON.stringify(resultPayload).slice(0, 24_000),
-    files: [],
+    files: unpacked.files,
   };
 }

@@ -30,26 +30,54 @@ export interface TaxFilingMapResult {
 
 const TAX_FILING_DISCLAIMER = '电子税务局申报表栏次映射基于 CN-TAX-POLICY-2026 基准规则生成，仅供申报前人工核对与底稿归档，不构成自动报税或法定鉴证意见。';
 
-export function getTaxPolicyInfo() {
+export interface TaxPolicyOverlayInput {
+  policyVersion?: string;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+  cit?: Partial<typeof taxPolicy.cit>;
+  vat?: Partial<typeof taxPolicy.vat>;
+  iit?: Partial<typeof taxPolicy.iit>;
+}
+
+function resolveTaxPolicy(overlay?: TaxPolicyOverlayInput) {
+  if (!overlay || typeof overlay !== 'object') {
+    return { policy: taxPolicy, overlayApplied: false };
+  }
+  const policy = {
+    ...taxPolicy,
+    policyVersion: typeof overlay.policyVersion === 'string' && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : taxPolicy.policyVersion,
+    effectiveFrom: typeof overlay.effectiveFrom === 'string' && overlay.effectiveFrom.trim() ? overlay.effectiveFrom.trim() : taxPolicy.effectiveFrom,
+    effectiveTo: typeof overlay.effectiveTo === 'string' && overlay.effectiveTo.trim() ? overlay.effectiveTo.trim() : taxPolicy.effectiveTo,
+    cit: overlay.cit && typeof overlay.cit === 'object' ? { ...taxPolicy.cit, ...overlay.cit } : taxPolicy.cit,
+    vat: overlay.vat && typeof overlay.vat === 'object' ? { ...taxPolicy.vat, ...overlay.vat } : taxPolicy.vat,
+    iit: overlay.iit && typeof overlay.iit === 'object' ? { ...taxPolicy.iit, ...overlay.iit } : taxPolicy.iit,
+  };
+  return { policy, overlayApplied: true };
+}
+
+export function getTaxPolicyInfo(overlay?: TaxPolicyOverlayInput) {
+  const { policy, overlayApplied } = resolveTaxPolicy(overlay);
   return {
     schemaVersion: 1 as const,
-    ruleSetId: taxPolicy.ruleSetId,
-    policyVersion: taxPolicy.policyVersion,
-    jurisdiction: taxPolicy.jurisdiction,
-    effectiveFrom: taxPolicy.effectiveFrom,
-    effectiveTo: taxPolicy.effectiveTo,
-    reviewStatus: taxPolicy.reviewStatus,
-    cit: taxPolicy.cit,
-    vat: taxPolicy.vat,
-    iit: taxPolicy.iit,
+    ruleSetId: policy.ruleSetId,
+    policyVersion: policy.policyVersion,
+    jurisdiction: policy.jurisdiction,
+    effectiveFrom: policy.effectiveFrom,
+    effectiveTo: policy.effectiveTo,
+    reviewStatus: policy.reviewStatus,
+    overlayApplied,
+    cit: policy.cit,
+    vat: policy.vat,
+    iit: policy.iit,
   };
 }
 
-export function buildTaxFilingMap(input: TaxFilingMapInput): TaxFilingMapResult {
+export function buildTaxFilingMap(input: TaxFilingMapInput, overlay?: TaxPolicyOverlayInput): TaxFilingMapResult {
+  const { policy } = resolveTaxPolicy(overlay);
   const citLines: TaxFilingLineMapping[] = [];
   const vatLines: TaxFilingLineMapping[] = [];
-  const formsCit = taxPolicy.cit.filingForms;
-  const formsVat = taxPolicy.vat.filingForms;
+  const formsCit = policy.cit.filingForms;
+  const formsVat = policy.vat.filingForms;
 
   if (input.cit) {
     const cit = calculateCitAnnualAdjustment(input.cit);
@@ -101,7 +129,7 @@ export function buildTaxFilingMap(input: TaxFilingMapInput): TaxFilingMapResult 
   }
 
   const lines = [
-    `## 电子税务局申报表栏次映射（规则包：${taxPolicy.ruleSetId} v${taxPolicy.policyVersion}）`,
+    `## 电子税务局申报表栏次映射（规则包：${policy.ruleSetId} v${policy.policyVersion}）`,
     '',
     ...(citLines.length ? [
       '### 企业所得税汇算清缴（A类）',
@@ -122,10 +150,10 @@ export function buildTaxFilingMap(input: TaxFilingMapInput): TaxFilingMapResult 
 
   return {
     schemaVersion: 1,
-    policyRuleSetId: taxPolicy.ruleSetId,
-    policyVersion: taxPolicy.policyVersion,
-    effectiveFrom: taxPolicy.effectiveFrom,
-    effectiveTo: taxPolicy.effectiveTo,
+    policyRuleSetId: policy.ruleSetId,
+    policyVersion: policy.policyVersion,
+    effectiveFrom: policy.effectiveFrom,
+    effectiveTo: policy.effectiveTo,
     citLines,
     vatLines,
     reportMarkdown: lines.join('\n'),

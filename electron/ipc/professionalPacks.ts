@@ -12,6 +12,7 @@ import {
   type ProfessionalPackRunInput,
 } from '../../src/features/packs/api';
 import { professionalPackErrorMessage } from '../pack-service/errors';
+import { loadEffectiveRulepackOverlay } from './rulepackOverlayIpc';
 import type { ProfessionalPackCatalogService } from '../pack-service/catalogService';
 import type { ProfessionalPackSourceService } from '../pack-service/sourceService';
 import type { ProfessionalPackWorkbookDiscoveryService } from '../pack-service/workbookDiscoveryService';
@@ -154,7 +155,19 @@ export function registerProfessionalPacksIpc(options: RegisterProfessionalPacksI
     return { ok: true };
   }));
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.run, result(async (arg: ProfessionalPackRunInput) => {
-    const task = await options.taskService.run(arg as ProfessionalPackRunRequest);
+    const rawInput = arg && typeof arg.input === 'object' && arg.input && !Array.isArray(arg.input)
+      ? { ...(arg.input as Record<string, unknown>) }
+      : arg?.input;
+    if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+      // Never trust a renderer-supplied rulepack overlay: always strip first, then
+      // attach only a disk-persisted, Ed25519-reverified, currently effective overlay.
+      delete (rawInput as Record<string, unknown>).__rulepackOverlay;
+      const overlay = await loadEffectiveRulepackOverlay(String(arg.packId ?? ''));
+      if (overlay) {
+        (rawInput as Record<string, unknown>).__rulepackOverlay = overlay;
+      }
+    }
+    const task = await options.taskService.run({ ...arg, input: rawInput } as ProfessionalPackRunRequest);
     return { ok: true, taskId: task.id };
   }));
   handle(PROFESSIONAL_PACK_IPC_CHANNELS.review, result(async (arg: ProfessionalPackReviewInput) => {

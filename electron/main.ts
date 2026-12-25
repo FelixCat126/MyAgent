@@ -77,6 +77,12 @@ import { registerNotificationIpc, attachNotificationMainWindow } from './ipc/app
 registerNotificationIpc();
 import { registerAuthoritativeResearchIpc } from './ipc/authoritativeResearch';
 registerAuthoritativeResearchIpc();
+import { registerPackRichArtifactsIpc } from './ipc/packRichArtifacts';
+registerPackRichArtifactsIpc();
+import { registerRulepackOverlayIpc } from './ipc/rulepackOverlayIpc';
+registerRulepackOverlayIpc();
+import { registerPackLineageIpc } from './ipc/packLineageIpc';
+registerPackLineageIpc();
 import {
   attachRemoteGatewayMainWindow,
   bootstrapRemoteGatewayFromDisk,

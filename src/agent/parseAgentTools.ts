@@ -34,7 +34,7 @@ export type AgentToolCall =
   | { tool: 'data_calculate'; calculation: DataCalculationRequest; raw: string }
   | { tool: 'mcp_call'; connectionId: string; name: string; args: Record<string,unknown>; raw: string }
   | { tool: 'professional_pack_run'; packId: string; executionId?: string; input: Record<string, unknown>; raw: string }
-  | { tool: 'authoritative_research_search'; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex'; query: string; limit?: number; raw: string };
+  | { tool: 'authoritative_research_search'; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex' | 'crossref' | 'arxiv'; query: string; limit?: number; raw: string };
 
 const LOCAL_TOOL_NAMES = new Set<string>([
   'local_search',
@@ -162,9 +162,9 @@ export function parseLocalToolCall(raw: string): AgentToolCall | null {
   if (tool === 'authoritative_research_search') {
     const source = String(obj.source ?? '').trim();
     const query = typeof obj.query === 'string' ? obj.query.trim() : '';
-    if (!['pubmed', 'europepmc', 'clinicaltrials', 'openalex'].includes(source) || !query) return null;
+    if (!['pubmed', 'europepmc', 'clinicaltrials', 'openalex', 'crossref', 'arxiv'].includes(source) || !query) return null;
     const limit = typeof obj.limit === 'number' && Number.isFinite(obj.limit) ? Math.max(1, Math.min(10, Math.floor(obj.limit))) : undefined;
-    return { tool, source: source as 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex', query, ...(limit ? { limit } : {}), raw };
+    return { tool, source: source as 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex' | 'crossref' | 'arxiv', query, ...(limit ? { limit } : {}), raw };
   }
   if (tool === 'local_search') {
     const query = typeof obj.query === 'string' ? obj.query.trim() : '';

@@ -4423,6 +4423,82 @@
       ]
     },
     {
+      "id": "pro.citation-audit",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.citation-audit",
+          "title": "扫描文书中的已废止旧法引用（合同法/担保法/物权法/侵权责任法等）并提示《民法典》替代条款",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "citations"
+        }
+      ]
+    },
+    {
+      "id": "pro.enforcement-waterfall",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.enforcement-waterfall",
+          "title": "测算强制执行法定清偿瀑布、阶梯执行费及民诉法第264条日万分之1.75加倍利息",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "waterfall"
+        }
+      ]
+    },
+    {
+      "id": "pro.proof-matrix",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.proof-matrix",
+          "title": "建立构成要件×举证责任×现有证据矩阵，精准标红败诉致命断点",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "proof-matrix"
+        }
+      ]
+    },
+    {
+      "id": "pro.fact-timeline",
+      "operation": "run",
+      "purpose": "business",
+      "steps": [
+        {
+          "id": "pro.fact-timeline",
+          "title": "渲染案件关键事实时间轴矢量 SVG 并自动标红同日金额/标记冲突",
+          "kind": "engine",
+          "operation": "run",
+          "input": {
+            "kind": "reference",
+            "source": "input",
+            "path": "$"
+          },
+          "outputKey": "fact-timeline"
+        }
+      ]
+    },
+    {
       "id": "pro.playbook",
       "operation": "run",
       "purpose": "business",
@@ -5574,8 +5650,8 @@
     },
     {
       "path": "executions.json",
-      "size": 31965,
-      "sha256": "8bf4aff6bffe2ef0372cfdccf148f00f24cc5d8f75fa648c8a9f31626b58c65b"
+      "size": 33537,
+      "sha256": "0078a723c1a86b770e93b23f6fa42a6967827fc8732cd2fe150eaa7a7341a51c"
     },
     {
       "path": "history/releases.json",
@@ -5714,8 +5790,8 @@
     },
     {
       "path": "runtime/engine.js",
-      "size": 484638,
-      "sha256": "36791c570e9820ad8bc58b2a1f7982c21d6cba6f84cbd7cfa94a241ea2b9bf4d"
+      "size": 499314,
+      "sha256": "cf3b6860b3dcd0a20e1d5120ee625b34286d162d85d5d29856e3dd139c5ec8f8"
     },
     {
       "path": "workspace.json",

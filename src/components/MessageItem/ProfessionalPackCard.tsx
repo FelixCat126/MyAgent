@@ -9,6 +9,13 @@ export interface ProfessionalPackCardProps {
   executionId?: string;
   deterministic?: boolean;
   fingerprint?: string;
+  revision?: number;
+  parentTaskId?: string;
+  freshnessWarning?: string;
+  overlayPolicyVersion?: string;
+  artifactCount?: number;
+  artifactNames?: string[];
+  artifactWarnings?: string[];
   taskId: string;
   status: RuntimeTask['status'];
   currentStep?: string;
@@ -24,7 +31,7 @@ function errorText(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
-export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ packId, packName, executionId, deterministic, fingerprint, taskId, status, currentStep }) => {
+export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ packId, packName, executionId, deterministic, fingerprint, revision, parentTaskId, freshnessWarning, overlayPolicyVersion, artifactCount, artifactNames, artifactWarnings, taskId, status, currentStep }) => {
   const validTaskId = hasRuntimeTaskId(taskId);
   const [task, setTask] = useState<RuntimeTask>();
   const [snapshotError, setSnapshotError] = useState(false);
@@ -137,9 +144,27 @@ export const ProfessionalPackCard: React.FC<ProfessionalPackCardProps> = ({ pack
           确定性沙箱核验
         </span>
       ) : null}
+      {revision ? (
+        <span className="inline-flex items-center rounded-full bg-cyan-50 px-1.5 py-0.5 font-mono text-[10px] text-cyan-700 ring-1 ring-inset ring-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:ring-cyan-800/70">
+          Rev {revision}{parentTaskId ? ' · 已衔接前版' : ''}
+        </span>
+      ) : null}
+      {artifactCount ? (
+        <span className="inline-flex items-center rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-700 dark:bg-slate-800 dark:text-slate-300">
+          已附 {artifactCount} 份产物
+        </span>
+      ) : null}
+      {overlayPolicyVersion ? (
+        <span className="inline-flex items-center rounded-full bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] text-indigo-700 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:ring-indigo-800/70">
+          规则 v{overlayPolicyVersion}
+        </span>
+      ) : null}
     </div>
     <p className="mt-2 flex items-center gap-1.5 text-stone-500 dark:text-slate-400"><FiClock />{statusText}</p>
     {fingerprint ? <p className="mt-1 break-all font-mono text-[10px] text-emerald-700/80 dark:text-emerald-400/80">校验指纹：{fingerprint.slice(0, 16)}…{executionId ? ` · 入口：${executionId}` : ''}</p> : null}
+    {freshnessWarning ? <p role="status" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">规则新鲜度提示：{freshnessWarning}</p> : null}
+    {artifactNames?.length ? <p className="mt-1 text-[10px] text-stone-500 dark:text-slate-400">随附产物：{artifactNames.join('、')}</p> : null}
+    {artifactWarnings?.length ? <p role="status" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">产物降级提示：{artifactWarnings.join('；')}</p> : null}
     {projection.error ? <p role="alert" className="mt-2 whitespace-pre-wrap break-words text-amber-700 dark:text-amber-300">{projection.error}</p> : null}
     {snapshotError ? <p role="status" className="mt-2 text-stone-500 dark:text-slate-400">暂时无法读取任务快照，将持续等待运行事件更新。</p> : null}
     {actionError ? <p role="alert" className="mt-2 whitespace-pre-wrap break-words text-rose-700 dark:text-rose-300">{actionError}</p> : null}

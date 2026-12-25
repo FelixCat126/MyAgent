@@ -39,6 +39,13 @@ export interface Message {
       executionId?: string;
       deterministic?: boolean;
       fingerprint?: string;
+      revision?: number;
+      parentTaskId?: string;
+      freshnessWarning?: string;
+      overlayPolicyVersion?: string;
+      artifactCount?: number;
+      artifactNames?: string[];
+      artifactWarnings?: string[];
       taskId: string;
       status: 'running' | 'awaiting_action' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
       currentStep?: string;

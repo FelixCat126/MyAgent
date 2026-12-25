@@ -6,7 +6,11 @@ import { runMetaAdvancedDiagnostics } from './metaAdvanced';
 import { runMetaAnalysis } from './metaAnalysis';
 import { analyzeMedicalPaper } from './paperAnalysis';
 import { renderKmCurveSvg, renderMetaForestPlotSvg, renderRocCurveSvg } from './plots';
-import { auditReportingGuideline } from './reportingChecklist';
+import { auditReportingGuideline, type ReportingChecklistOverlayInput } from './reportingChecklist';
+import { runCoxRegression, runPropensityScoreMatching } from './causalAndSurvivalPro';
+import { auditReferencesAgainstMetadata } from './referenceVerifier';
+import { applyMultipleTestingCorrection, calculateClusterSampleSize, calculateEValue, renderFunnelPlotSvg } from './epidemiologyCeiling';
+import { evaluateGradeOutcome, renderRob2TrafficLightSvg } from './rob2AndGrade';
 import { runMultivariableLogisticRegression, runSubgroupInteractionAnalysis } from './regressionAndSubgroup';
 import { analyzeRocAndDca } from './rocAnalysis';
 import { estimateSampleSize } from './sampleSize';
@@ -55,7 +59,15 @@ function validateResearch(raw: unknown): MedicalResearchRequest {
     || (req.rocAnalyses?.length ?? 0) > 0
     || (req.logisticModels?.length ?? 0) > 0
     || (req.subgroupInteractions?.length ?? 0) > 0
-    || (req.reportingChecklists?.length ?? 0) > 0;
+    || (req.reportingChecklists?.length ?? 0) > 0
+    || (req.coxModels?.length ?? 0) > 0
+    || (req.psmAnalyses?.length ?? 0) > 0
+    || (req.referenceAudits?.length ?? 0) > 0
+    || (req.eValueAnalyses?.length ?? 0) > 0
+    || (req.clusterSampleSizes?.length ?? 0) > 0
+    || (req.multipleTesting?.length ?? 0) > 0
+    || (req.rob2Assessments?.length ?? 0) > 0
+    || (req.gradeOutcomes?.length ?? 0) > 0;
   if (!hasAny) {
     throw new Error('请至少提供医学论文、医学数据集、生存分析、ROC/AUC、多因素Logistic回归、亚组交互、队列基线变量、二分类结局、Meta分析、诊断试验、样本量估算或文献证据分级中的一项数据');
   }
@@ -75,11 +87,19 @@ function validateResearch(raw: unknown): MedicalResearchRequest {
     logisticModels: req.logisticModels ?? [],
     subgroupInteractions: req.subgroupInteractions ?? [],
     reportingChecklists: req.reportingChecklists ?? [],
+    coxModels: req.coxModels ?? [],
+    psmAnalyses: req.psmAnalyses ?? [],
+    referenceAudits: req.referenceAudits ?? [],
+    eValueAnalyses: req.eValueAnalyses ?? [],
+    clusterSampleSizes: req.clusterSampleSizes ?? [],
+    multipleTesting: req.multipleTesting ?? [],
+    rob2Assessments: req.rob2Assessments ?? [],
+    gradeOutcomes: req.gradeOutcomes ?? [],
     ...(req.prismaFlow ? { prismaFlow: req.prismaFlow } : {}),
   };
 }
 
-function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult {
+function materializeResult(checkpoint: MedicalCheckpoint, reportingOverlay?: ReportingChecklistOverlayInput): MedicalResearchResult {
   const cohortSummaries = (checkpoint.research.cohortVariables ?? []).map(summarizeCohortVariable);
   const binaryOutcomes = (checkpoint.research.binaryOutcomes ?? []).map(summarizeBinaryOutcome);
   const evidenceAppraisals = (checkpoint.research.evidenceAppraisals ?? []).map(appraiseEvidence);
@@ -95,11 +115,22 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
   const metaDiagnostics = (checkpoint.research.metaAnalyses ?? [])
     .filter((m) => m.studies.length >= 3)
     .map(runMetaAdvancedDiagnostics);
-  const reportingAudits = (checkpoint.research.reportingChecklists ?? []).map(auditReportingGuideline);
+  const reportingAudits = (checkpoint.research.reportingChecklists ?? []).map((item) => auditReportingGuideline(item, reportingOverlay));
+  const coxModels = (checkpoint.research.coxModels ?? []).map(runCoxRegression);
+  const psmAnalyses = (checkpoint.research.psmAnalyses ?? []).map(runPropensityScoreMatching);
+  const referenceAudits = (checkpoint.research.referenceAudits ?? []).map(auditReferencesAgainstMetadata);
+  const eValueAnalyses = (checkpoint.research.eValueAnalyses ?? []).map(calculateEValue);
+  const clusterSampleSizes = (checkpoint.research.clusterSampleSizes ?? []).map(calculateClusterSampleSize);
+  const multipleTesting = (checkpoint.research.multipleTesting ?? []).map(applyMultipleTestingCorrection);
+  const rob2Rendered = (checkpoint.research.rob2Assessments ?? []).map(renderRob2TrafficLightSvg);
+  const rob2Assessments = rob2Rendered.map(({ assessmentName, studies }) => ({ assessmentName, studies }));
+  const gradeTables = (checkpoint.research.gradeOutcomes ?? []).map(evaluateGradeOutcome);
   const plots = {
     forestPlotSvgs: metaAnalyses.map((m) => ({ analysisName: m.analysisName, svg: renderMetaForestPlotSvg(m) })),
+    funnelPlotSvgs: metaAnalyses.map((m) => ({ analysisName: m.analysisName, svg: renderFunnelPlotSvg(m) })),
     kmCurveSvgs: survivalAnalyses.map((s) => ({ analysisName: s.analysisName, svg: renderKmCurveSvg(s) })),
     rocCurveSvgs: rocAnalyses.map((r) => ({ modelName: r.modelName, svg: renderRocCurveSvg(r) })),
+    rob2PlotSvgs: rob2Rendered.map(({ assessmentName, svg }) => ({ assessmentName, svg })),
   };
   const multiPaperSynthesis = synthesizeMultiPaperEvidence(paperAnalyses);
   const prisma = checkpoint.research.prismaFlow;
@@ -126,6 +157,14 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
     subgroupInteractions,
     metaDiagnostics,
     reportingAudits,
+    coxModels,
+    psmAnalyses,
+    referenceAudits,
+    eValueAnalyses,
+    clusterSampleSizes,
+    multipleTesting,
+    rob2Assessments,
+    gradeTables,
     multiPaperSynthesis,
     prismaFlow: prisma ? { ...prisma, consistent: prismaConsistent } : undefined,
     issues: checkpoint.issues,
@@ -149,6 +188,14 @@ function materializeResult(checkpoint: MedicalCheckpoint): MedicalResearchResult
     subgroupInteractions,
     metaDiagnostics,
     reportingAudits,
+    coxModels,
+    psmAnalyses,
+    referenceAudits,
+    eValueAnalyses,
+    clusterSampleSizes,
+    multipleTesting,
+    rob2Assessments,
+    gradeTables,
     plots,
     ...(multiPaperSynthesis ? { multiPaperSynthesis } : {}),
     ...(prisma ? { prismaFlow: { ...prisma, consistent: Boolean(prismaConsistent) } } : {}),
@@ -218,6 +265,28 @@ function buildInitialIssues(result: Omit<MedicalResearchResult, 'issues' | 'read
       });
     }
   }
+  for (const model of result.coxModels) {
+    if (model.epvOverfittingRisk) {
+      issues.push({
+        id: `cox-epv-${model.modelName}`,
+        code: 'COX_LOW_EPV',
+        severity: 'warning',
+        message: `Cox 回归「${model.modelName}」EPV=${model.eventsPerVariable} < 10，存在过拟合风险。`,
+        status: 'pending',
+      });
+    }
+  }
+  for (const audit of result.referenceAudits) {
+    if (audit.issueCount > 0) {
+      issues.push({
+        id: `ref-audit-mismatch`,
+        code: 'REFERENCE_METADATA_MISMATCH',
+        severity: 'warning',
+        message: `参考文献核真发现 ${audit.issueCount}/${audit.totalClaims} 条存在缺失 PMID、年份或主题不符风险，请人工复核。`,
+        status: 'pending',
+      });
+    }
+  }
   if (result.prismaFlow && !result.prismaFlow.consistent) {
     issues.push({
       id: 'prisma-flow-inconsistent',
@@ -234,7 +303,12 @@ export function runMedicalResearchEngine(rawInput: unknown, rawCheckpoint?: unkn
   if (!rawInput || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
     throw new Error('医学研究引擎输入必须是对象');
   }
-  const input = rawInput as MedicalEngineInput;
+  const input = rawInput as MedicalEngineInput & { __rulepackOverlay?: Record<string, unknown> };
+  const ovEnv = input.__rulepackOverlay && typeof input.__rulepackOverlay === 'object' ? input.__rulepackOverlay : undefined;
+  const ovPayload = ovEnv && ovEnv.payload && typeof ovEnv.payload === 'object' ? (ovEnv.payload as ReportingChecklistOverlayInput) : undefined;
+  const reportingOverlay: ReportingChecklistOverlayInput | undefined = ovEnv
+    ? { ...(ovPayload ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ovPayload?.policyVersion }
+    : undefined;
   if (!['run', 'revise', 'review', 'deliver'].includes(input.operation)) {
     throw new Error('operation 必须为 run、revise、review 或 deliver');
   }
@@ -258,7 +332,7 @@ export function runMedicalResearchEngine(rawInput: unknown, rawCheckpoint?: unkn
       deliveryPreparations: [],
       publications: [],
     };
-    const preview = materializeResult(base);
+    const preview = materializeResult(base, reportingOverlay);
     base.issues = buildInitialIssues(preview);
     checkpoint = base;
   } else {
@@ -271,7 +345,7 @@ export function runMedicalResearchEngine(rawInput: unknown, rawCheckpoint?: unkn
       const research = validateResearch(input.research ?? checkpoint.research);
       checkpoint.revision += 1;
       checkpoint.research = research;
-      const preview = materializeResult(checkpoint);
+      const preview = materializeResult(checkpoint, reportingOverlay);
       checkpoint.issues = buildInitialIssues(preview);
     } else if (input.operation === 'review') {
       if (input.revision !== checkpoint.revision) {
@@ -291,7 +365,7 @@ export function runMedicalResearchEngine(rawInput: unknown, rawCheckpoint?: unkn
     }
   }
 
-  const result = materializeResult(checkpoint);
+  const result = materializeResult(checkpoint, reportingOverlay);
   if (input.operation === 'deliver') {
     const mode = input.delivery?.mode ?? 'draft';
     const generationId = String(input.delivery?.generationId ?? '').trim();

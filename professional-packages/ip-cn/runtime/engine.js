@@ -5043,9 +5043,16 @@ ${specificationOrBrief}`,
 
   // src/engine/designAndNiceDefense.ts
   var DEFENSE_DISCLAIMER = "商标尼斯分类防御矩阵与外观设计差异清单基于 CN-IP-STANDARDS-2026 基准规则生成；图像像素级近似与混淆判定必须由代理师结合实物图样人工确认，不构成官方审查或司法侵权结论。";
-  function buildIpDefenseMatrix(input) {
+  function buildIpDefenseMatrix(input, overlay) {
+    const activeStandards = overlay && typeof overlay === "object" ? {
+      ...ip_standards_2026_default,
+      policyVersion: typeof overlay.policyVersion === "string" && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : ip_standards_2026_default.policyVersion,
+      niceClassificationEdition: typeof overlay.niceClassificationEdition === "string" && overlay.niceClassificationEdition.trim() ? overlay.niceClassificationEdition.trim() : ip_standards_2026_default.niceClassificationEdition,
+      filingTypes: overlay.filingTypes && typeof overlay.filingTypes === "object" ? { ...ip_standards_2026_default.filingTypes, ...overlay.filingTypes } : ip_standards_2026_default.filingTypes,
+      niceDefenseClusters: Array.isArray(overlay.niceDefenseClusters) && overlay.niceDefenseClusters.length ? overlay.niceDefenseClusters : ip_standards_2026_default.niceDefenseClusters
+    } : ip_standards_2026_default;
     const clusterId = input.industryCluster ?? "software-ai-saas";
-    const cluster = ip_standards_2026_default.niceDefenseClusters.find((c) => c.clusterId === clusterId) ?? ip_standards_2026_default.niceDefenseClusters[0];
+    const cluster = activeStandards.niceDefenseClusters.find((c) => c.clusterId === clusterId) ?? activeStandards.niceDefenseClusters[0];
     const owned = new Set(input.registeredClasses ?? []);
     const missingCoreClasses = cluster.coreClasses.filter((c) => !owned.has(c));
     const missingDefensiveClasses = cluster.defensiveClasses.filter((c) => !owned.has(c));
@@ -5073,9 +5080,9 @@ ${specificationOrBrief}`,
       };
     }
     const reportMarkdown = [
-      `## 知识产权防御矩阵与外观核查清单（${ip_standards_2026_default.ruleSetId} v${ip_standards_2026_default.policyVersion}）`,
+      `## 知识产权防御矩阵与外观核查清单（${activeStandards.ruleSetId} v${activeStandards.policyVersion}）`,
       "",
-      `- **行业布局簇**：${cluster.label}（尼斯分类 ${ip_standards_2026_default.niceClassificationEdition}）`,
+      `- **行业布局簇**：${cluster.label}（尼斯分类 ${activeStandards.niceClassificationEdition}）`,
       `- **当前覆盖率**：${coveragePct}%（已注册 ${hitTargets}/${totalTargets} 类）`,
       `- **缺失核心类别**：${missingCoreClasses.length ? missingCoreClasses.map((c) => `第${c}类`).join("、") : "无"}`,
       `- **建议补强防御类别**：${missingDefensiveClasses.length ? missingDefensiveClasses.map((c) => `第${c}类`).join("、") : "无"}`,
@@ -5091,10 +5098,10 @@ ${specificationOrBrief}`,
     ].join("\n");
     return {
       schemaVersion: 1,
-      policyRuleSetId: ip_standards_2026_default.ruleSetId,
-      policyVersion: ip_standards_2026_default.policyVersion,
-      niceClassificationEdition: ip_standards_2026_default.niceClassificationEdition,
-      filingTypeRules: ip_standards_2026_default.filingTypes,
+      policyRuleSetId: activeStandards.ruleSetId,
+      policyVersion: activeStandards.policyVersion,
+      niceClassificationEdition: activeStandards.niceClassificationEdition,
+      filingTypeRules: activeStandards.filingTypes,
       recommendedCluster: cluster,
       missingCoreClasses,
       missingDefensiveClasses,
@@ -5104,6 +5111,350 @@ ${specificationOrBrief}`,
       disclaimer: DEFENSE_DISCLAIMER
     };
   }
+
+  // src/engine/claimTree.ts
+  function esc(raw) {
+    return String(raw).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  var TREE_DISCLAIMER = "本权利要求依赖树拓扑图基于显式引用关系生成，辅助核查多引多、循环引用与保护层级梯度，不构成官方审查意见。";
+  function buildClaimDependencyTree(input) {
+    if (!Array.isArray(input.claims) || input.claims.length === 0) {
+      throw new Error("权利要求依赖树至少需要 1 项权利要求");
+    }
+    const byNum = /* @__PURE__ */ new Map();
+    for (const c of input.claims) byNum.set(c.claimNumber, c);
+    const independentClaims = [];
+    const dependentClaims = [];
+    const issues = [];
+    const multiDependent = /* @__PURE__ */ new Set();
+    for (const c of input.claims) {
+      const deps = Array.from(new Set(c.dependsOn ?? []));
+      if (deps.length === 0) independentClaims.push(c.claimNumber);
+      else {
+        dependentClaims.push(c.claimNumber);
+        if (deps.length > 1) multiDependent.add(c.claimNumber);
+        for (const dep of deps) {
+          if (!byNum.has(dep)) {
+            issues.push({ code: "MISSING_PARENT_CLAIM", claimNumber: c.claimNumber, message: `权利要求${c.claimNumber}引用了不存在的权利要求${dep}` });
+          } else if (dep >= c.claimNumber) {
+            issues.push({ code: "FORWARD_OR_SELF_REF", claimNumber: c.claimNumber, message: `权利要求${c.claimNumber}反向或自引用权利要求${dep}` });
+          }
+        }
+      }
+    }
+    for (const c of input.claims) {
+      const deps = Array.from(new Set(c.dependsOn ?? []));
+      if (deps.length > 1) {
+        const badParent = deps.find((d) => multiDependent.has(d));
+        if (badParent !== void 0) {
+          issues.push({ code: "MULTI_DEP_ON_MULTI_DEP", claimNumber: c.claimNumber, message: `违反实施细则第22条：多项从属权利要求${c.claimNumber}引用了另一多项从属权利要求${badParent}` });
+        }
+      }
+    }
+    const depthMemo = /* @__PURE__ */ new Map();
+    const computeDepth = (num, visiting) => {
+      if (depthMemo.has(num)) return depthMemo.get(num);
+      if (visiting.has(num)) {
+        issues.push({ code: "CIRCULAR_DEPENDENCY", claimNumber: num, message: `权利要求${num}存在循环引用` });
+        return 0;
+      }
+      visiting.add(num);
+      const node = byNum.get(num);
+      const deps = (node?.dependsOn ?? []).filter((d) => byNum.has(d));
+      const depth = deps.length === 0 ? 0 : 1 + Math.max(...deps.map((d) => computeDepth(d, visiting)));
+      visiting.delete(num);
+      depthMemo.set(num, depth);
+      return depth;
+    };
+    let maxDepth = 0;
+    for (const c of input.claims) maxDepth = Math.max(maxDepth, computeDepth(c.claimNumber, /* @__PURE__ */ new Set()));
+    const tiers = /* @__PURE__ */ new Map();
+    for (const c of input.claims) {
+      const d = depthMemo.get(c.claimNumber) ?? 0;
+      const arr = tiers.get(d) ?? [];
+      arr.push(c);
+      tiers.set(d, arr);
+    }
+    const maxCols = Math.max(1, ...Array.from(tiers.values()).map((a) => a.length));
+    const nodeW = 132;
+    const nodeH = 44;
+    const colGap = 24;
+    const rowGap = 48;
+    const width = Math.max(480, maxCols * (nodeW + colGap) + 40);
+    const height = (maxDepth + 1) * (nodeH + rowGap) + 74;
+    const coords = /* @__PURE__ */ new Map();
+    for (const [tier, list] of tiers.entries()) {
+      const rowW = list.length * nodeW + (list.length - 1) * colGap;
+      const startX = (width - rowW) / 2;
+      const y = 48 + tier * (nodeH + rowGap);
+      list.forEach((c, idx) => coords.set(c.claimNumber, { x: startX + idx * (nodeW + colGap), y }));
+    }
+    const edges = [];
+    for (const c of input.claims) {
+      const dst = coords.get(c.claimNumber);
+      if (!dst) continue;
+      for (const dep of c.dependsOn ?? []) {
+        const src = coords.get(dep);
+        if (!src) continue;
+        edges.push(`<line x1="${src.x + nodeW / 2}" y1="${src.y + nodeH}" x2="${dst.x + nodeW / 2}" y2="${dst.y}" stroke="#64748b" stroke-width="1.5"/>`);
+      }
+    }
+    const badNums = new Set(issues.map((i) => i.claimNumber));
+    const nodes = input.claims.map((c) => {
+      const pos = coords.get(c.claimNumber);
+      const isIndep = (c.dependsOn ?? []).length === 0;
+      const fill = badNums.has(c.claimNumber) ? "#fef2f2" : isIndep ? "#eff6ff" : "#f0fdf4";
+      const stroke = badNums.has(c.claimNumber) ? "#dc2626" : isIndep ? "#2563eb" : "#16a34a";
+      const label = `权${c.claimNumber} (${isIndep ? "独权" : "从权"})`;
+      const snippet = c.text.replace(/\s+/g, " ").slice(0, 10);
+      return [
+        `<rect x="${pos.x}" y="${pos.y}" width="${nodeW}" height="${nodeH}" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`,
+        `<text x="${pos.x + nodeW / 2}" y="${pos.y + 18}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">${esc(label)}</text>`,
+        `<text x="${pos.x + nodeW / 2}" y="${pos.y + 34}" text-anchor="middle" font-size="9.5" fill="#475569">${esc(snippet)}</text>`
+      ].join("");
+    });
+    const claimTreeSvg = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="权利要求依赖树">`,
+      `<rect width="${width}" height="${height}" fill="#ffffff" rx="8"/>`,
+      `<text x="16" y="24" font-size="13" font-weight="700" fill="#0f172a">权利要求依赖树：${esc(input.title)}（共${input.claims.length}项 · 最大深度${maxDepth + 1}层 · 风险${issues.length}项）</text>`,
+      ...edges,
+      ...nodes,
+      `<text x="16" y="${height - 14}" font-size="10" fill="#64748b">蓝=独立权利要求 ｜ 绿=从属权利要求 ｜ 红=引证异常/细则22条风险</text>`,
+      `</svg>`
+    ].join("");
+    return {
+      schemaVersion: 1,
+      title: input.title,
+      totalClaims: input.claims.length,
+      independentClaims,
+      dependentClaims,
+      maxDepth,
+      issues,
+      claimTreeSvg,
+      disclaimer: TREE_DISCLAIMER
+    };
+  }
+
+  // src/engine/globalFilingAndScope.ts
+  function addMonthsIso2(iso, months) {
+    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) throw new Error(`无效日期格式（需 YYYY-MM-DD）：${iso}`);
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + months, Number(m[3])));
+    return dt.toISOString().slice(0, 10);
+  }
+  var GLOBAL_DISCLAIMER = "本全球优先权与 PCT 期限规划按基准月数计算，未计入当地法定节假日顺延与特殊加速审查规则；正式递交前须由代理师按官方受理回执复核。";
+  function buildGlobalFilingTimeline(input) {
+    const targets = input.targetJurisdictions?.length ? input.targetJurisdictions : ["CN", "US", "EP"];
+    const priorityMonths = input.filingType === "design" ? 6 : 12;
+    const termYears = input.filingType === "invention" ? 20 : input.filingType === "design" ? 15 : 10;
+    const milestones = [
+      { code: "CN-BASE", date: input.firstFilingDate, label: "在先申请日（优先权基准日）", jurisdiction: "CN", legalBasis: "《专利法》第29条" },
+      { code: "PARIS-DEADLINE", date: addMonthsIso2(input.firstFilingDate, priorityMonths), label: `巴黎公约优先权届满（${priorityMonths}个月）`, jurisdiction: targets.join("/"), legalBasis: "《巴黎公约》第4条" }
+    ];
+    if (input.filingType !== "design") {
+      milestones.push(
+        { code: "PCT-INTL-FILING", date: addMonthsIso2(input.firstFilingDate, 12), label: "PCT 国际申请最晚递交日", jurisdiction: "WO", legalBasis: "PCT 条约第8条" },
+        { code: "PCT-PUBLISH", date: addMonthsIso2(input.firstFilingDate, 18), label: "PCT/发明申请 18 个月公开节点", jurisdiction: "WO/CN", legalBasis: "《专利法》第34条" },
+        { code: "PCT-30M", date: addMonthsIso2(input.firstFilingDate, 30), label: "PCT 进入 CN/US/JP 国家阶段（30个月）", jurisdiction: "CN/US/JP", legalBasis: "PCT 条约第22/39条" },
+        { code: "PCT-31M", date: addMonthsIso2(input.firstFilingDate, 31), label: "PCT 进入 EP 欧洲局国家阶段（31个月）", jurisdiction: "EP", legalBasis: "EPC Rule 159" },
+        { code: "CN-SUBSTANTIVE-REQ", date: addMonthsIso2(input.firstFilingDate, 36), label: "中国发明实质审查请求最晚节点（3年）", jurisdiction: "CN", legalBasis: "《专利法》第35条" }
+      );
+    }
+    if (input.sameDayDualFiling && input.filingType === "invention") {
+      milestones.push({
+        code: "DUAL-FILING-ALERT",
+        date: addMonthsIso2(input.firstFilingDate, 24),
+        label: "同日双报注意：发明获批授权前须声明放弃在先实用新型专利权",
+        jurisdiction: "CN",
+        legalBasis: "《专利法》第9条"
+      });
+    }
+    milestones.sort((a, b) => a.date.localeCompare(b.date));
+    const feeMap = {
+      CN: "申请/实审官费低，符合条件可申请 70%-85% 费减",
+      US: "Micro/Small/Large 实体阶梯差异大，需提前核查 IDS 披露义务",
+      EP: "官费与译文/指定国成本较高，建议结合单一专利 UP 评估",
+      JP: "需日语高质量翻译并注意 3 年实审请求期限",
+      KR: "注意 3 年实审请求期及优先权副本 DAS 电子交换"
+    };
+    const estimatedOfficialFeeBands = targets.map((j) => ({ jurisdiction: j, stage: "国家阶段/巴黎直进", note: feeMap[j] ?? "按当地现行官费标准" }));
+    const maxTermExpiryDate = addMonthsIso2(input.firstFilingDate, termYears * 12);
+    const reportMarkdown = [
+      `## 全球专利布局与 PCT/巴黎公约期限表：${input.title}`,
+      "",
+      `- **在先申请日**：${input.firstFilingDate} ｜ **法定最长保护期至**：${maxTermExpiryDate}（${termYears}年）`,
+      "",
+      "| 截止日期 | 节点 | 地域 | 法规依据 |",
+      "|----------|------|------|----------|",
+      ...milestones.map((m) => `| ${m.date} | ${m.label} | ${m.jurisdiction} | ${m.legalBasis} |`),
+      "",
+      `> ${GLOBAL_DISCLAIMER}`
+    ].join("\n");
+    return {
+      schemaVersion: 1,
+      title: input.title,
+      filingType: input.filingType,
+      firstFilingDate: input.firstFilingDate,
+      maxTermExpiryDate,
+      milestones,
+      estimatedOfficialFeeBands,
+      reportMarkdown,
+      disclaimer: GLOBAL_DISCLAIMER
+    };
+  }
+  function scoreClaim(text) {
+    const flags = [];
+    let score = 80;
+    let transitionType = "unknown";
+    if (/包括|包含|comprising/i.test(text)) transitionType = "open";
+    else if (/由.*组成|consisting of/i.test(text)) {
+      transitionType = "closed";
+      score -= 25;
+      flags.push("封闭式措辞“由...组成”显著收窄保护范围。");
+    } else if (/基本由.*组成|consisting essentially of/i.test(text)) {
+      transitionType = "semi-open";
+      score -= 12;
+    }
+    const numericMatches = text.match(/\d+(?:\.\d+)?\s*(?:%|℃|mm|cm|nm|ms|s|Hz|kHz|MHz|W|kW|V|mV|MPa|Pa)/gi) ?? [];
+    if (numericMatches.length > 0) {
+      score -= Math.min(25, numericMatches.length * 6);
+      flags.push(`含 ${numericMatches.length} 处数值/单位限定，缩小字面覆盖范围但增强稳定性。`);
+    }
+    const vagueHits = text.match(/大约|约|大致|基本|优选|例如|等|较高|较低|适当/g) ?? [];
+    if (vagueHits.length > 0) flags.push(`检出模糊/非限定词（${Array.from(new Set(vagueHits)).join("、")}），易引发《专利法》第26条第4款不清楚驳回。`);
+    if (text.length > 260) {
+      score -= 12;
+      flags.push("独立权利要求文本偏长（>260字），特征过多可能降低侵权取证与覆盖能力。");
+    }
+    return { score: Math.max(5, Math.min(100, score)), transitionType, flags };
+  }
+  function auditClaimScopeBreadth(input) {
+    const orig = scoreClaim(input.originalClaimText);
+    let amendedDelta;
+    if (input.amendedClaimText?.trim()) {
+      const amd = scoreClaim(input.amendedClaimText);
+      const delta = amd.score - orig.score;
+      const direction = delta < -2 ? "narrowed" : delta > 2 ? "broadened-risk" : "unchanged";
+      amendedDelta = {
+        amendedBreadthScore: amd.score,
+        scoreDelta: delta,
+        direction,
+        note: direction === "narrowed" ? "修改后保护范围明显收窄，需同步评估禁止反悔原则对等同侵权的限制。" : direction === "broadened-risk" ? "⚠️ 修改后范围出现扩大迹象，严禁违反《专利法》第33条修改超范围（尤其授权后无效阶段绝对禁止扩权）！" : "保护范围宽窄度基本持平。"
+      };
+    }
+    const reportMarkdown = [
+      `## 权利要求保护范围量化评估`,
+      "",
+      `- **原始范围宽窄评分**：**${orig.score}/100** ｜ **过渡语类型**：${orig.transitionType}`,
+      ...orig.flags.map((f) => `- ${f}`),
+      ...amendedDelta ? [`- **修改后对比**：${amendedDelta.amendedBreadthScore}/100（Δ ${amendedDelta.scoreDelta >= 0 ? "+" : ""}${amendedDelta.scoreDelta}，${amendedDelta.note}）`] : []
+    ].join("\n");
+    return { schemaVersion: 1, breadthScore: orig.score, transitionType: orig.transitionType, flags: orig.flags, ...amendedDelta ? { amendedDelta } : {}, reportMarkdown };
+  }
+
+  // src/engine/infringementAndPct.ts
+  var DISCLAIMER = "侵权“全面覆盖/等同原则”特征打分与 PCT 中英双语权利要求一致性核查均为辅助比对工具，不构成官方审查或司法侵权判定结论。";
+  function extractNumbers(text) {
+    return [...String(text ?? "").matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
+  }
+  function countOpenCloseSignals(text) {
+    const s = String(text ?? "").toLowerCase();
+    return {
+      open: /包括|包含|comprising|including/.test(s),
+      closed: /由.*组成|consisting of/.test(s)
+    };
+  }
+  function evaluateInfringementAndPct(input) {
+    const md2 = ["## 专利侵权判定打分卡与 PCT 双语一致性核查", ""];
+    let infringementScorecard;
+    let pctBilingualAudit;
+    if (Array.isArray(input.features) && input.features.length > 0) {
+      const literalCount = input.features.filter((f) => f.accusedMatch === "literal").length;
+      const equivalentCount = input.features.filter((f) => f.accusedMatch === "equivalent").length;
+      const missingCount = input.features.filter((f) => f.accusedMatch === "missing").length;
+      const unreviewedCount = input.features.filter((f) => f.accusedMatch === "unreviewed").length;
+      const estoppelBlocked = input.features.some((f) => f.accusedMatch === "equivalent" && f.estoppelRisk === true);
+      let signal;
+      if (unreviewedCount > 0) signal = "incomplete-review";
+      else if (missingCount > 0) signal = "non-infringement-signal";
+      else if (equivalentCount > 0 && !estoppelBlocked) signal = "possible-equivalents";
+      else if (equivalentCount > 0 && estoppelBlocked) signal = "non-infringement-signal";
+      else signal = "high-infringement-risk";
+      infringementScorecard = {
+        claimLabel: input.claimLabel?.trim() || "独立权利要求 1",
+        totalFeatures: input.features.length,
+        literalCount,
+        equivalentCount,
+        missingCount,
+        unreviewedCount,
+        estoppelBlocked,
+        preliminarySignal: signal,
+        rows: input.features
+      };
+      md2.push(
+        `### 全面覆盖 + 等同原则核查（${infringementScorecard.claimLabel}）`,
+        `- 字面落入：${literalCount} ｜ 等同落入：${equivalentCount} ｜ 缺失：${missingCount} ｜ 待复核：${unreviewedCount} ｜ 禁止反悔风险：${estoppelBlocked ? "⚠️ 触发" : "未触发"}`,
+        `- 综合风险信号：**${signal}**`,
+        "",
+        "| 特征 | 权利要求技术特征 | 比对结果 | 禁止反悔 | 备注 |",
+        "|------|------------------|----------|----------|------|",
+        ...input.features.map((f) => `| ${f.featureId} | ${f.claimFeature} | ${f.accusedMatch} | ${f.estoppelRisk ? "是" : "否"} | ${f.note ?? "-"} |`),
+        ""
+      );
+    }
+    if (Array.isArray(input.bilingualClaims) && input.bilingualClaims.length > 0) {
+      const issues = [];
+      for (const pair2 of input.bilingualClaims) {
+        const cnNums = extractNumbers(pair2.cnText).sort();
+        const enNums = extractNumbers(pair2.enText).sort();
+        if (cnNums.join(",") !== enNums.join(",")) {
+          issues.push({
+            claimNo: pair2.claimNo,
+            code: "NUMERIC_MISMATCH",
+            message: `权利要求 ${pair2.claimNo} 中英文数值不一致：CN=[${cnNums.join(", ")}] vs EN=[${enNums.join(", ")}]`
+          });
+        }
+        const cnMode = countOpenCloseSignals(pair2.cnText);
+        const enMode = countOpenCloseSignals(pair2.enText);
+        if (cnMode.closed !== enMode.closed || cnMode.open && !enMode.open && !enMode.closed) {
+          issues.push({
+            claimNo: pair2.claimNo,
+            code: "TRANSITION_MISMATCH",
+            message: `权利要求 ${pair2.claimNo} 开放/封闭过渡词（包括/comprising vs 由…组成/consisting of）中英文不对应`
+          });
+        }
+        if (!pair2.cnText.trim() || !pair2.enText.trim()) {
+          issues.push({
+            claimNo: pair2.claimNo,
+            code: "EMPTY_PAIR",
+            message: `权利要求 ${pair2.claimNo} 缺少中文或英文译文`
+          });
+        }
+      }
+      pctBilingualAudit = {
+        pairCount: input.bilingualClaims.length,
+        consistent: issues.length === 0,
+        issues
+      };
+      md2.push(
+        `### PCT 中英双语权利要求一致性核查（共 ${pair.lengthText(input.bilingualClaims.length)}）`,
+        issues.length ? issues.map((i) => `- ⚠️ [${i.code}] ${i.message}`).join("\n") : "- 数值与开放/封闭过渡词均未发现明显中英差异。",
+        ""
+      );
+    }
+    if (!infringementScorecard && !pctBilingualAudit) {
+      throw new Error("请至少提供 features（侵权特征比对）或 bilingualClaims（PCT 双语权利要求）之一");
+    }
+    md2.push(`> ${DISCLAIMER}`);
+    return {
+      schemaVersion: 1,
+      ...infringementScorecard ? { infringementScorecard } : {},
+      ...pctBilingualAudit ? { pctBilingualAudit } : {},
+      reportMarkdown: md2.join("\n"),
+      disclaimer: DISCLAIMER
+    };
+  }
+  var pair = { lengthText: (n) => `${n} 项对照` };
 
   // engine.ts
   function record(value, label) {
@@ -5903,10 +6254,42 @@ ${specificationOrBrief}`,
     }
     if (raw.action === "ip-cn-defense-matrix") {
       const defInput = record(raw.defense ?? raw.input ?? raw, "defense");
-      const defense = buildIpDefenseMatrix(defInput);
+      const ovEnv = raw.__rulepackOverlay && typeof raw.__rulepackOverlay === "object" ? raw.__rulepackOverlay : void 0;
+      const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === "object" ? ovEnv.payload : void 0;
+      const mergedOv = ovEnv ? { ...ov ?? {}, policyVersion: typeof ovEnv.policyVersion === "string" ? ovEnv.policyVersion : ov?.policyVersion } : void 0;
+      const defense = buildIpDefenseMatrix(defInput, mergedOv);
       return clone2({
         output: defense,
         warnings: defense.missingCoreClasses.length ? ["MISSING_CORE_TRADEMARK_CLASS"] : []
+      });
+    }
+    if (raw.action === "ip-cn-infringement-pct") {
+      const infInput = record(raw.infringement ?? raw.input ?? raw, "infringement");
+      const out = evaluateInfringementAndPct(infInput);
+      return clone2({
+        output: out,
+        warnings: out.pctBilingualAudit?.issues.map((i) => i.code) ?? []
+      });
+    }
+    if (raw.action === "ip-cn-claim-tree") {
+      const treeInput = record(raw.claimTree ?? raw.input ?? raw, "claimTree");
+      const tree = buildClaimDependencyTree(treeInput);
+      return clone2({
+        output: tree,
+        warnings: tree.issues.map((i) => i.code)
+      });
+    }
+    if (raw.action === "ip-cn-global-timeline") {
+      const tlInput = record(raw.timeline ?? raw.input ?? raw, "timeline");
+      const tl = buildGlobalFilingTimeline(tlInput);
+      return clone2({ output: tl, warnings: [] });
+    }
+    if (raw.action === "ip-cn-claim-scope") {
+      const scInput = record(raw.scope ?? raw.input ?? raw, "scope");
+      const sc = auditClaimScopeBreadth(scInput);
+      return clone2({
+        output: sc,
+        warnings: sc.amendedDelta?.direction === "broadened-risk" ? ["ARTICLE_33_BROADENING_RISK"] : []
       });
     }
     const request = raw;

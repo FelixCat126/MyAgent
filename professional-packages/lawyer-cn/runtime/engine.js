@@ -2054,8 +2054,14 @@
       { id: "lb-ip", clauseTopic: "职务发明与作品归属", stance: "seller", severity: "medium", detectRegex: /职务发明|职务作品|保密/, riskIfMissing: "缺乏清晰保密与职务成果权属确认。", redlineTemplate: "履行本职工作或主要利用公司物质技术条件完成的发明创造/软件作品属职务成果，专利申请权/著作权归用人单位。", legalBasis: "《专利法》第6条 / 《著作权法》第18条" }
     ]
   };
+  function findMatchingClauseSpan(contractText, matcher) {
+    const sentences = contractText.split(/[。；;\r\n]+/).map((s) => s.trim()).filter((s) => s.length >= 4);
+    const hit = sentences.find((s) => matcher.test(s));
+    return hit ? hit.slice(0, 260) : void 0;
+  }
   var LEGAL_PLAYBOOK_DISCLAIMER = "本合同立场 Playbook 审查结果基于 CN-LEGAL-STANDARDS-2026 与关键词规则库生成，仅供执业律师人工复核，不构成正式法律意见。";
-  function evaluateDualStancePlaybook(input) {
+  function evaluateDualStancePlaybook(input, overlay) {
+    const activeVersion = typeof overlay?.policyVersion === "string" && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : legal_standards_2026_default.policyVersion;
     const rules = PLAYBOOK_RULES[input.archetype];
     if (!rules) throw new Error(`不支持的合同类型：${input.archetype}`);
     const text = String(input.contractText ?? "");
@@ -2072,12 +2078,14 @@
           status: "missing",
           riskDetail: rule.riskIfMissing,
           redlineTemplate: rule.redlineTemplate,
-          legalBasis: rule.legalBasis
+          legalBasis: rule.legalBasis,
+          anchorKind: "missing-insertion"
         });
       }
     }
     const orArbitrationOrCourtDetected = /仲裁/.test(text) && /人民法院|诉讼/.test(text) && /或|或者/.test(text);
     if (orArbitrationOrCourtDetected) {
+      const exactClause = findMatchingClauseSpan(text, /仲裁.*(?:人民法院|诉讼)|(?:人民法院|诉讼).*仲裁/);
       findings.unshift({
         ruleId: "invalid-or-arb-or-court",
         clauseTopic: "“或裁或审”无效仲裁条款预警",
@@ -2085,7 +2093,9 @@
         status: "warning",
         riskDetail: "文本同时包含仲裁与法院诉讼选择措辞，依据《仲裁法解释》第7条极易被认定为仲裁协议无效！",
         redlineTemplate: "仅保留单一确定途径（例如仅提交XX仲裁委员会仲裁，删除“或向人民法院起诉”）。",
-        legalBasis: "《最高人民法院关于适用〈仲裁法〉若干问题的解释》第7条"
+        legalBasis: "《最高人民法院关于适用〈仲裁法〉若干问题的解释》第7条",
+        anchorKind: exactClause ? "exact-span" : "missing-insertion",
+        ...exactClause ? { anchoredOriginalSpan: exactClause } : {}
       });
     }
     const penalty = findings.reduce((sum2, f) => sum2 + (f.severity === "high" ? 25 : 12), 0);
@@ -2094,7 +2104,7 @@
     const reportMarkdown = [
       `## 行业合同双立场 Playbook 审查（${input.archetype} · ${stanceLabel}）`,
       "",
-      `- **基准规则包**：${legal_standards_2026_default.ruleSetId} v${legal_standards_2026_default.policyVersion}`,
+      `- **基准规则包**：${legal_standards_2026_default.ruleSetId} v${activeVersion}`,
       `- **保护完整度评分**：${readinessScore} / 100（命中保护 ${coveredClauses.length}/${applicable.length}，发现缺口/风险 ${findings.length} 项）`,
       "",
       ...findings.length ? [
@@ -2107,7 +2117,7 @@
     ].join("\n");
     return {
       schemaVersion: 1,
-      policyVersion: legal_standards_2026_default.policyVersion,
+      policyVersion: activeVersion,
       archetype: input.archetype,
       stance: input.stance,
       readinessScore,
@@ -2155,11 +2165,228 @@
     ].join("\n");
     return { schemaVersion: 1, docCount: docs.length, precedenceClauseMissing, conflicts, reportMarkdown, disclaimer: LEGAL_PLAYBOOK_DISCLAIMER };
   }
-  function lookupLegalStandards() {
+  function lookupLegalStandards(overlay) {
+    if (!overlay || typeof overlay !== "object") {
+      return { schemaVersion: 1, overlayApplied: false, ...legal_standards_2026_default };
+    }
     return {
       schemaVersion: 1,
-      ...legal_standards_2026_default
+      overlayApplied: true,
+      ...legal_standards_2026_default,
+      policyVersion: typeof overlay.policyVersion === "string" && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : legal_standards_2026_default.policyVersion,
+      lprReference: Array.isArray(overlay.lprReference) && overlay.lprReference.length ? overlay.lprReference : legal_standards_2026_default.lprReference,
+      statutoryCaps: overlay.caps && typeof overlay.caps === "object" ? { ...legal_standards_2026_default.statutoryCaps, ...overlay.caps } : legal_standards_2026_default.statutoryCaps
     };
+  }
+
+  // src/factTimelineSvg.ts
+  function escapeXml(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  }
+  function buildFactTimelineSvg(input) {
+    if (!Array.isArray(input.events) || input.events.length === 0) {
+      throw new Error("案件事实时间轴至少需要 1 个事件节点");
+    }
+    const title = input.title?.trim() || "案件关键事实时间轴";
+    const events = input.events.map((e, i) => ({
+      ...e,
+      id: e.id?.trim() || `E${i + 1}`,
+      date: String(e.date ?? "").trim(),
+      actor: String(e.actor ?? "").trim() || "未注明主体",
+      summary: String(e.summary ?? "").trim()
+    })).sort((a, b) => a.date.localeCompare(b.date));
+    const conflicts = [];
+    const byDate = /* @__PURE__ */ new Map();
+    for (const ev of events) {
+      const bucket = byDate.get(ev.date) ?? [];
+      bucket.push(ev);
+      byDate.set(ev.date, bucket);
+      if (ev.conflictTag) {
+        conflicts.push({ date: ev.date, summary: `${ev.id} 显式冲突标记：${ev.conflictTag}` });
+      }
+    }
+    for (const [date, list] of byDate.entries()) {
+      const amounts = new Set(list.filter((x) => typeof x.amount === "number").map((x) => x.amount));
+      if (amounts.size > 1) {
+        conflicts.push({
+          date,
+          summary: `同日金额口径冲突（${[...amounts].join(" vs ")}）`
+        });
+      }
+    }
+    const rowH = 68;
+    const topPad = 56;
+    const height = topPad + events.length * rowH + 28;
+    const width = 760;
+    const conflictDates = new Set(conflicts.map((c) => c.date));
+    const nodes = events.map((ev, idx) => {
+      const y = topPad + idx * rowH;
+      const isConflict = Boolean(ev.conflictTag) || conflictDates.has(ev.date);
+      const fill = isConflict ? "#dc2626" : "#0284c7";
+      const boxStroke = isConflict ? "#fca5a5" : "#cbd5e1";
+      const boxFill = isConflict ? "#fef2f2" : "#f8fafc";
+      const label = `${ev.actor}${typeof ev.amount === "number" ? ` · ¥${ev.amount.toLocaleString("en-US")}` : ""}${ev.source ? ` [${ev.source}]` : ""}`;
+      return [
+        `<text x="16" y="${y + 4}" font-size="11" font-family="system-ui, sans-serif" font-weight="600" fill="#334155">${escapeXml(ev.date)}</text>`,
+        `<circle cx="118" cy="${y}" r="6" fill="${fill}"/>`,
+        `<rect x="138" y="${y - 20}" width="600" height="48" rx="8" fill="${boxFill}" stroke="${boxStroke}" stroke-width="1"/>`,
+        `<text x="150" y="${y - 3}" font-size="11" font-family="system-ui, sans-serif" font-weight="600" fill="#0f172a">${escapeXml(label.slice(0, 72))}</text>`,
+        `<text x="150" y="${y + 16}" font-size="11" font-family="system-ui, sans-serif" fill="#475569">${escapeXml(ev.summary.slice(0, 68))}</text>`
+      ].join("");
+    }).join("\n  ");
+    const timelineSvg = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
+      `  <rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff" rx="12"/>`,
+      `  <text x="16" y="28" font-size="15" font-family="system-ui, sans-serif" font-weight="700" fill="#0f172a">${escapeXml(title)}</text>`,
+      `  <line x1="118" y1="${topPad - 12}" x2="118" y2="${topPad + (events.length - 1) * rowH + 12}" stroke="#cbd5e1" stroke-width="2"/>`,
+      `  ${nodes}`,
+      `</svg>`
+    ].join("\n");
+    const reportMarkdown = [
+      `## ${title}（共 ${events.length} 节点，冲突 ${conflicts.length} 处）`,
+      "",
+      ...conflicts.length ? ["### 矛盾与口径冲突预警", ...conflicts.map((c) => `- ⚠️ **${c.date}**：${c.summary}`), ""] : [],
+      "| 日期 | 主体 | 事实摘要 | 金额 | 来源 |",
+      "|------|------|----------|-----:|------|",
+      ...events.map((e) => `| ${e.date} | ${e.actor} | ${e.summary} | ${typeof e.amount === "number" ? e.amount : "-"} | ${e.source ?? "-"} |`)
+    ].join("\n");
+    return {
+      schemaVersion: 1,
+      title,
+      eventCount: events.length,
+      conflicts,
+      events,
+      timelineSvg,
+      reportMarkdown
+    };
+  }
+
+  // src/shared/calcUtils.ts
+  function round2(v) {
+    return Math.round((v + Number.EPSILON) * 100) / 100;
+  }
+  function parseIsoDate(raw, label = "日期") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(raw ?? "").trim());
+    if (!m) throw new Error(`${label} 必须为 YYYY-MM-DD 格式：${raw}`);
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (Number.isNaN(d.getTime())) throw new Error(`${label} 无效日期：${raw}`);
+    return d;
+  }
+
+  // src/disputePro.ts
+  var REPEALED_LAW_MAP = [
+    { name: "《合同法》", regex: /合同法/, replacement: "《中华人民共和国民法典》第三编合同编（第463–988条）", repealedDate: "2021-01-01" },
+    { name: "《担保法》", regex: /担保法/, replacement: "《中华人民共和国民法典》物权编担保物权/合同编保证合同 + 担保制度司法解释", repealedDate: "2021-01-01" },
+    { name: "《物权法》", regex: /物权法/, replacement: "《中华人民共和国民法典》第二编物权编（第205–462条）", repealedDate: "2021-01-01" },
+    { name: "《侵权责任法》", regex: /侵权责任法/, replacement: "《中华人民共和国民法典》第七编侵权责任编（第1164–1258条）", repealedDate: "2021-01-01" },
+    { name: "《婚姻法》", regex: /婚姻法/, replacement: "《中华人民共和国民法典》第五编婚姻家庭编", repealedDate: "2021-01-01" },
+    { name: "《继承法》", regex: /继承法/, replacement: "《中华人民共和国民法典》第六编继承编", repealedDate: "2021-01-01" },
+    { name: "《民法通则》", regex: /民法通则/, replacement: "《中华人民共和国民法典》第一编总则编", repealedDate: "2021-01-01" },
+    { name: "《民法总则》", regex: /民法总则/, replacement: "《中华人民共和国民法典》第一编总则编", repealedDate: "2021-01-01" },
+    { name: "《收养法》", regex: /收养法/, replacement: "《中华人民共和国民法典》第五编婚姻家庭编第五章收养", repealedDate: "2021-01-01" }
+  ];
+  var DISPUTE_DISCLAIMER = "本法条效力核查、执行分配瀑布与构成要件举证矩阵仅供执业律师复核参考；正式递交文书前须以国家法律法规数据库现行文本为准。";
+  function auditRepealedStatutesAndCitations(text) {
+    const source = String(text ?? "");
+    const repealedHits = REPEALED_LAW_MAP.filter((entry) => entry.regex.test(source)).map(({ name, repealedDate, replacement }) => ({ lawName: name, repealedDate, replacement }));
+    const articles = source.match(/第[零一二三四五六七八九十百千万\d]+条/g) ?? [];
+    const reportMarkdown = [
+      `## 法律引用与废止法条扫描报告`,
+      "",
+      `- **扫描状态**：${repealedHits.length === 0 ? "✅ 未检出已废止旧法引用" : `⚠️ 检出 ${repealedHits.length} 处已废止旧法引用（2021年1月1日民法典施行后已失效）`}`,
+      `- **识别条文数**：${articles.length} 处`,
+      ...repealedHits.length ? [
+        "",
+        "| 已废止旧法 | 废止日期 | 建议替代现行法律 |",
+        "|------------|----------|------------------|",
+        ...repealedHits.map((h) => `| ${h.lawName} | ${h.repealedDate} | ${h.replacement} |`)
+      ] : [],
+      "",
+      `> ${DISPUTE_DISCLAIMER}`
+    ].join("\n");
+    return { schemaVersion: 1, passed: repealedHits.length === 0, repealedHits, citedArticlesCount: articles.length, reportMarkdown, disclaimer: DISPUTE_DISCLAIMER };
+  }
+  function calcEnforcementFee(amount) {
+    if (amount <= 0) return 0;
+    if (amount <= 1e4) return 50;
+    if (amount <= 5e5) return round2(amount * 0.015 - 100);
+    if (amount <= 5e6) return round2(amount * 0.01 + 2400);
+    if (amount <= 1e7) return round2(amount * 5e-3 + 27400);
+    return round2(amount * 1e-3 + 67400);
+  }
+  function calculateEnforcementWaterfall(input) {
+    let remaining = Math.max(0, input.recoverablePoolCny);
+    const allocate = (priority, tier, claimedRaw) => {
+      const claimed = Math.max(0, claimedRaw);
+      const paid = round2(Math.min(remaining, claimed));
+      remaining = round2(remaining - paid);
+      return { priority, tier, claimed: round2(claimed), paid, recoveryPct: claimed > 0 ? round2(paid / claimed * 100) : 100 };
+    };
+    const t1 = allocate(1, "担保物权优先受偿（抵押/质押/留置）", input.securedClaimCny);
+    const t2 = allocate(2, "职工工资与社会保险费用", input.employeeWagesAndSocialCny);
+    const t3 = allocate(3, "所欠税款", input.taxClaimsCny);
+    const ordinaryTotal = input.ordinaryClaims.reduce((s, c) => s + Math.max(0, c.amountCny), 0);
+    const t4 = allocate(4, "普通无担保债权（按比例受偿）", ordinaryTotal);
+    const ordinaryRatio = ordinaryTotal > 0 ? t4.paid / ordinaryTotal : 0;
+    const ordinaryDistribution = input.ordinaryClaims.map((c) => {
+      const claimed = round2(Math.max(0, c.amountCny));
+      const paid = round2(claimed * ordinaryRatio);
+      return { creditor: c.creditor, claimed, paid, recoveryPct: claimed > 0 ? round2(paid / claimed * 100) : 0 };
+    });
+    const totalClaim = input.securedClaimCny + input.employeeWagesAndSocialCny + input.taxClaimsCny + ordinaryTotal;
+    const enforcementFeeCny = calcEnforcementFee(totalClaim);
+    const art264DoubleInterestCny = round2(
+      Math.max(0, input.overduePrincipalCny ?? 0) * Math.max(0, input.overdueDays ?? 0) * 175e-6
+    );
+    const reportMarkdown = [
+      `## 强制执行分配瀑布与迟延履行利息测算：${input.caseTitle}`,
+      "",
+      `- **可供分配资产池**：¥${round2(input.recoverablePoolCny).toFixed(2)} ｜ **阶梯执行费**：¥${enforcementFeeCny.toFixed(2)} ｜ **民诉法第264条加倍利息（日万分之1.75）**：¥${art264DoubleInterestCny.toFixed(2)}`,
+      "",
+      "| 顺位 | 债权类别 | 申报额 | 实收额 | 清偿率% |",
+      "|------|----------|-------:|-------:|--------:|",
+      ...[t1, t2, t3, t4].map((t) => `| ${t.priority} | ${t.tier} | ${t.claimed.toFixed(2)} | ${t.paid.toFixed(2)} | ${t.recoveryPct.toFixed(2)}% |`),
+      "",
+      `> ${DISPUTE_DISCLAIMER}`
+    ].join("\n");
+    return {
+      schemaVersion: 1,
+      caseTitle: input.caseTitle,
+      recoverablePoolCny: round2(input.recoverablePoolCny),
+      tiers: [t1, t2, t3, t4],
+      ordinaryDistribution,
+      enforcementFeeCny,
+      art264DoubleInterestCny,
+      reportMarkdown,
+      disclaimer: DISPUTE_DISCLAIMER
+    };
+  }
+  function buildProofElementMatrix(elements) {
+    if (!Array.isArray(elements) || elements.length === 0) throw new Error("构成要件举证矩阵至少需要 1 项要件");
+    const fatalGapIds = [];
+    let coveredCount = 0;
+    const rows = elements.map((el) => {
+      if (!el.supportingEvidenceIds?.length) {
+        fatalGapIds.push(el.elementId);
+        return { elementId: el.elementId, elementName: el.elementName, burdenOwner: el.burdenOwner, status: "fatal-gap", action: "🚨 致命断点：立即申请证据保全/调查令或补充原始书证" };
+      }
+      coveredCount += 1;
+      if (el.hasRebuttal) {
+        return { elementId: el.elementId, elementName: el.elementName, burdenOwner: el.burdenOwner, status: "contested", action: "准备质证反驳意见、补强印证证据或申请鉴定" };
+      }
+      return { elementId: el.elementId, elementName: el.elementName, burdenOwner: el.burdenOwner, status: "supported", action: "要件已覆盖，庭前核对原件与证据编号" };
+    });
+    const winReadinessPct = Math.round(coveredCount / elements.length * 100);
+    const reportMarkdown = [
+      `## 构成要件与举证责任断点矩阵（要件覆盖率 ${winReadinessPct}%）`,
+      "",
+      "| 要件ID | 构成要件 | 举证责任 | 状态 | 行动建议 |",
+      "|--------|----------|----------|------|----------|",
+      ...rows.map((r) => `| ${r.elementId} | ${r.elementName} | ${r.burdenOwner} | ${r.status} | ${r.action} |`),
+      "",
+      `> ${DISPUTE_DISCLAIMER}`
+    ].join("\n");
+    return { schemaVersion: 1, totalElements: elements.length, coveredCount, fatalGapIds, winReadinessPct, rows, reportMarkdown, disclaimer: DISPUTE_DISCLAIMER };
   }
 
   // src/legalPro/drafting.ts
@@ -7388,18 +7615,6 @@ ${hearingSourceAppendix(speech)}`;
     };
   }
 
-  // src/shared/calcUtils.ts
-  function round2(v) {
-    return Math.round((v + Number.EPSILON) * 100) / 100;
-  }
-  function parseIsoDate(raw, label = "日期") {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(raw ?? "").trim());
-    if (!m) throw new Error(`${label} 必须为 YYYY-MM-DD 格式：${raw}`);
-    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    if (Number.isNaN(d.getTime())) throw new Error(`${label} 无效日期：${raw}`);
-    return d;
-  }
-
   // src/statuteAndDeadlines.ts
   function formatIsoDate(d) {
     return d.toISOString().slice(0, 10);
@@ -8380,12 +8595,28 @@ ${hearingSourceAppendix(speech)}`;
         return { output: reviewContractRedlines(required2(input.contract ?? input, "contract")) };
       case "pro.litigation-budget-evidence":
         return { output: evaluateLitigationBudgetAndEvidence(required2(input.litigation ?? input, "litigation")) };
-      case "pro.contract-playbook-matrix":
-        return { output: evaluateDualStancePlaybook(required2(input.playbook ?? input, "playbook")) };
+      case "pro.contract-playbook-matrix": {
+        const ovEnv = input.__rulepackOverlay && typeof input.__rulepackOverlay === "object" ? input.__rulepackOverlay : void 0;
+        const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === "object" ? ovEnv.payload : void 0;
+        const mergedOv = ovEnv ? { ...ov ?? {}, policyVersion: typeof ovEnv.policyVersion === "string" ? ovEnv.policyVersion : ov?.policyVersion } : void 0;
+        return { output: evaluateDualStancePlaybook(required2(input.playbook ?? input, "playbook"), mergedOv) };
+      }
       case "pro.multi-contract-conflicts":
         return { output: analyzeMultiContractConflicts(required2(input.contracts ?? input, "contracts")) };
-      case "pro.lpr-standards":
-        return { output: lookupLegalStandards() };
+      case "pro.lpr-standards": {
+        const ovEnv = input.__rulepackOverlay && typeof input.__rulepackOverlay === "object" ? input.__rulepackOverlay : void 0;
+        const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === "object" ? ovEnv.payload : void 0;
+        const mergedOv = ovEnv ? { ...ov ?? {}, policyVersion: typeof ovEnv.policyVersion === "string" ? ovEnv.policyVersion : ov?.policyVersion } : void 0;
+        return { output: lookupLegalStandards(mergedOv) };
+      }
+      case "pro.fact-timeline":
+        return { output: buildFactTimelineSvg({ title: typeof input.title === "string" ? input.title : void 0, events: required2(input.events ?? input, "events") }) };
+      case "pro.citation-audit":
+        return { output: auditRepealedStatutesAndCitations(String(input.text ?? "")) };
+      case "pro.enforcement-waterfall":
+        return { output: calculateEnforcementWaterfall(required2(input.waterfall ?? input, "waterfall")) };
+      case "pro.proof-matrix":
+        return { output: buildProofElementMatrix(required2(input.elements ?? input, "elements")) };
       case "pleading.fill":
         return fillPleading(input, rawCheckpoint, pleadingDeps);
       case "pleading.record-publication":

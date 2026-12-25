@@ -38,10 +38,24 @@ export interface DefenseMatrixResult {
 
 const DEFENSE_DISCLAIMER = '商标尼斯分类防御矩阵与外观设计差异清单基于 CN-IP-STANDARDS-2026 基准规则生成；图像像素级近似与混淆判定必须由代理师结合实物图样人工确认，不构成官方审查或司法侵权结论。';
 
-export function buildIpDefenseMatrix(input: DefenseMatrixInput): DefenseMatrixResult {
+export interface IpStandardsOverlayInput {
+  policyVersion?: string;
+  niceClassificationEdition?: string;
+  filingTypes?: typeof ipStandards.filingTypes;
+  niceDefenseClusters?: typeof ipStandards.niceDefenseClusters;
+}
+
+export function buildIpDefenseMatrix(input: DefenseMatrixInput, overlay?: IpStandardsOverlayInput): DefenseMatrixResult {
+  const activeStandards = overlay && typeof overlay === 'object' ? {
+    ...ipStandards,
+    policyVersion: typeof overlay.policyVersion === 'string' && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : ipStandards.policyVersion,
+    niceClassificationEdition: typeof overlay.niceClassificationEdition === 'string' && overlay.niceClassificationEdition.trim() ? overlay.niceClassificationEdition.trim() : ipStandards.niceClassificationEdition,
+    filingTypes: overlay.filingTypes && typeof overlay.filingTypes === 'object' ? { ...ipStandards.filingTypes, ...overlay.filingTypes } : ipStandards.filingTypes,
+    niceDefenseClusters: Array.isArray(overlay.niceDefenseClusters) && overlay.niceDefenseClusters.length ? overlay.niceDefenseClusters : ipStandards.niceDefenseClusters,
+  } : ipStandards;
   const clusterId = input.industryCluster ?? 'software-ai-saas';
-  const cluster = ipStandards.niceDefenseClusters.find((c) => c.clusterId === clusterId)
-    ?? ipStandards.niceDefenseClusters[0];
+  const cluster = activeStandards.niceDefenseClusters.find((c) => c.clusterId === clusterId)
+    ?? activeStandards.niceDefenseClusters[0];
   const owned = new Set(input.registeredClasses ?? []);
   const missingCoreClasses = cluster.coreClasses.filter((c) => !owned.has(c));
   const missingDefensiveClasses = cluster.defensiveClasses.filter((c) => !owned.has(c));
@@ -75,9 +89,9 @@ export function buildIpDefenseMatrix(input: DefenseMatrixInput): DefenseMatrixRe
   }
 
   const reportMarkdown = [
-    `## 知识产权防御矩阵与外观核查清单（${ipStandards.ruleSetId} v${ipStandards.policyVersion}）`,
+    `## 知识产权防御矩阵与外观核查清单（${activeStandards.ruleSetId} v${activeStandards.policyVersion}）`,
     '',
-    `- **行业布局簇**：${cluster.label}（尼斯分类 ${ipStandards.niceClassificationEdition}）`,
+    `- **行业布局簇**：${cluster.label}（尼斯分类 ${activeStandards.niceClassificationEdition}）`,
     `- **当前覆盖率**：${coveragePct}%（已注册 ${hitTargets}/${totalTargets} 类）`,
     `- **缺失核心类别**：${missingCoreClasses.length ? missingCoreClasses.map((c) => `第${c}类`).join('、') : '无'}`,
     `- **建议补强防御类别**：${missingDefensiveClasses.length ? missingDefensiveClasses.map((c) => `第${c}类`).join('、') : '无'}`,
@@ -94,10 +108,10 @@ export function buildIpDefenseMatrix(input: DefenseMatrixInput): DefenseMatrixRe
 
   return {
     schemaVersion: 1,
-    policyRuleSetId: ipStandards.ruleSetId,
-    policyVersion: ipStandards.policyVersion,
-    niceClassificationEdition: ipStandards.niceClassificationEdition,
-    filingTypeRules: ipStandards.filingTypes,
+    policyRuleSetId: activeStandards.ruleSetId,
+    policyVersion: activeStandards.policyVersion,
+    niceClassificationEdition: activeStandards.niceClassificationEdition,
+    filingTypeRules: activeStandards.filingTypes,
     recommendedCluster: cluster,
     missingCoreClasses,
     missingDefensiveClasses,

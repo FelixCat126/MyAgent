@@ -59,6 +59,26 @@ const PACK_TOOL_CATALOG: Record<string, readonly PackToolCatalogEntry[]> = {
       purpose: '按 CN-TAX-POLICY-2026 将企业所得税/增值税测算映射至电子税务局标准栏次（A100000–A107040 / 附表一二四）',
       inputHint: '{"action":"finance-tax-filing-map","filing":{"cit":{...},"vat":{...}}}',
     },
+    {
+      executionId: 'finance-variance-bridge',
+      purpose: '量/价/单位成本/费用 Decimal 预算差异桥分解及 12 期滚存现金流最低谷值预警',
+      inputHint: '{"action":"finance-variance-bridge","variance":{"entityName":"...","period":"2026","budgetVolume":100,"actualVolume":110,"budgetUnitPrice":50,"actualUnitPrice":48,"budgetUnitCost":30,"actualUnitCost":29,"budgetOpex":500,"actualOpex":520,"openingCash":200,"monthlyNetCashFlows":[{"month":"M1","netCashFlow":-250}]}}',
+    },
+    {
+      executionId: 'finance-deferred-tax-etr',
+      purpose: 'CAS 18 递延所得税（DTA/DTL）、有效税率 ETR 调节桥与 5/10 年亏损弥补 FIFO 到期预警',
+      inputHint: '{"action":"finance-deferred-tax-etr","etr":{"entityName":"...","taxYear":2026,"statutoryRate":0.25,"accountingProfit":1000000,"currentTaxPayable":260000,"temporaryDifferences":[{"label":"坏账准备","openingDiff":100000,"closingDiff":140000}],"nolBuckets":[{"originYear":2022,"remainingLoss":50000,"carryforwardYears":5}]}}',
+    },
+    {
+      executionId: 'finance-benford-audit',
+      purpose: '法证会计 Benford 首位数字异常检测（χ² 与 Nigrini MAD，识别拆单/伪造金额）',
+      inputHint: '{"action":"finance-benford-audit","amounts":[123,234,...]}',
+    },
+    {
+      executionId: 'finance-cashflow-mus',
+      purpose: '13 周滚动现金流缺口预测、科目试算平衡校验及货币单元抽样（MUS 样本量/推断错报/UEL）',
+      inputHint: '{"action":"finance-cashflow-mus","cashflow":{"openingCash":500000,"minimumCashBuffer":100000,"weeks":[{"week":1,"inflow":80000,"outflow":120000}],"trialBalance":[],"mus":{"bookValue":1000000,"tolerableMisstatement":50000}}}',
+    },
   ],
   'ip-cn': [
     {
@@ -100,6 +120,26 @@ const PACK_TOOL_CATALOG: Record<string, readonly PackToolCatalogEntry[]> = {
       executionId: 'ip-cn-defense-matrix',
       purpose: '按 CN-IP-STANDARDS-2026 生成尼斯分类第12版跨类防御矩阵与外观设计六面视图人工核查清单',
       inputHint: '{"action":"ip-cn-defense-matrix","defense":{"industryCluster":"software-ai-saas|hardware-medtech|biopharma-health|consumer-ecommerce","registeredClasses":[9,42],"designComparison":null}}',
+    },
+    {
+      executionId: 'ip-cn-claim-tree',
+      purpose: '校验权利要求依赖树（缺失/循环/反向/细则第22条多引多）并自动输出可内嵌预览的 SVG 拓扑图',
+      inputHint: '{"action":"ip-cn-claim-tree","claimTree":{"title":"...","claims":[{"claimNumber":1,"text":"一种装置...","dependsOn":[]}]}}',
+    },
+    {
+      executionId: 'ip-cn-global-timeline',
+      purpose: '巴黎公约/PCT 全球优先权与 30/31 月国家阶段期限表及同日双报放弃节点规划',
+      inputHint: '{"action":"ip-cn-global-timeline","timeline":{"title":"...","filingType":"invention|utility-model|design","firstFilingDate":"YYYY-MM-DD","sameDayDualFiling":false,"targetJurisdictions":["CN","US","EP"]}}',
+    },
+    {
+      executionId: 'ip-cn-claim-scope',
+      purpose: '权利要求保护范围宽窄度量化评分与修改前后扩缩/第33条超范围风险对比',
+      inputHint: '{"action":"ip-cn-claim-scope","scope":{"originalClaimText":"...","amendedClaimText":"..."}}',
+    },
+    {
+      executionId: 'ip-cn-infringement-pct',
+      purpose: '专利全面覆盖/等同原则侵权打分卡（含禁止反悔检查）与 PCT 中英双语权利要求一致性核查',
+      inputHint: '{"action":"ip-cn-infringement-pct","infringement":{"claimLabel":"权1","features":[{"featureId":"F1","claimFeature":"...","accusedMatch":"literal|equivalent|missing|unreviewed","estoppelRisk":false}],"bilingualClaims":[{"claimNo":1,"cnText":"...","enText":"..."}]}}',
     },
   ],
   'lawyer-cn': [
@@ -158,12 +198,32 @@ const PACK_TOOL_CATALOG: Record<string, readonly PackToolCatalogEntry[]> = {
       purpose: '查询 CN-LEGAL-STANDARDS-2026 基准 LPR 历史表与法定封顶标准',
       inputHint: '{"action":"pro.lpr-standards"}',
     },
+    {
+      executionId: 'pro.citation-audit',
+      purpose: '扫描文书中的已废止旧法（合同法/担保法/物权法/侵权责任法/婚姻法等）并映射《民法典》现行条款',
+      inputHint: '{"action":"pro.citation-audit","text":"..."}',
+    },
+    {
+      executionId: 'pro.enforcement-waterfall',
+      purpose: '测算强制执行法定清偿瀑布（担保→工资社保→税款→普通按比例）、阶梯执行费及民诉法第264条加倍利息',
+      inputHint: '{"action":"pro.enforcement-waterfall","waterfall":{"caseTitle":"...","recoverablePoolCny":0,"securedClaimCny":0,"employeeWagesAndSocialCny":0,"taxClaimsCny":0,"ordinaryClaims":[]}}',
+    },
+    {
+      executionId: 'pro.proof-matrix',
+      purpose: '构成要件×举证责任×现有证据矩阵，精准标红败诉致命断点与保全优先级',
+      inputHint: '{"action":"pro.proof-matrix","elements":[{"elementId":"E1","elementName":"...","burdenOwner":"plaintiff|defendant|reversed","supportingEvidenceIds":[]}]}',
+    },
+    {
+      executionId: 'pro.fact-timeline',
+      purpose: '按时间顺序生成案件关键事实时间轴矢量 SVG，并自动标红同日金额/标签冲突',
+      inputHint: '{"action":"pro.fact-timeline","title":"案件时间轴","events":[{"date":"2026-01-10","actor":"甲方","summary":"签署协议","amount":100000}]}',
+    },
   ],
   'medical-research-cn': [
     {
       executionId: 'medical-quick-analyze',
-      purpose: '纯沙箱全栈生物统计、报告规范评分与矢量图生成（无需先读文件）：五段式理论链/多篇综合、CONSORT/STROBE/PRISMA/STARD/TRIPOD 加权核查、CSV Table 1/偏态选型/ANOVA/卡方/相关、二分类 RR/OR/RD/NNT+Fisher+Walsh脆性指数、队列SMD、GRADE、KM生存+SVG、ROC/AUC+DCA+SVG、Logistic(EPV/伪R²)、亚组交互P、Meta(Egger/留一法)+森林图SVG',
-      inputHint: '{"operation":"run","requestId":"med-1","revision":1,"research":{"studyTitle":"...","binaryOutcomes":[],"papers":[],"datasets":[],"survivalAnalyses":[],"rocAnalyses":[],"logisticModels":[],"subgroupInteractions":[],"metaAnalyses":[],"reportingChecklists":[{"guideline":"CONSORT|STROBE|PRISMA|STARD|TRIPOD","paperTitle":"...","text":"..."}]}}',
+      purpose: '纯沙箱全栈生统、因果推断、敏感性分析与矢量绘图（SVG自动预览）：五段式理论链、五规范评分、CSV Table 1/ANOVA/卡方/相关、二分类RR/OR/RD/NNT+Fisher+脆性指数、Cox回归(C-index/EPV)、1:1卡钳PSM、E-value未测量混杂、整群RCT样本量DEFF、Bonferroni/BH-FDR多重校正、RoB 2偏倚交通灯SVG、GRADE证据升降级表、文献PMID核真、森林/漏斗/KM/ROC矢量SVG',
+      inputHint: '{"operation":"run","requestId":"med-1","revision":1,"research":{"studyTitle":"...","binaryOutcomes":[],"coxModels":[],"psmAnalyses":[],"eValueAnalyses":[],"clusterSampleSizes":[],"multipleTesting":[],"rob2Assessments":[],"gradeOutcomes":[],"referenceAudits":[],"metaAnalyses":[],"survivalAnalyses":[],"rocAnalyses":[],"reportingChecklists":[]}}',
     },
   ],
 };
@@ -196,7 +256,7 @@ export function buildProfessionalPackToolGuide(
   return [
     '【已挂载签名职业包 — 强制确定性执行契约】',
     '只要当前问题涉及以下任意计算、电子税务局映射、集团合并、法条/时效/违约金/劳动赔偿/诉讼费/双立场Playbook/多合同冲突、7类知产申请起草/说明书/三步法/逐特征Claim Chart/OA/FTO/防御矩阵、或医学论文解读/五大规范评分/统计/脆性指数/EPV/矢量SVG绘图，**必须优先调用 `professional_pack_run` 在本机 QuickJS 沙箱中执行确定性计算**，严禁跳过引擎凭空心算。',
-    '如需真实医学文献（PMID/DOI/NCT）或公开科学现有技术文献，**必须先调用 `authoritative_research_search`（仅允许 `pubmed` / `europepmc` / `clinicaltrials` / `openalex`）抓取真实元数据与摘要**，严禁编造文献编号；随后将其喂入 `medical-quick-analyze` 或 `ip-cn-prior-art-chart`。',
+    '如需真实医学文献（PMID/DOI/NCT）、公开科学/预印本现有技术或 DOI 元数据，**必须先调用 `authoritative_research_search`（支持 `pubmed` / `europepmc` / `clinicaltrials` / `openalex` / `crossref` / `arxiv`）抓取真实数据**，严禁编造编号；随后喂入 `medical-quick-analyze` 或 `ip-cn-prior-art-chart`。',
     '调用成功后，必须在最终回答中忠实呈现引擎返回的精确数值、风险/门禁提示、校验指纹（若有）与合规免责声明；若引擎返回错误或缺少必填参数，请先修正参数重试或向用户追问缺失数值，不得编造结果。',
     ...sections,
   ].join('\n');

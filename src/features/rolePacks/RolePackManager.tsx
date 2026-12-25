@@ -4,6 +4,7 @@ import { professionalPackAccess, professionalPackAvailability } from '../entitle
 import { useLawyerPreferenceStore } from '../entitlement/lawyerPreference';
 import { useProfessionalPreferenceStore } from '../entitlement/professionalPreference';
 import { PackValueComparison } from './PackValueComparison';
+import { RulepackOverlayManager } from './RulepackOverlayManager';
 import type {
   RolePackInstallInput,
   RolePackRecord,
@@ -124,6 +125,8 @@ export const RolePackManager: React.FC<RolePackManagerProps> = ({ activeIds, api
       <textarea id="role-pack-manifest" aria-label="角色包 Manifest JSON" className={`${inputClass} mt-2 min-h-32 w-full font-mono leading-5`} value={installText} onChange={(event) => setInstallText(event.target.value)} placeholder='{"id":"my-role","version":"1.0.0","apiVersion":"1.0.0", …}' />
       <button type="button" className={`${buttonClass} mt-2 bg-primary-600 text-white`} disabled={busy === 'install' || !installText.trim()} onClick={() => void install()}>{busy === 'install' ? '安装中…' : '校验并安装'}</button>
     </details>
+
+    <RulepackOverlayManager />
 
     {error ? <p role="alert" className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg bg-emerald-50 p-2 text-xs text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">{notice}</p> : null}

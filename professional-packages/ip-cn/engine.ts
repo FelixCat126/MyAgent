@@ -27,6 +27,10 @@ import {
   buildIpCnWorkbook,
   buildIpPortfolioStrategy,
   buildIpDefenseMatrix,
+  buildClaimDependencyTree,
+  buildGlobalFilingTimeline,
+  auditClaimScopeBreadth,
+  evaluateInfringementAndPct,
   buildPatentClaimChart,
   buildPatentProcedure,
   buildPriorArtFeatureChart,
@@ -50,7 +54,10 @@ import type { OaResponseInput } from './src/engine/oaResponseDraft';
 import type { FtoInfringementInput } from './src/engine/ftoInfringement';
 import type { IpPortfolioStrategyInput } from './src/engine/ipPortfolioStrategy';
 import type { PriorArtChartInput } from './src/engine/priorArtChart';
-import type { DefenseMatrixInput } from './src/engine/designAndNiceDefense';
+import type { DefenseMatrixInput, IpStandardsOverlayInput } from './src/engine/designAndNiceDefense';
+import type { ClaimTreeInput } from './src/engine/claimTree';
+import type { ClaimScopeInput, GlobalFilingInput } from './src/engine/globalFilingAndScope';
+import type { InfringementAndPctInput } from './src/engine/infringementAndPct';
 import type {
   ClaimChartRow,
   ClaimComparisonMaterial,
@@ -952,10 +959,42 @@ export function run(input: IpCnEngineRequest | IpCnTrademarkPreflightRequest, ch
   }
   if (raw.action === 'ip-cn-defense-matrix') {
     const defInput = record(raw.defense ?? raw.input ?? raw, 'defense');
-    const defense = buildIpDefenseMatrix(defInput as unknown as DefenseMatrixInput);
+    const ovEnv = raw.__rulepackOverlay && typeof raw.__rulepackOverlay === 'object' ? (raw.__rulepackOverlay as Record<string, unknown>) : undefined;
+    const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === 'object' ? (ovEnv.payload as IpStandardsOverlayInput) : undefined;
+    const mergedOv = ovEnv ? { ...(ov ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ov?.policyVersion } : undefined;
+    const defense = buildIpDefenseMatrix(defInput as unknown as DefenseMatrixInput, mergedOv);
     return clone({
       output: defense,
       warnings: defense.missingCoreClasses.length ? ['MISSING_CORE_TRADEMARK_CLASS'] : [],
+    });
+  }
+  if (raw.action === 'ip-cn-infringement-pct') {
+    const infInput = record(raw.infringement ?? raw.input ?? raw, 'infringement');
+    const out = evaluateInfringementAndPct(infInput as unknown as InfringementAndPctInput);
+    return clone({
+      output: out,
+      warnings: out.pctBilingualAudit?.issues.map((i) => i.code) ?? [],
+    });
+  }
+  if (raw.action === 'ip-cn-claim-tree') {
+    const treeInput = record(raw.claimTree ?? raw.input ?? raw, 'claimTree');
+    const tree = buildClaimDependencyTree(treeInput as unknown as ClaimTreeInput);
+    return clone({
+      output: tree,
+      warnings: tree.issues.map((i) => i.code),
+    });
+  }
+  if (raw.action === 'ip-cn-global-timeline') {
+    const tlInput = record(raw.timeline ?? raw.input ?? raw, 'timeline');
+    const tl = buildGlobalFilingTimeline(tlInput as unknown as GlobalFilingInput);
+    return clone({ output: tl, warnings: [] });
+  }
+  if (raw.action === 'ip-cn-claim-scope') {
+    const scInput = record(raw.scope ?? raw.input ?? raw, 'scope');
+    const sc = auditClaimScopeBreadth(scInput as unknown as ClaimScopeInput);
+    return clone({
+      output: sc,
+      warnings: sc.amendedDelta?.direction === 'broadened-risk' ? ['ARTICLE_33_BROADENING_RISK'] : [],
     });
   }
   const request = raw as unknown as IpCnEngineRequest;

@@ -38,13 +38,32 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
   /** @deprecated Legacy type-only compatibility; production preload exposes professionalPack* instead. */
   legalHearingRun(input: { taskId: string }): Promise<{ ok: boolean; taskId?: string; error?: string }>;
   authoritativeResearchSearch?: (params: {
-    source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex';
+    source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex' | 'crossref' | 'arxiv';
     query: string;
     limit?: number;
   }) => Promise<
-    | { ok: true; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex'; query: string; fetchedAt: string; untrustedData: true; items: Array<{ id: string; source: string; title: string; authors?: string[]; year?: string; venue?: string; url: string; abstractOrSummary: string }> }
+    | { ok: true; source: 'pubmed' | 'europepmc' | 'clinicaltrials' | 'openalex' | 'crossref' | 'arxiv'; query: string; fetchedAt: string; untrustedData: true; items: Array<{ id: string; source: string; title: string; authors?: string[]; year?: string; venue?: string; url: string; abstractOrSummary: string }> }
     | { ok: false; error: string }
   >;
+  packArtifactSave?: (params: { name: string; content: string; kind: 'svg' | 'md' | 'txt' | 'json' }) => Promise<
+    | { ok: true; file: { name: string; path: string; size: number; type: string } }
+    | { ok: false; error: string }
+  >;
+  packTrackChangesDocx?: (params: {
+    fileName: string;
+    title: string;
+    author?: string;
+    introParagraphs?: string[];
+    revisions: Array<{ id?: string; clauseTitle?: string; beforeText?: string; afterText?: string; comment?: string }>;
+  }) => Promise<
+    | { ok: true; file: { name: string; path: string; size: number; type: string } }
+    | { ok: false; error: string }
+  >;
+  rulepackOverlaysList?: () => Promise<Array<{ packId: string; ruleSetId: string; policyVersion: string; effectiveFrom: string; effectiveTo?: string; payloadSha256: string; keyId: string; verified?: boolean; activeNow?: boolean }>>;
+  rulepackOverlaysImport?: (env: Record<string, unknown>) => Promise<{ ok: true; ruleSetId: string; policyVersion: string; payloadSha256: string } | { ok: false; error: string }>;
+  rulepackOverlaysRemove?: (arg: { packId: string; ruleSetId: string }) => Promise<{ ok: boolean; error?: string }>;
+  packLineageList?: (scopeKey?: string) => Promise<Array<{ scopeKey: string; packId: string; revision: number; taskId: string; executionId: string; fingerprint?: string; parentTaskId?: string; previousFingerprint?: string; overlayPolicyVersion?: string; updatedAt: number }>>;
+  packLineageRecord?: (record: { scopeKey: string; packId: string; revision: number; taskId: string; executionId: string; fingerprint?: string; parentTaskId?: string; previousFingerprint?: string; overlayPolicyVersion?: string; updatedAt: number }) => Promise<{ ok: boolean; error?: string }>;
   sendMessage: (channel: string, data: unknown) => void;
   /** 返回取消订阅函数，避免热重载或重复注册 */
   onMessage: (channel: string, func: (...args: unknown[]) => void) => () => void;

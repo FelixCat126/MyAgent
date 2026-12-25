@@ -4,6 +4,10 @@ import type { MultiPaperSynthesisResult } from './evidenceSynthesis';
 import type { MetaAdvancedDiagnosticsResult } from './metaAdvanced';
 import type { MetaAnalysisInput, MetaAnalysisResult } from './metaAnalysis';
 import type { MedicalPaperAnalysisResult, MedicalPaperInput } from './paperAnalysis';
+import type { CoxRegressionInput, CoxRegressionResult, PsmInput, PsmResult } from './causalAndSurvivalPro';
+import type { ReferenceAuditInput, ReferenceAuditResult } from './referenceVerifier';
+import type { ClusterSampleSizeInput, ClusterSampleSizeResult, EValueInput, EValueResult, MultipleTestingInput, MultipleTestingResult } from './epidemiologyCeiling';
+import type { GradeOutcomeInput, GradeOutcomeResult, Rob2AssessmentInput, Rob2StudyResult } from './rob2AndGrade';
 import type { ReportingAuditInput, ReportingAuditResult } from './reportingChecklist';
 import type {
   LogisticRegressionInput,
@@ -70,6 +74,14 @@ export interface MedicalResearchRequest {
   logisticModels?: LogisticRegressionInput[];
   subgroupInteractions?: SubgroupInteractionInput[];
   reportingChecklists?: ReportingAuditInput[];
+  coxModels?: CoxRegressionInput[];
+  psmAnalyses?: PsmInput[];
+  referenceAudits?: ReferenceAuditInput[];
+  eValueAnalyses?: EValueInput[];
+  clusterSampleSizes?: ClusterSampleSizeInput[];
+  multipleTesting?: MultipleTestingInput[];
+  rob2Assessments?: Rob2AssessmentInput[];
+  gradeOutcomes?: GradeOutcomeInput[];
 }
 
 export interface CohortVariableSummary {
@@ -172,10 +184,20 @@ export interface MedicalResearchResult {
   subgroupInteractions: SubgroupInteractionResult[];
   metaDiagnostics: MetaAdvancedDiagnosticsResult[];
   reportingAudits: ReportingAuditResult[];
+  coxModels: CoxRegressionResult[];
+  psmAnalyses: PsmResult[];
+  referenceAudits: ReferenceAuditResult[];
+  eValueAnalyses: EValueResult[];
+  clusterSampleSizes: ClusterSampleSizeResult[];
+  multipleTesting: MultipleTestingResult[];
+  rob2Assessments: Array<{ assessmentName: string; studies: Rob2StudyResult[] }>;
+  gradeTables: GradeOutcomeResult[];
   plots: {
     forestPlotSvgs: Array<{ analysisName: string; svg: string }>;
+    funnelPlotSvgs: Array<{ analysisName: string; svg: string }>;
     kmCurveSvgs: Array<{ analysisName: string; svg: string }>;
     rocCurveSvgs: Array<{ modelName: string; svg: string }>;
+    rob2PlotSvgs: Array<{ assessmentName: string; svg: string }>;
   };
   multiPaperSynthesis?: MultiPaperSynthesisResult;
   issues: MedicalIssue[];

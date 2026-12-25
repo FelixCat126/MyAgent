@@ -146,6 +146,13 @@ const api = {
   },
   webSearch: (params) => ipcRenderer.invoke('web-search', params),
   authoritativeResearchSearch: (params) => ipcRenderer.invoke('authoritative-research-search', params),
+  packArtifactSave: (params) => ipcRenderer.invoke('pack-artifact-save', params),
+  packTrackChangesDocx: (params) => ipcRenderer.invoke('pack-track-changes-docx', params),
+  rulepackOverlaysList: () => ipcRenderer.invoke('rulepack-overlays:list'),
+  rulepackOverlaysImport: (env) => ipcRenderer.invoke('rulepack-overlays:import', env),
+  rulepackOverlaysRemove: (arg) => ipcRenderer.invoke('rulepack-overlays:remove', arg),
+  packLineageList: (scopeKey) => ipcRenderer.invoke('pack-lineage:list', scopeKey),
+  packLineageRecord: (record) => ipcRenderer.invoke('pack-lineage:record', record),
   agentWebRead: (arg) => ipcRenderer.invoke('agent-web-read', arg ?? null),
   listMediaLibraryImages: (arg) =>
     ipcRenderer.invoke('list-media-library-images', arg ?? null),

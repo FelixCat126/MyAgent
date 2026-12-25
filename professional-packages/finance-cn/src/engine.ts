@@ -20,7 +20,10 @@ import { assertFinanceRuleResourceBinding } from './rule-resource';
 import { financeResultFingerprint } from './stable';
 import { auditJournalEntries } from './journalAudit/audit';
 import { runConsolidationElimination, type ConsolidationInput } from './consolidation';
-import { buildTaxFilingMap, getTaxPolicyInfo, type TaxFilingMapInput } from './tax/taxFilingMap';
+import { buildTaxFilingMap, getTaxPolicyInfo, type TaxFilingMapInput, type TaxPolicyOverlayInput } from './tax/taxFilingMap';
+import { runVarianceBridgeAndCashForecast, type VarianceBridgeInput } from './varianceBridge';
+import { calculateDeferredTaxAndEtr, runBenfordDigitAudit, type DeferredTaxAndEtrInput } from './taxAndAuditPro';
+import { runCashflowTrialAndMus, type CashflowAndMusInput } from './cashflowAndMusAudit';
 import { runCfoAdvisoryAnalysis, type CfoAdvisoryInput } from './cfoAdvisory';
 import { calculateCitAnnualAdjustment, type CitAdjustmentInput } from './tax/citAdjustment';
 import { calculateGeneralVatAndSurtaxes, type VatCalculationInput } from './tax/vatCalculation';
@@ -260,11 +263,50 @@ export function runFinanceEngine(rawInput: FinanceEngineInput, rawCheckpoint?: F
     return cloneFinanceJson({ output: out, warnings: out.warnings } as unknown as FinanceEngineOutput);
   }
   if (isRecord(rawInput) && rawInput.action === 'finance-tax-filing-map') {
-    const out = buildTaxFilingMap((rawInput.filing ?? rawInput.input ?? rawInput) as TaxFilingMapInput);
+    const ovEnv = isRecord(rawInput.__rulepackOverlay) ? rawInput.__rulepackOverlay : undefined;
+    const ov = ovEnv && isRecord(ovEnv.payload) ? (ovEnv.payload as TaxPolicyOverlayInput) : undefined;
+    const mergedOv = ovEnv ? { ...(ov ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ov?.policyVersion, effectiveFrom: typeof ovEnv.effectiveFrom === 'string' ? ovEnv.effectiveFrom : undefined, effectiveTo: typeof ovEnv.effectiveTo === 'string' ? ovEnv.effectiveTo : undefined } : undefined;
+    const out = buildTaxFilingMap((rawInput.filing ?? rawInput.input ?? rawInput) as TaxFilingMapInput, mergedOv);
     return cloneFinanceJson({ output: out, warnings: [] } as unknown as FinanceEngineOutput);
   }
   if (isRecord(rawInput) && rawInput.action === 'tax-policy-info') {
-    return cloneFinanceJson({ output: getTaxPolicyInfo(), warnings: [] } as unknown as FinanceEngineOutput);
+    const ovEnv = isRecord(rawInput.__rulepackOverlay) ? rawInput.__rulepackOverlay : undefined;
+    const ov = ovEnv && isRecord(ovEnv.payload) ? (ovEnv.payload as TaxPolicyOverlayInput) : undefined;
+    const mergedOv = ovEnv ? { ...(ov ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ov?.policyVersion, effectiveFrom: typeof ovEnv.effectiveFrom === 'string' ? ovEnv.effectiveFrom : undefined, effectiveTo: typeof ovEnv.effectiveTo === 'string' ? ovEnv.effectiveTo : undefined } : undefined;
+    return cloneFinanceJson({ output: getTaxPolicyInfo(mergedOv), warnings: [] } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-cashflow-mus') {
+    const out = runCashflowTrialAndMus((rawInput.cashflow ?? rawInput.input ?? rawInput) as CashflowAndMusInput);
+    return cloneFinanceJson({
+      output: out,
+      warnings: [
+        ...(out.rollingCashflow?.runwayAlert ? ['CASHFLOW_BELOW_BUFFER'] : []),
+        ...(out.trialBalanceCheck && !out.trialBalanceCheck.balanced ? ['TRIAL_BALANCE_UNBALANCED'] : []),
+        ...(out.musAudit?.materialityRisk === 'exceeds-tolerable' ? ['MUS_EXCEEDS_TOLERABLE'] : []),
+      ],
+    } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-variance-bridge') {
+    const out = runVarianceBridgeAndCashForecast((rawInput.variance ?? rawInput.input ?? rawInput) as VarianceBridgeInput);
+    return cloneFinanceJson({
+      output: out,
+      warnings: out.cashForecast?.negativeCashAlert ? ['NEGATIVE_CASH_TROUGH_ALERT'] : [],
+    } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-deferred-tax-etr') {
+    const out = calculateDeferredTaxAndEtr((rawInput.etr ?? rawInput.input ?? rawInput) as DeferredTaxAndEtrInput);
+    return cloneFinanceJson({
+      output: out,
+      warnings: out.nolExpiryAlerts.filter((n) => n.expiringSoon).map((n) => `NOL_EXPIRING_${n.originYear}`),
+    } as unknown as FinanceEngineOutput);
+  }
+  if (isRecord(rawInput) && rawInput.action === 'finance-benford-audit') {
+    const rawAmounts = Array.isArray(rawInput.amounts) ? rawInput.amounts : (isRecord(rawInput.benford) && Array.isArray(rawInput.benford.amounts) ? rawInput.benford.amounts : []);
+    const out = runBenfordDigitAudit(rawAmounts as number[]);
+    return cloneFinanceJson({
+      output: out,
+      warnings: out.conformity === 'nonconforming' ? ['BENFORD_NONCONFORMING'] : [],
+    } as unknown as FinanceEngineOutput);
   }
   if (isRecord(rawInput) && rawInput.action === 'record-audit-publication') {
     const recorded = recordJournalAuditPublication(rawCheckpoint, rawInput);

@@ -42,6 +42,7 @@ import {
 } from './browser/agentBrowserController';
 import { useAgentBrowserStore } from '../store/agentBrowserStore';
 import { buildAgentCapabilitySystem } from './systemPrompts';
+import { detectCrossPackSynergy, formatCrossPackSynergyDirective } from './crossPackSynergy';
 import { callModelAgentRound } from './callModelAgentRound';
 import {
   answerDriftsFromUserTopic,
@@ -232,6 +233,9 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
     model: 'agent-capability',
   };
 
+  const synergyPlan = args.mountedPackIds?.length
+    ? detectCrossPackSynergy(args.userText, args.mountedPackIds)
+    : null;
   let messages: Message[] = [
     agentSystem,
     ...(args.rolePackSystemPrompt?.trim()
@@ -241,6 +245,15 @@ export async function runAgentLoop(args: RunAgentLoopArgs): Promise<AgentLoopRes
           content: args.rolePackSystemPrompt.trim(),
           timestamp: Date.now(),
           model: args.mountedPackIds?.length ? `role-pack:${args.mountedPackIds.join(',')}` : 'role-pack',
+        }]
+      : []),
+    ...(synergyPlan
+      ? [{
+          id: `agent-synergy-${Date.now()}`,
+          role: 'system' as const,
+          content: formatCrossPackSynergyDirective(synergyPlan),
+          timestamp: Date.now(),
+          model: `synergy:${synergyPlan.id}`,
         }]
       : []),
     buildUserTaskAnchor(args.userText, args.locale),

@@ -84,3 +84,73 @@ export function detectProfessionalDomainIntent(query: string): DomainIntentMatch
     suggestedSlashCommand: best.rule.slash,
   };
 }
+
+/**
+ * Infers the highest-value professional workflow when the user drops attachments
+ * (CSV/XLSX tables, multiple contracts, patent disclosures, or clinical papers).
+ */
+export function detectAttachmentDomainHint(
+  files: ReadonlyArray<{ name: string }>,
+  query = '',
+): DomainIntentMatch | null {
+  if (!files.length) return null;
+  const names = files.map((f) => f.name.toLowerCase()).join(' ');
+  const combined = `${names} ${query}`.toLowerCase();
+  const docCount = files.filter((f) => /\.(pdf|docx?|txt|md)$/i.test(f.name)).length;
+
+  if (/\.(csv|tsv|xlsx?)$/i.test(names)) {
+    if (/survival|cohort|rct|clinical|patient|meta|roc|table1|生存|临床|队列|病例|随访|基因|样本/.test(combined)) {
+      return {
+        packId: 'medical-research-cn',
+        packLabel: '医学循证专家（Table 1 + 生存/ROC/森林图）',
+        confidence: 'high',
+        matchedKeywords: ['临床数据表'],
+        suggestedSlashCommand: '/论文',
+      };
+    }
+    return {
+      packId: 'finance-cn',
+      packLabel: '财税专家（对账/合并/汇算/栏次映射）',
+      confidence: 'high',
+      matchedKeywords: ['财务表格附件'],
+      suggestedSlashCommand: '/汇算',
+    };
+  }
+  if (/patent|claim|invention|专利|权利要求|交底|外观|商标|著作权|软著|fto|oa/.test(combined)) {
+    return {
+      packId: 'ip-cn',
+      packLabel: '知识产权专家（申请起草/Claim Chart/依赖树）',
+      confidence: 'high',
+      matchedKeywords: ['知产材料附件'],
+      suggestedSlashCommand: '/专利',
+    };
+  }
+  if (docCount >= 2 && /合同|协议|msa|sow|nda|contract|agreement|补充/.test(combined)) {
+    return {
+      packId: 'lawyer-cn',
+      packLabel: '中国律师专家（多合同冲突矩阵 + Word 真修订）',
+      confidence: 'high',
+      matchedKeywords: [`${docCount} 份合同附件`],
+      suggestedSlashCommand: '/合同审查',
+    };
+  }
+  if (/合同|协议|起诉|仲裁|违约|劳动|contract|agreement/.test(combined)) {
+    return {
+      packId: 'lawyer-cn',
+      packLabel: '中国律师专家（双立场 Playbook + Word 真修订）',
+      confidence: 'medium',
+      matchedKeywords: ['法律文书附件'],
+      suggestedSlashCommand: '/合同审查',
+    };
+  }
+  if (/paper|trial|nejm|lancet|jama|nature|pubmed|pmid|论文|循证/.test(combined)) {
+    return {
+      packId: 'medical-research-cn',
+      packLabel: '医学循证专家（五段式解读 + 五规范评分 + 核真）',
+      confidence: 'medium',
+      matchedKeywords: ['医学论文附件'],
+      suggestedSlashCommand: '/论文',
+    };
+  }
+  return null;
+}

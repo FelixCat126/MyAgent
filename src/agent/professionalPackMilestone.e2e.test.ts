@@ -402,4 +402,83 @@ describe('Professional Pack Milestone: Catalog Parity & Live QuickJS Verificatio
     expect(res.plots.kmCurveSvgs[0].svg).toContain('<svg');
     expect(res.plots.rocCurveSvgs[0].svg).toContain('<svg');
   });
+
+  it('Phase 3: verifies variance bridge, IP Rule-22 claim tree SVG, and medical Cox/PSM/reference audit in QuickJS', async () => {
+    const fin = readPack('finance-cn', 'pack.json');
+    const vb = await runInQuickJs(fin.engineCode, {
+      action: 'finance-variance-bridge',
+      variance: {
+        entityName: '示例科技', period: '2026-H1',
+        budgetVolume: 100, actualVolume: 110,
+        budgetUnitPrice: 50, actualUnitPrice: 48,
+        budgetUnitCost: 30, actualUnitCost: 29,
+        budgetOpex: 500, actualOpex: 520,
+        openingCash: 100, monthlyNetCashFlows: [{ month: '2026-07', netCashFlow: -160 }, { month: '2026-08', netCashFlow: 90 }],
+      },
+    });
+    const vbOut = vb.output as { reconciled: boolean; totalProfitVariance: string; cashForecast: { negativeCashAlert: boolean; minCashMonth: string } };
+    expect(vbOut.reconciled).toBe(true);
+    expect(vbOut.cashForecast.negativeCashAlert).toBe(true);
+    expect(vbOut.cashForecast.minCashMonth).toBe('2026-07');
+
+    const ip = readPack('ip-cn', 'manifest.json');
+    const tree = await runInQuickJs(ip.engineCode, {
+      action: 'ip-cn-claim-tree',
+      claimTree: {
+        title: '双流道冷板',
+        claims: [
+          { claimNumber: 1, text: '一种双流道液冷板', dependsOn: [] },
+          { claimNumber: 2, text: '根据权利要求1所述的冷板', dependsOn: [1] },
+          { claimNumber: 3, text: '根据权利要求1或2所述的冷板', dependsOn: [1, 2] },
+          { claimNumber: 4, text: '根据权利要求1或3所述的冷板', dependsOn: [1, 3] },
+        ],
+      },
+    });
+    const treeOut = tree.output as { claimTreeSvg: string; issues: Array<{ code: string }> };
+    expect(treeOut.claimTreeSvg).toContain('<svg');
+    expect(treeOut.issues.some((i) => i.code === 'MULTI_DEP_ON_MULTI_DEP')).toBe(true);
+
+    const med = readPack('medical-research-cn', 'manifest.json');
+    const out = await runInQuickJs(med.engineCode, {
+      operation: 'run', requestId: 'phase3-med', revision: 1,
+      research: {
+        studyTitle: 'Phase 3 Cox+PSM+文献核真',
+        coxModels: [{
+          modelName: 'OS Cox 模型', featureNames: ['arm', 'age'],
+          rows: [
+            { time: 2, event: 1, x: [0, 72] }, { time: 4, event: 1, x: [0, 68] }, { time: 6, event: 1, x: [0, 65] },
+            { time: 8, event: 1, x: [1, 60] }, { time: 11, event: 0, x: [1, 55] }, { time: 15, event: 1, x: [1, 52] },
+          ],
+        }],
+        psmAnalyses: [{
+          analysisName: '队列 PSM', covariateNames: ['age'],
+          rows: [
+            { treated: 1, covariates: [50] }, { treated: 1, covariates: [58] }, { treated: 1, covariates: [60] },
+            { treated: 1, covariates: [62] }, { treated: 1, covariates: [70] },
+            { treated: 0, covariates: [50.5] }, { treated: 0, covariates: [58.2] }, { treated: 0, covariates: [60.1] },
+            { treated: 0, covariates: [62.3] }, { treated: 0, covariates: [69.8] },
+          ],
+        }],
+        referenceAudits: [{
+          claims: [
+            { claimLabel: '主张1', claimedPmid: '12345', claimedYear: '2024', claimedTitleKeywords: ['sepsis'] },
+            { claimLabel: '主张2', claimedPmid: '99999999', claimedYear: '2025' },
+          ],
+          verifiedRecords: [{ id: 'PMID:12345', title: 'Sepsis RCT Trial', year: '2025' }],
+        }],
+      },
+    });
+    const res = (out.output as { result: {
+      coxModels: Array<{ harrellCIndex: number; epvOverfittingRisk: boolean }>;
+      psmAnalyses: Array<{ matchedPairs: number }>;
+      referenceAudits: Array<{ verifiedCount: number; issueCount: number }>;
+      issues: Array<{ code: string }>;
+    } }).result;
+    expect(res.coxModels[0].harrellCIndex).toBeGreaterThanOrEqual(0);
+    expect(res.coxModels[0].epvOverfittingRisk).toBe(true);
+    expect(res.psmAnalyses[0].matchedPairs).toBeGreaterThan(0);
+    expect(res.referenceAudits[0].issueCount).toBe(2);
+    expect(res.issues.some((i) => i.code === 'COX_LOW_EPV')).toBe(true);
+    expect(res.issues.some((i) => i.code === 'REFERENCE_METADATA_MISMATCH')).toBe(true);
+  });
 });

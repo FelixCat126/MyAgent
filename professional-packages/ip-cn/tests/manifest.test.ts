@@ -88,7 +88,7 @@ describe('ProfessionalPackBundleManifest source artifact', () => {
     expect(delivery.steps.map((step) => step.outputKey)).toEqual(['document', 'approved', 'rendered', 'archive', 'publication', 'recorded']);
     expect(delivery.steps[2].input).toEqual({ kind: 'step', stepId: 'deliver-human-review', path: 'input.documentModel' });
     expect(delivery.steps.find((step) => step.id === 'deliver-publish')?.requiresReview).not.toBe(true);
-    expect(manifest.executions.filter((execution) => execution.purpose === 'business' && (execution.operation === 'run' || execution.operation === 'revise'))).toHaveLength(10);
+    expect(manifest.executions.filter((execution) => execution.purpose === 'business' && (execution.operation === 'run' || execution.operation === 'revise'))).toHaveLength(14);
     expect(manifest.executions.filter((execution) => execution.purpose === 'preflight')).toHaveLength(1);
   });
 

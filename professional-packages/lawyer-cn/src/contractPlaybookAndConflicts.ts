@@ -65,15 +65,38 @@ export interface DualStancePlaybookResult {
     riskDetail: string;
     redlineTemplate: string;
     legalBasis: string;
+    anchorKind: 'exact-span' | 'missing-insertion';
+    anchoredOriginalSpan?: string;
   }>;
   orArbitrationOrCourtDetected: boolean;
   reportMarkdown: string;
   disclaimer: string;
 }
 
+export interface LegalStandardsOverlayInput {
+  policyVersion?: string;
+  lprReference?: typeof legalStandards.lprReference;
+  caps?: Partial<typeof legalStandards.statutoryCaps>;
+}
+
+function findMatchingClauseSpan(contractText: string, matcher: RegExp): string | undefined {
+  const sentences = contractText
+    .split(/[。；;\r\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 4);
+  const hit = sentences.find((s) => matcher.test(s));
+  return hit ? hit.slice(0, 260) : undefined;
+}
+
 const LEGAL_PLAYBOOK_DISCLAIMER = '本合同立场 Playbook 审查结果基于 CN-LEGAL-STANDARDS-2026 与关键词规则库生成，仅供执业律师人工复核，不构成正式法律意见。';
 
-export function evaluateDualStancePlaybook(input: DualStancePlaybookInput): DualStancePlaybookResult {
+export function evaluateDualStancePlaybook(
+  input: DualStancePlaybookInput,
+  overlay?: LegalStandardsOverlayInput,
+): DualStancePlaybookResult {
+  const activeVersion = typeof overlay?.policyVersion === 'string' && overlay.policyVersion.trim()
+    ? overlay.policyVersion.trim()
+    : legalStandards.policyVersion;
   const rules = PLAYBOOK_RULES[input.archetype];
   if (!rules) throw new Error(`不支持的合同类型：${input.archetype}`);
   const text = String(input.contractText ?? '');
@@ -92,12 +115,14 @@ export function evaluateDualStancePlaybook(input: DualStancePlaybookInput): Dual
         riskDetail: rule.riskIfMissing,
         redlineTemplate: rule.redlineTemplate,
         legalBasis: rule.legalBasis,
+        anchorKind: 'missing-insertion',
       });
     }
   }
 
   const orArbitrationOrCourtDetected = /仲裁/.test(text) && /人民法院|诉讼/.test(text) && /或|或者/.test(text);
   if (orArbitrationOrCourtDetected) {
+    const exactClause = findMatchingClauseSpan(text, /仲裁.*(?:人民法院|诉讼)|(?:人民法院|诉讼).*仲裁/);
     findings.unshift({
       ruleId: 'invalid-or-arb-or-court',
       clauseTopic: '“或裁或审”无效仲裁条款预警',
@@ -106,6 +131,8 @@ export function evaluateDualStancePlaybook(input: DualStancePlaybookInput): Dual
       riskDetail: '文本同时包含仲裁与法院诉讼选择措辞，依据《仲裁法解释》第7条极易被认定为仲裁协议无效！',
       redlineTemplate: '仅保留单一确定途径（例如仅提交XX仲裁委员会仲裁，删除“或向人民法院起诉”）。',
       legalBasis: '《最高人民法院关于适用〈仲裁法〉若干问题的解释》第7条',
+      anchorKind: exactClause ? 'exact-span' : 'missing-insertion',
+      ...(exactClause ? { anchoredOriginalSpan: exactClause } : {}),
     });
   }
 
@@ -116,7 +143,7 @@ export function evaluateDualStancePlaybook(input: DualStancePlaybookInput): Dual
   const reportMarkdown = [
     `## 行业合同双立场 Playbook 审查（${input.archetype} · ${stanceLabel}）`,
     '',
-    `- **基准规则包**：${legalStandards.ruleSetId} v${legalStandards.policyVersion}`,
+    `- **基准规则包**：${legalStandards.ruleSetId} v${activeVersion}`,
     `- **保护完整度评分**：${readinessScore} / 100（命中保护 ${coveredClauses.length}/${applicable.length}，发现缺口/风险 ${findings.length} 项）`,
     '',
     ...(findings.length ? [
@@ -130,7 +157,7 @@ export function evaluateDualStancePlaybook(input: DualStancePlaybookInput): Dual
 
   return {
     schemaVersion: 1,
-    policyVersion: legalStandards.policyVersion,
+    policyVersion: activeVersion,
     archetype: input.archetype,
     stance: input.stance,
     readinessScore,
@@ -212,9 +239,16 @@ export function analyzeMultiContractConflicts(docs: ContractDocSnapshot[]): Mult
   return { schemaVersion: 1, docCount: docs.length, precedenceClauseMissing, conflicts, reportMarkdown, disclaimer: LEGAL_PLAYBOOK_DISCLAIMER };
 }
 
-export function lookupLegalStandards() {
+export function lookupLegalStandards(overlay?: LegalStandardsOverlayInput) {
+  if (!overlay || typeof overlay !== 'object') {
+    return { schemaVersion: 1 as const, overlayApplied: false, ...legalStandards };
+  }
   return {
     schemaVersion: 1 as const,
+    overlayApplied: true,
     ...legalStandards,
+    policyVersion: typeof overlay.policyVersion === 'string' && overlay.policyVersion.trim() ? overlay.policyVersion.trim() : legalStandards.policyVersion,
+    lprReference: Array.isArray(overlay.lprReference) && overlay.lprReference.length ? overlay.lprReference : legalStandards.lprReference,
+    statutoryCaps: overlay.caps && typeof overlay.caps === 'object' ? { ...legalStandards.statutoryCaps, ...overlay.caps } : legalStandards.statutoryCaps,
   };
 }

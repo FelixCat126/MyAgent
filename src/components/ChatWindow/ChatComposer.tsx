@@ -6,7 +6,7 @@ import { MicButton, VoiceBanner } from './VoiceBar';
 import { SendBar } from './SendBar';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { SIDEBAR_W_PX } from '../../constants/layout';
-import { detectProfessionalDomainIntent } from '../../features/routing/domainIntentRouter';
+import { detectAttachmentDomainHint, detectProfessionalDomainIntent } from '../../features/routing/domainIntentRouter';
 import { DESKTOP_SLASH_COMMANDS, matchDesktopSlashCommands, type DesktopSlashCommand } from '../../features/slashCommands/registry';
 import type { PromptTemplateSendBinding } from '../../features/templates/composer';
 import { openPackWorkspace } from '../../utils/workspaceNavigation';
@@ -95,10 +95,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = (p) => {
 
   const domainHint = useMemo(() => {
     if (p.isSessionBusy || p.input.startsWith('/')) return null;
-    const match = detectProfessionalDomainIntent(p.input);
+    const match = detectProfessionalDomainIntent(p.input) ?? detectAttachmentDomainHint(p.attachments ?? [], p.input);
     if (!match || intentDismissedFor === match.packId) return null;
     return match;
-  }, [p.input, p.isSessionBusy, intentDismissedFor]);
+  }, [p.input, p.attachments, p.isSessionBusy, intentDismissedFor]);
 
   const slashMatches = useMemo(
     () => (slashDismissed || p.isSessionBusy ? [] : matchDesktopSlashCommands(p.input)),

@@ -7,7 +7,16 @@ import {
   lookupLegalStandards,
   type ContractDocSnapshot,
   type DualStancePlaybookInput,
+  type LegalStandardsOverlayInput,
 } from './contractPlaybookAndConflicts';
+import { buildFactTimelineSvg, type FactTimelineEvent } from './factTimelineSvg';
+import {
+  auditRepealedStatutesAndCitations,
+  buildProofElementMatrix,
+  calculateEnforcementWaterfall,
+  type EnforcementWaterfallInput,
+  type ProofElementItemInput,
+} from './disputePro';
 import { createLegalWorkPackage } from './legalPro/drafting';
 import { assessContractPlaybook, verifyAuthorityText } from './legalPro/research';
 import type { AuthoritySourceSnapshot } from './legalPro/research';
@@ -595,12 +604,28 @@ function dispatch(rawInput: EngineRecord, rawCheckpoint?: EngineRecord): PackEng
       return { output: reviewContractRedlines(required(input.contract ?? input, 'contract') as ContractRiskReviewInput) };
     case 'pro.litigation-budget-evidence':
       return { output: evaluateLitigationBudgetAndEvidence(required(input.litigation ?? input, 'litigation') as LitigationBudgetAndEvidenceInput) };
-    case 'pro.contract-playbook-matrix':
-      return { output: evaluateDualStancePlaybook(required(input.playbook ?? input, 'playbook') as DualStancePlaybookInput) };
+    case 'pro.contract-playbook-matrix': {
+      const ovEnv = input.__rulepackOverlay && typeof input.__rulepackOverlay === 'object' ? (input.__rulepackOverlay as EngineRecord) : undefined;
+      const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === 'object' ? (ovEnv.payload as LegalStandardsOverlayInput) : undefined;
+      const mergedOv = ovEnv ? { ...(ov ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ov?.policyVersion } : undefined;
+      return { output: evaluateDualStancePlaybook(required(input.playbook ?? input, 'playbook') as DualStancePlaybookInput, mergedOv) };
+    }
     case 'pro.multi-contract-conflicts':
       return { output: analyzeMultiContractConflicts(required(input.contracts ?? input, 'contracts') as ContractDocSnapshot[]) };
-    case 'pro.lpr-standards':
-      return { output: lookupLegalStandards() };
+    case 'pro.lpr-standards': {
+      const ovEnv = input.__rulepackOverlay && typeof input.__rulepackOverlay === 'object' ? (input.__rulepackOverlay as EngineRecord) : undefined;
+      const ov = ovEnv && ovEnv.payload && typeof ovEnv.payload === 'object' ? (ovEnv.payload as LegalStandardsOverlayInput) : undefined;
+      const mergedOv = ovEnv ? { ...(ov ?? {}), policyVersion: typeof ovEnv.policyVersion === 'string' ? ovEnv.policyVersion : ov?.policyVersion } : undefined;
+      return { output: lookupLegalStandards(mergedOv) };
+    }
+    case 'pro.fact-timeline':
+      return { output: buildFactTimelineSvg({ title: typeof input.title === 'string' ? input.title : undefined, events: required(input.events ?? input, 'events') as FactTimelineEvent[] }) };
+    case 'pro.citation-audit':
+      return { output: auditRepealedStatutesAndCitations(String(input.text ?? '')) };
+    case 'pro.enforcement-waterfall':
+      return { output: calculateEnforcementWaterfall(required(input.waterfall ?? input, 'waterfall') as EnforcementWaterfallInput) };
+    case 'pro.proof-matrix':
+      return { output: buildProofElementMatrix(required(input.elements ?? input, 'elements') as ProofElementItemInput[]) };
     case 'pleading.fill':
       return fillPleading(input, rawCheckpoint, pleadingDeps);
     case 'pleading.record-publication':

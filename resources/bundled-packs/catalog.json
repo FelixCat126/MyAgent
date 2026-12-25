@@ -1112,13 +1112,89 @@
                 "title": "按 CN-TAX-POLICY-2026 规则包将企业所得税/增值税测算映射至电子税务局标准栏次"
               }
             ]
+          },
+          {
+            "id": "finance-variance-bridge",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-variance-bridge-direct",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "执行量/价/单位成本/费用 Decimal 预算差异桥分解及 12 期滚存现金流谷值预警"
+              }
+            ]
+          },
+          {
+            "id": "finance-deferred-tax-etr",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-deferred-tax-etr",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "CAS 18 递延所得税（DTA/DTL）、有效税率调节桥与 5/10 年亏损弥补到期预警"
+              }
+            ]
+          },
+          {
+            "id": "finance-benford-audit",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-benford-audit",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "法证审计 Benford 首位数字分布异常检测（χ² 与 Nigrini MAD）"
+              }
+            ]
+          },
+          {
+            "id": "finance-cashflow-mus",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "run-cashflow-mus",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "calculated",
+                "title": "13周滚动现金流缺口预测、试算平衡校验及货币单元抽样（MUS）"
+              }
+            ]
           }
         ],
         "files": [
           {
             "path": "dist/engine.js",
-            "sha256": "cad61d1a2b130c8489ee2c468dbc38957f51d914b2970bbc1ac9ae7edc43f682",
-            "size": 583180
+            "sha256": "5da93c2d6c368fcf40e339eada93d8b68cd7953fabed2af427036cf5d9d04fad",
+            "size": 597399
           },
           {
             "path": "rules/structural-close-policy.json",
@@ -34496,9 +34572,9 @@
           ]
         }
       },
-      "archiveSha256": "8cd2bc2bab8c654c57637d5d1fb3dd6a5258e1b03fb6241102f63ffe4bb4e45b",
-      "archiveBytes": 603843,
-      "publishedAt": "2026-12-24T07:41:27.616Z"
+      "archiveSha256": "cc35d00b1649b2c407d9f32a23445ffe3b21872452ebc1135705fa071c044921",
+      "archiveBytes": 609693,
+      "publishedAt": "2026-12-25T05:20:42.043Z"
     },
     {
       "packId": "ip-cn",
@@ -34941,13 +35017,89 @@
                 "title": "按 CN-IP-STANDARDS-2026 生成尼斯分类跨类防御矩阵与外观设计六面视图人工核查清单"
               }
             ]
+          },
+          {
+            "id": "ip-cn-claim-tree",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "claim-tree-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "校验权利要求依赖树（循环/缺失/多引多违反细则第22条）并渲染纯矢量 SVG 拓扑图"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-global-timeline",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "global-timeline-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "推算巴黎公约/PCT 全球优先权与 30/31 月国家阶段期限表及同日双报节点"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-claim-scope",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "claim-scope-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "量化评估权利要求保护范围宽窄度并对比修改前后扩缩风险"
+              }
+            ]
+          },
+          {
+            "id": "ip-cn-infringement-pct",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "infringement-pct-engine",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "drafted",
+                "title": "专利全面覆盖/等同原则侵权判定打分卡及 PCT 中英双语权利要求一致性核查"
+              }
+            ]
           }
         ],
         "files": [
           {
             "path": "runtime/engine.js",
-            "sha256": "bfbabf93fc27b5faa9fcd82b225b3403abaa0c7b103b4b6ce81b201fba5b0c60",
-            "size": 304689
+            "sha256": "af55992f6d3b3fb661bc3739b3e3cb3f3e5fb0ac0330fe950a2df76e9cc96e4a",
+            "size": 325459
           },
           {
             "path": "README.md",
@@ -45537,9 +45689,9 @@
           ]
         }
       },
-      "archiveSha256": "f4ef241b11b8d937bc8fad8f7f0cebbdab7ebc677420948c01f9c7e8d984d31c",
-      "archiveBytes": 255312,
-      "publishedAt": "2026-12-24T07:41:56.733Z"
+      "archiveSha256": "2c0b637fb45b79f7f7f2a4ae46ea14338c7eb183dab974af279c3146ceac54cc",
+      "archiveBytes": 262891,
+      "publishedAt": "2026-12-25T05:21:21.320Z"
     },
     {
       "packId": "lawyer-cn",
@@ -46234,6 +46386,82 @@
                 "operation": "run",
                 "outputKey": "standards",
                 "title": "查询 CN-LEGAL-STANDARDS-2026 基准 LPR 历史表与法定封顶标准"
+              }
+            ]
+          },
+          {
+            "id": "pro.citation-audit",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.citation-audit",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "citations",
+                "title": "扫描文书中的已废止旧法引用（合同法/担保法/物权法/侵权责任法等）并提示《民法典》替代条款"
+              }
+            ]
+          },
+          {
+            "id": "pro.enforcement-waterfall",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.enforcement-waterfall",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "waterfall",
+                "title": "测算强制执行法定清偿瀑布、阶梯执行费及民诉法第264条日万分之1.75加倍利息"
+              }
+            ]
+          },
+          {
+            "id": "pro.proof-matrix",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.proof-matrix",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "proof-matrix",
+                "title": "建立构成要件×举证责任×现有证据矩阵，精准标红败诉致命断点"
+              }
+            ]
+          },
+          {
+            "id": "pro.fact-timeline",
+            "operation": "run",
+            "purpose": "business",
+            "steps": [
+              {
+                "id": "pro.fact-timeline",
+                "input": {
+                  "kind": "reference",
+                  "path": "$",
+                  "source": "input"
+                },
+                "kind": "engine",
+                "operation": "run",
+                "outputKey": "fact-timeline",
+                "title": "渲染案件关键事实时间轴矢量 SVG 并自动标红同日金额/标记冲突"
               }
             ]
           },
@@ -47287,8 +47515,8 @@
           },
           {
             "path": "executions.json",
-            "sha256": "8bf4aff6bffe2ef0372cfdccf148f00f24cc5d8f75fa648c8a9f31626b58c65b",
-            "size": 31965
+            "sha256": "0078a723c1a86b770e93b23f6fa42a6967827fc8732cd2fe150eaa7a7341a51c",
+            "size": 33537
           },
           {
             "path": "history/releases.json",
@@ -47427,8 +47655,8 @@
           },
           {
             "path": "runtime/engine.js",
-            "sha256": "36791c570e9820ad8bc58b2a1f7982c21d6cba6f84cbd7cfa94a241ea2b9bf4d",
-            "size": 484638
+            "sha256": "cf3b6860b3dcd0a20e1d5120ee625b34286d162d85d5d29856e3dd139c5ec8f8",
+            "size": 499314
           },
           {
             "path": "workspace.json",
@@ -51272,9 +51500,9 @@
           ]
         }
       },
-      "archiveSha256": "15fcf8f8b807797e7d1104762bb35e17efc46572e12ea81911e65db6b04bfe9a",
-      "archiveBytes": 514450,
-      "publishedAt": "2026-12-24T07:41:37.030Z"
+      "archiveSha256": "1327f6a20d11f449f6d21bcf666665c10a30085425526a69fcf4c6b2c71d1b15",
+      "archiveBytes": 520608,
+      "publishedAt": "2026-12-25T05:20:52.333Z"
     },
     {
       "packId": "medical-research-cn",
@@ -51524,8 +51752,8 @@
         "files": [
           {
             "path": "dist/engine.js",
-            "sha256": "8a5ebd49e50baf4c61d8fc80140858ef9be358794306a7daeeae3c123c014f93",
-            "size": 86989
+            "sha256": "e3caee0eada1fc0d8b4196e9e0ea02e07a4d1ad981abeafc8128fadac6364185",
+            "size": 103882
           },
           {
             "path": "resources/reporting-checklists-2026.json",
@@ -52133,10 +52361,10 @@
           ]
         }
       },
-      "archiveSha256": "61d6ef5d582b354ae104b7508863ff27ec28f8c2bb5605dfb84ace10113df0b3",
-      "archiveBytes": 54730,
-      "publishedAt": "2026-12-24T07:41:39.028Z"
+      "archiveSha256": "fbdf8935352e3ab475037a354d96bc047d897fd9e4a5bf1ba42906a6916e2be2",
+      "archiveBytes": 60051,
+      "publishedAt": "2026-12-25T05:20:54.290Z"
     }
   ],
-  "generatedAt": "2026-12-24T07:41:56.742Z"
+  "generatedAt": "2026-12-25T05:21:21.328Z"
 }
