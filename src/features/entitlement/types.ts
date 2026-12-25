@@ -1,9 +1,66 @@
 export type EntitlementMode = 'community' | 'subscription';
 export type SubscriptionPlan = 'monthly' | 'yearly' | 'perpetual' | 'trial';
-export type KnownEntitlementFeature = 'base' | 'lawyer-cn' | 'finance-cn' | 'ip-cn' | 'legal.intake' | 'legal.pleading' | 'legal.case-law' | 'legal.pro';
+export type KnownEntitlementFeature = 'base' | 'lawyer-cn' | 'finance-cn' | 'ip-cn' | 'medical-research-cn' | 'legal.intake' | 'legal.pleading' | 'legal.case-law' | 'legal.pro';
 /** Signed licenses may introduce new safe pack/feature codes without an application update. */
 export type EntitlementFeature = KnownEntitlementFeature | (string & {});
 export type EntitlementStatus = 'community' | 'active' | 'grace' | 'offline-valid' | 'expiring-soon' | 'expired' | 'revoked' | 'missing' | 'invalid' | 'unavailable';
+
+export interface LicensePublicKeyEntry {
+  keyId: string;
+  publicKey: string;
+}
+
+export interface AuthSessionTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  user?: {
+    userId?: string;
+    email?: string;
+    phone?: string;
+  };
+}
+
+export interface SubscriptionPlanOffer {
+  planCode: string;
+  name: string;
+  packCodes: string[];
+  billingCycle: SubscriptionPlan;
+  priceCents: number;
+  currency: string;
+  seatLimit: number;
+  trialDays?: number;
+}
+
+export interface SubscriptionOrder {
+  orderId: string;
+  planCode: string;
+  status: 'pending' | 'paid' | 'failed' | 'expired' | 'cancelled';
+  amountCents: number;
+  currency: string;
+  payUrl?: string;
+  qrCode?: string;
+  expiresAt?: string;
+}
+
+export interface RegisteredDevice {
+  deviceId: string;
+  platform: string;
+  appVersion?: string;
+  lastSeenAt: string;
+  current?: boolean;
+  unboundAt?: string;
+}
+
+export interface RulepackCatalogItem {
+  packId: string;
+  ruleSetId: string;
+  policyVersion: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  payloadSha256: string;
+  keyId: string;
+}
 
 export interface LicenseEntitlement {
   code: EntitlementFeature;
@@ -57,5 +114,14 @@ export interface EntitlementAPI {
   entitlementAuthorizeRolePack(id: string): Promise<{ ok: boolean; error?: string; snapshot: EntitlementSnapshot }>;
   entitlementPortal(): Promise<{ ok: boolean; url?: string; error?: string }>;
   entitlementMode(): Promise<{ mode: EntitlementMode; serviceConfigured: boolean }>;
+  entitlementSetServerConfig?(arg: { serviceUrl: string; portalUrl?: string }): Promise<{ ok: true; serviceUrl: string }>;
+  entitlementAuthSendOtp?(arg: { destination: string; channel: 'email' | 'sms' }): Promise<{ ok: boolean; retryAfterSeconds: number }>;
+  entitlementAuthVerifyOtp?(arg: { destination: string; code: string }): Promise<{ ok: true; user?: AuthSessionTokens['user']; expiresAt: string }>;
+  entitlementAuthLogout?(): Promise<{ ok: true }>;
+  entitlementPlans?(): Promise<SubscriptionPlanOffer[]>;
+  entitlementOrderCreate?(arg: { planCode: string; provider: 'wechat' | 'alipay' | 'stripe'; idempotencyKey: string }): Promise<SubscriptionOrder>;
+  entitlementOrderGet?(orderId: string): Promise<SubscriptionOrder>;
+  entitlementDevicesList?(): Promise<{ seatLimit: number; devices: RegisteredDevice[] }>;
+  entitlementDeviceUnbind?(deviceId: string): Promise<{ ok: boolean }>;
   legalPackUpdate(): Promise<{ ok: boolean; updated: boolean; version?: string; message: string }>;
 }

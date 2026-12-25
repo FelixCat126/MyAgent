@@ -62,6 +62,7 @@ export interface ElectronAPI extends ModelServiceAPI, RuntimeAPI, DocumentWorkbe
   rulepackOverlaysList?: () => Promise<Array<{ packId: string; ruleSetId: string; policyVersion: string; effectiveFrom: string; effectiveTo?: string; payloadSha256: string; keyId: string; verified?: boolean; activeNow?: boolean }>>;
   rulepackOverlaysImport?: (env: Record<string, unknown>) => Promise<{ ok: true; ruleSetId: string; policyVersion: string; payloadSha256: string } | { ok: false; error: string }>;
   rulepackOverlaysRemove?: (arg: { packId: string; ruleSetId: string }) => Promise<{ ok: boolean; error?: string }>;
+  rulepackOverlaysSync?: () => Promise<{ ok: boolean; synced: string[]; skipped: string[]; error?: string }>;
   packLineageList?: (scopeKey?: string) => Promise<Array<{ scopeKey: string; packId: string; revision: number; taskId: string; executionId: string; fingerprint?: string; parentTaskId?: string; previousFingerprint?: string; overlayPolicyVersion?: string; updatedAt: number }>>;
   packLineageRecord?: (record: { scopeKey: string; packId: string; revision: number; taskId: string; executionId: string; fingerprint?: string; parentTaskId?: string; previousFingerprint?: string; overlayPolicyVersion?: string; updatedAt: number }) => Promise<{ ok: boolean; error?: string }>;
   sendMessage: (channel: string, data: unknown) => void;

@@ -10,8 +10,10 @@ export interface EntitlementServiceOptions {
   mode: EntitlementMode;
   filePath: string;
   devicePath: string;
-  publicKey: string | KeyObject;
-  keyId: string;
+  publicKey?: string | KeyObject;
+  keyId?: string;
+  /** Supports zero-downtime key rotation; takes precedence alongside publicKey/keyId. */
+  publicKeys?: ReadonlyArray<{ keyId: string; publicKey: string | KeyObject }>;
   now?: () => number;
 }
 
@@ -63,9 +65,24 @@ export class EntitlementService {
       assertIsoDate(entitlement.offlineGraceUntil, 'offlineGraceUntil', true);
       if (!Array.isArray(entitlement.features) || !entitlement.features.length || entitlement.features.some((feature) => !isSafeEntitlementCode(feature))) throw new Error('授权能力列表为空或包含无效 code');
     }
-    if (document.signature?.algorithm !== 'Ed25519' || document.signature.keyId !== this.options.keyId || !document.signature.value) throw new Error('许可证签名算法或密钥标识无效');
-    const publicKey = typeof this.options.publicKey === 'string' ? createPublicKey(this.options.publicKey) : this.options.publicKey;
-    const valid = verifySignature(null, Buffer.from(licensePayload(document)), publicKey, Buffer.from(document.signature.value, 'base64'));
+    if (document.signature?.algorithm !== 'Ed25519' || !document.signature.keyId || !document.signature.value) {
+      throw new Error('许可证签名算法或密钥标识无效');
+    }
+    const keyring = new Map<string, string | KeyObject>();
+    for (const entry of this.options.publicKeys ?? []) {
+      if (entry.keyId && entry.publicKey) keyring.set(entry.keyId, entry.publicKey);
+    }
+    if (this.options.keyId && this.options.publicKey) {
+      keyring.set(this.options.keyId, this.options.publicKey);
+    }
+    const selectedKey = keyring.get(document.signature.keyId);
+    if (!selectedKey) throw new Error('许可证签名算法或密钥标识无效');
+    const publicKey = typeof selectedKey === 'string' ? createPublicKey(selectedKey) : selectedKey;
+    const signatureBytes = Buffer.from(document.signature.value, 'base64');
+    if (signatureBytes.length !== 64 || signatureBytes.toString('base64') !== document.signature.value) {
+      throw new Error('许可证签名校验失败');
+    }
+    const valid = verifySignature(null, Buffer.from(licensePayload(document)), publicKey, signatureBytes);
     if (!valid) throw new Error('许可证签名校验失败');
     return document;
   }

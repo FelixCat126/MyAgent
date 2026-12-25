@@ -32,6 +32,10 @@ export async function legalPackResource(relative: string): Promise<string | unde
   return legalPackResourcePath(updateRoot(), relative);
 }
 
+/**
+ * @deprecated Legacy single-pack (lawyer-cn) silent updater.
+ * New online upgrades and micro-rulepack hot updates must use PackPortalManager + rulepackOverlayIpc.
+ */
 export async function checkForLegalPackUpdates(): Promise<{ ok: boolean; version?: string; updated: boolean; message: string }> {
   try {
     const url = process.env.MYAGENT_LEGAL_PACK_UPDATE_URL;

@@ -1,0 +1,425 @@
+openapi: 3.1.0
+info:
+  title: MyAgent Entitlement, Subscription & Online Pack API
+  version: 1.0.0
+  description: |
+    Canonical contract between MyAgent Desktop (v1.5.0+) and the Entitlement / Pack Release Backend.
+    All endpoints require HTTPS in production and return JSON objects.
+    Private signing keys are strictly segregated across 3 domains:
+    license-signing (KMS), pack-release (offline/CI HSM), and rulepack-overlay (dedicated keyId).
+servers:
+  - url: https://api.myagent.example.com
+    description: Production API Gateway (configurable per deployment)
+security:
+  - bearerAuth: []
+paths:
+  /v1/auth/otp/send:
+    post:
+      summary: Send email or phone OTP code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destination, channel]
+              properties:
+                destination: { type: string }
+                channel: { type: string, enum: [email, sms] }
+      responses:
+        '200':
+          description: OTP accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, retryAfterSeconds]
+                properties:
+                  ok: { type: boolean }
+                  retryAfterSeconds: { type: integer }
+  /v1/auth/otp/verify:
+    post:
+      summary: Verify OTP and bind device session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destination, code, deviceId, product]
+              properties:
+                destination: { type: string }
+                code: { type: string }
+                deviceId: { type: string }
+                product: { const: myagent }
+                platform: { type: string }
+                appVersion: { type: string }
+      responses:
+        '200':
+          description: Session tokens issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+  /v1/auth/token/refresh:
+    post:
+      summary: Rotate refresh token and issue short-lived access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken, deviceId]
+              properties:
+                refreshToken: { type: string }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Rotated session tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+  /v1/auth/logout:
+    post:
+      summary: Revoke current refresh token
+      responses:
+        '200':
+          description: Logged out
+  /v1/licenses/activate:
+    post:
+      summary: Exchange an activation key for a signed ProductLicenseDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [licenseKey, deviceId, product]
+              properties:
+                licenseKey: { type: string }
+                deviceId: { type: string }
+                product: { const: myagent }
+      responses:
+        '200':
+          description: Signed license issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [license]
+                properties:
+                  license: { $ref: '#/components/schemas/ProductLicenseDocument' }
+                  portalUrl: { type: string, format: uri }
+                  seatsUsed: { type: integer }
+                  seatsLimit: { type: integer }
+                  nextRefreshAfter: { type: string, format: date-time }
+  /v1/licenses/refresh:
+    post:
+      summary: Re-validate and reissue full signed entitlement set (including expired/revoked entries)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [licenseId, deviceId, product]
+              properties:
+                licenseId: { type: string }
+                deviceId: { type: string }
+                product: { const: myagent }
+      responses:
+        '200':
+          description: Reissued signed license
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [license]
+                properties:
+                  license: { $ref: '#/components/schemas/ProductLicenseDocument' }
+                  portalUrl: { type: string, format: uri }
+  /v1/plans:
+    get:
+      summary: List purchasable single-pack and bundle subscription plans
+      security: []
+      responses:
+        '200':
+          description: Plan catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SubscriptionPlanOffer'
+  /v1/orders:
+    post:
+      summary: Create an idempotent subscription order
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planCode, provider, deviceId]
+              properties:
+                planCode: { type: string }
+                provider: { type: string, enum: [wechat, alipay, stripe] }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Created order with checkout URL or QR payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionOrder'
+  /v1/orders/{orderId}:
+    get:
+      summary: Poll authoritative order payment status (updated strictly by signed payment webhooks)
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionOrder'
+  /v1/devices:
+    get:
+      summary: List devices bound to current account
+      responses:
+        '200':
+          description: Device list and seat quota
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices, seatLimit]
+                properties:
+                  seatLimit: { type: integer }
+                  devices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RegisteredDevice'
+  /v1/devices/{deviceId}/unbind:
+    post:
+      summary: Unbind a device seat
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Device unbound
+  /v1/packs/catalog:
+    get:
+      summary: Fetch host-compatible signed professional pack catalog (supports ETag / 304)
+      parameters:
+        - name: hostVersion
+          in: query
+          required: true
+          schema: { type: string }
+        - name: hostApi
+          in: query
+          required: true
+          schema: { type: string }
+        - name: channel
+          in: query
+          required: false
+          schema: { type: string, enum: [stable, beta] }
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Pack catalog JSON
+        '304':
+          description: Not modified
+  /v1/packs/download-ticket:
+    post:
+      summary: Issue short-lived pre-signed HTTPS URL for an entitled .myagentpack release
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [packId, releaseId, licenseId, deviceId]
+              properties:
+                packId: { type: string }
+                releaseId: { type: string }
+                licenseId: { type: string }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Download ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket]
+                properties:
+                  ticket:
+                    type: object
+                    required: [packId, releaseId, downloadUrl, archiveSha256, archiveBytes, expiresAt]
+                    properties:
+                      packId: { type: string }
+                      releaseId: { type: string }
+                      downloadUrl: { type: string, format: uri }
+                      archiveSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+                      archiveBytes: { type: integer }
+                      expiresAt: { type: string, format: date-time }
+  /v1/rulepacks/catalog:
+    get:
+      summary: List latest Ed25519-signed micro-rulepack overlays
+      responses:
+        '200':
+          description: Rulepack catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RulepackCatalogItem'
+  /v1/rulepacks/{packId}/{ruleSetId}/latest:
+    get:
+      summary: Fetch latest SignedRulepackOverlayEnvelope for a pack/ruleSet
+      parameters:
+        - name: packId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ruleSetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Signed micro-rulepack overlay envelope
+  /v1/telemetry/pack-events:
+    post:
+      summary: Optional privacy-safe pack telemetry (no user documents, prompts, or amounts)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventType, packId]
+              properties:
+                eventType: { type: string }
+                packId: { type: string }
+                packVersion: { type: string }
+                policyVersion: { type: string }
+                errorCode: { type: string }
+      responses:
+        '202':
+          description: Accepted
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    AuthSession:
+      type: object
+      required: [accessToken, refreshToken, expiresAt]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresAt: { type: string, format: date-time }
+        user:
+          type: object
+          properties:
+            userId: { type: string }
+            email: { type: string }
+            phone: { type: string }
+    ProductLicenseDocument:
+      type: object
+      required: [schemaVersion, licenseId, product, customerId, deviceId, entitlements, issuedAt, serverTime, nonce, signature]
+      properties:
+        schemaVersion: { const: 1 }
+        licenseId: { type: string }
+        product: { const: myagent }
+        customerId: { type: string }
+        deviceId: { type: string }
+        entitlements: { type: array, items: { type: object } }
+        issuedAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+        nonce: { type: string }
+        signature:
+          type: object
+          required: [algorithm, keyId, value]
+          properties:
+            algorithm: { const: Ed25519 }
+            keyId: { type: string }
+            value: { type: string }
+    SubscriptionPlanOffer:
+      type: object
+      required: [planCode, name, packCodes, billingCycle, priceCents, currency, seatLimit]
+      properties:
+        planCode: { type: string }
+        name: { type: string }
+        packCodes: { type: array, items: { type: string } }
+        billingCycle: { type: string, enum: [monthly, yearly, perpetual, trial] }
+        priceCents: { type: integer }
+        currency: { type: string }
+        seatLimit: { type: integer }
+        trialDays: { type: integer }
+    SubscriptionOrder:
+      type: object
+      required: [orderId, planCode, status, amountCents, currency]
+      properties:
+        orderId: { type: string }
+        planCode: { type: string }
+        status: { type: string, enum: [pending, paid, failed, expired, cancelled] }
+        amountCents: { type: integer }
+        currency: { type: string }
+        payUrl: { type: string, format: uri }
+        qrCode: { type: string }
+        expiresAt: { type: string, format: date-time }
+    RegisteredDevice:
+      type: object
+      required: [deviceId, platform, lastSeenAt]
+      properties:
+        deviceId: { type: string }
+        platform: { type: string }
+        appVersion: { type: string }
+        lastSeenAt: { type: string, format: date-time }
+        current: { type: boolean }
+        unboundAt: { type: string, format: date-time }
+    RulepackCatalogItem:
+      type: object
+      required: [packId, ruleSetId, policyVersion, effectiveFrom, payloadSha256, keyId]
+      properties:
+        packId: { type: string }
+        ruleSetId: { type: string }
+        policyVersion: { type: string }
+        effectiveFrom: { type: string, format: date }
+        effectiveTo: { type: string, format: date }
+        payloadSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        keyId: { type: string }
